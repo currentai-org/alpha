@@ -101,13 +101,14 @@ exactly; moving to a release on a new major needs an export and import step firs
 
 ## How it is protected
 
-- The server listens on `127.0.0.1` only, and the database on nothing: it is reached inside the process.
+- The server listens on this computer's own addresses only, `127.0.0.1` and `::1`, and the database on nothing: it is
+  reached inside the process.
 - Every other program and web page on the computer can reach `127.0.0.1` too, so `server/gate.mjs` answers only
   the window. The shell hands the window a one-time code, which it trades for an `HttpOnly`, `SameSite=Strict`
   cookie. A request without it, under another host name, or from another origin is refused.
 - Secrets travel over the child's own pipe, never in arguments or the environment.
 - The shell defines no commands and grants no capabilities, so no page can call into it. The window shows Alpha's
-  own server and nothing else; other links open in the browser.
+  own server and nothing else; links to other sites open in the browser, and a frame that goes to one is refused.
 - The server gets a fresh environment, so a `DATABASE_URL` or API key the person set for other work stays out.
 
 Another program running as the same person can read that person's files. Nothing here changes that.
@@ -146,18 +147,17 @@ Read the certificates from a protected CI environment that pull requests cannot 
 - **Agents on this computer** (Agent Client Protocol). The launcher would start them: it already runs as the
   person, outside the page, and holds the pipe to the shell, which could show a native prompt before one
   starts. The page should ask Alpha's server, never the shell.
-- **Plugin UIs as pills** (MCP Apps, on the branch `alpha-mcp-ui-pills`). They need a second origin, and on one
-  computer that takes no second domain: a plugin's UI loads from `http://localhost:<port>` while the app stays on
-  `http://127.0.0.1:<port>`. Tried in Chromium and WebKit browsers, not yet in a Tauri window. Once both branches
-  are together:
-  - `server/environment.mjs` sets `MCP_APPS_SANDBOX_ORIGIN` to `http://localhost:<port>`, from the same port as
-    `PUBLIC_ORIGIN`, and adds `+mcp-app-pills` to `ALPHA_FLAGS`.
-  - `server/gate.mjs`, which answers 421 to any host but its own, lets through `GET /chat/api/mcp-apps/sandbox` on
-    `localhost:<port>` and still refuses everything else there. That request comes without the window's cookie,
-    which belongs to `127.0.0.1`, so host, method and path are the whole check.
-  - `place()` in `src-tauri/src/window.rs` probably has to allow that one address. It sends `localhost` to the
-    browser today, and a test there holds that.
-
-  Until then, keep the app itself on `127.0.0.1`: the two names being different is what keeps a plugin's UI away
-  from the chat's cookies.
+- **Plugin UIs as pills** (MCP Apps, on the branch `alpha-mcp-ui-pills`). This side is ready and off. When both
+  branches are together, set `PLUGIN_UIS` in `server/environment.mjs` to `true`, and not before: until Alpha's server
+  has the page that frames a plugin, the gate must not let anyone ask for it. How it works:
+  - The UIs need a second origin, which on one computer takes no second domain. They load from
+    `http://localhost:<port>` while the app stays on `http://127.0.0.1:<port>`. The two names being different is what
+    keeps a plugin's UI away from the chat's cookies, so keep the app itself on `127.0.0.1`.
+  - `server/gate.mjs` answers one page on `localhost`, without the window's cookie, and `window.rs` lets a frame show it.
+  - `server/listen.mjs` holds the port on `::1` too. `localhost` means both, WebKit tries `::1` first, and another
+    program there would be handed the plugin's page and results.
+  - On WebKit the shell is not told whether the window or a frame in it is going somewhere, so `window.rs` never opens
+    the browser for that. A plugin that embeds another site shows an empty space there on macOS and Linux.
+- **Signing in to a plugin.** The service's page opens in the browser and sends the person back to `127.0.0.1` there,
+  where `gate.mjs` refuses it for want of the window's cookie. The answer has to reach the window some other way.
 - **Updates.** There is no updater. A new installer replaces the app and keeps the data folder.

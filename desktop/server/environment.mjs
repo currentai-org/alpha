@@ -12,7 +12,15 @@ const NO_MODEL = "http://127.0.0.1:9/v1";
 /** Features that need other people, or a server others can reach. */
 const FLAGS_OFF = ["accounts", "workspace-org-creation", "share-links", "human-eval", "local-inference", "attachment-allowance"];
 
-export function serverEnvironment({ system, origin, filesDir, installSecret, model, modelKey }) {
+/**
+ * Plugins' own UIs above the message box (MCP Apps). Off until Alpha's server has them: they are on the branch
+ * `alpha-mcp-ui-pills`. True turns on the flag, gives the server the address the UIs are framed from, and has
+ * gate.mjs answer that address's one page. Before the server has that page, its answer there would be an
+ * ordinary page of Alpha's, given to whoever asks.
+ */
+export const PLUGIN_UIS = false;
+
+export function serverEnvironment({ system, origin, sandboxOrigin, pluginUis = PLUGIN_UIS, filesDir, installSecret, model, modelKey }) {
 	const inherited = Object.fromEntries(Object.entries(system).filter(([name]) => FROM_SYSTEM.test(name)));
 	const derived = (use) => Buffer.from(hkdfSync("sha256", installSecret, "", `alpha-desktop:${use}`, 32)).toString("hex");
 	return {
@@ -29,7 +37,8 @@ export function serverEnvironment({ system, origin, filesDir, installSecret, mod
 		CONTRIBUTION_IP_PEPPER: derived("addresses"),
 		CUSTODIAL_STORAGE_BACKEND: "local",
 		CUSTODIAL_LOCAL_DIR: filesDir,
-		ALPHA_FLAGS: FLAGS_OFF.map((flag) => `-${flag}`).join(","),
+		ALPHA_FLAGS: [...FLAGS_OFF.map((flag) => `-${flag}`), ...(pluginUis ? ["+mcp-app-pills"] : [])].join(","),
+		...(pluginUis ? { MCP_APPS_SANDBOX_ORIGIN: sandboxOrigin } : {}),
 		RATE_LIMIT: "0",
 		MODELS_BOOT_SNAPSHOT: "off",
 		GENERATION_TIMEOUT_MS: "150000",

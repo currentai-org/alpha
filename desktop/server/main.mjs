@@ -9,20 +9,22 @@
 // - Lines out that start with `channel` are messages to the shell. Everything else is log text, and
 //   the random channel word is what keeps log text from being read as a message.
 // - When the pipe in closes, the shell is gone, so this process closes the database and exits.
-import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connect, openDatabase } from "./database.mjs";
-import { serverEnvironment } from "./environment.mjs";
+import { PLUGIN_UIS, serverEnvironment } from "./environment.mjs";
 import { createGate } from "./gate.mjs";
+import { listen } from "./listen.mjs";
 import { createLocalModels } from "./local/manager.mjs";
 import { readSettings, writeSettings } from "./settings.mjs";
 
 const WEB = new URL("../../web/", import.meta.url);
 const RUNTIME = Symbol.for("aipotluck.alpha.localRuntime");
 const HOST = "127.0.0.1";
+/** The same server to a person, another origin to a browser: a plugin's UI is framed from it (gate.mjs). */
+const SANDBOX_NAME = "localhost";
 /** Time for the page to show "Starting…", or to read that the key could not be kept. */
 const RESTART_AFTER_MS = 800;
 const RESTART_AFTER_NOTICE_MS = 7_000;
@@ -70,28 +72,6 @@ async function listenToShell() {
 	await stop(0);
 }
 
-/**
- * Listen on the port used last time, so what the window stored for this address is still there. The last
- * server holds it until its database is closed, five seconds at most; after that it is another program that
- * has it, and this one takes a new port.
- */
-async function listen(port) {
-	const attempt = (wanted) =>
-		new Promise((resolve, reject) => {
-			const onError = (err) => (server.off("listening", onListening), reject(err));
-			const onListening = () => (server.off("error", onError), resolve(server.address().port));
-			server.once("error", onError).once("listening", onListening).listen({ port: wanted, host: HOST, exclusive: true });
-		});
-	for (let tries = 0; port && tries < 25; tries++) {
-		try {
-			return await attempt(port);
-		} catch {
-			await new Promise((resolve) => setTimeout(resolve, 300));
-		}
-	}
-	return attempt(0);
-}
-
 async function run() {
 	const { dataDir, enterCode, installSecret, modelKey = null } = start;
 	if (!dataDir || !start.channel || !enterCode || !installSecret) throw new Error("started without the desktop shell");
@@ -100,10 +80,11 @@ async function run() {
 
 	// The port comes before the database: having it means the last server has gone, and two processes must
 	// never open one database.
-	server = createServer((req, res) => serve(req, res));
-	const port = await listen(settings.port);
+	server = await listen((req, res) => serve(req, res), settings.port);
+	const { port } = server;
 	if (port !== settings.port) await writeSettings(dataDir, Object.assign(settings, { port }));
 	const host = `${HOST}:${port}`;
+	const sandboxHost = `${SANDBOX_NAME}:${port}`;
 
 	localModels = createLocalModels({ dataDir, hardware: start.hardware, log: (line) => console.error(line) });
 	// A model whose files are gone counts as none, so the model page opens and offers it again.
@@ -116,7 +97,7 @@ async function run() {
 
 	const filesDir = join(dataDir, "files");
 	await mkdir(filesDir, { recursive: true, mode: 0o700 });
-	const env = serverEnvironment({ system: process.env, origin: `http://${host}`, filesDir, installSecret, ...served });
+	const env = serverEnvironment({ system: process.env, origin: `http://${host}`, sandboxOrigin: `http://${sandboxHost}`, filesDir, installSecret, ...served });
 	for (const name of Object.keys(process.env)) delete process.env[name];
 	Object.assign(process.env, env);
 
@@ -157,7 +138,7 @@ async function run() {
 	});
 
 	const { handler } = await import(new URL("build/handler.js", WEB).href);
-	const admit = createGate({ host, enterCode });
+	const admit = createGate({ host, enterCode, ...(PLUGIN_UIS ? { sandboxHost } : {}) });
 	serve = (req, res) => {
 		if (admit(req, res)) handler(req, res);
 	};

@@ -1,7 +1,7 @@
 //! What the windows may show and where links go. Only Alpha's own server is shown here; every other
 //! address opens in the person's browser.
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tauri::webview::{DownloadEvent, NewWindowResponse, WebviewWindowBuilder};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, Wry};
 
@@ -49,6 +49,13 @@ enum Place {
     Nowhere,
 }
 
+/// The page a plugin's UI is framed in: the one page the server has under its other name (desktop/server/gate.mjs).
+/// WebKit asks about frames as it does about the window.
+fn is_sandbox(url: &Url, origin: &str) -> bool {
+    let other_name = origin.replacen("127.0.0.1", "localhost", 1);
+    url.path() == "/chat/api/mcp-apps/sandbox" && url.origin().ascii_serialization() == other_name
+}
+
 fn place(url: &Url, origin: Option<&str>) -> Place {
     let own_page = match url.scheme() {
         "tauri" => true,
@@ -57,7 +64,7 @@ fn place(url: &Url, origin: Option<&str>) -> Place {
         _ => false,
     };
     // `blob:` keeps the origin of the page that made it, so this covers the files Alpha offers to save.
-    if own_page || origin.is_some_and(|origin| url.origin().ascii_serialization() == origin) {
+    if own_page || origin.is_some_and(|origin| url.origin().ascii_serialization() == origin || is_sandbox(url, origin)) {
         return Place::Here;
     }
     match url.scheme() {
@@ -67,20 +74,46 @@ fn place(url: &Url, origin: Option<&str>) -> Place {
 }
 
 fn sort(app: &AppHandle, url: &Url) -> Place {
-    let place = place(url, app.try_state::<Server>().and_then(|server| server.origin()).as_deref());
-    if place == Place::Browser {
-        let _ = opener::open_browser(url.as_str());
-    }
-    place
+    place(url, app.try_state::<Server>().and_then(|server| server.origin()).as_deref())
+}
+
+/// The addresses in Alpha that send the window on to a service's own sign-in page.
+fn starts_sign_in(url: &Url) -> bool {
+    url.path().starts_with("/chat/api/connectors/") && url.path().ends_with("/connect")
+}
+
+/// What to do when the window, or a frame in it, goes to an address: on WebKit nothing says which. An outside one
+/// is refused and not opened in the browser, or a plugin's frame could open pages there with no question. Alpha's
+/// own links ask for a new window instead, which a plugin's frame cannot. A sign-in is the exception: the window
+/// itself is sent on, straight from Alpha's own address.
+fn next(place: Place, from_sign_in: bool) -> Place {
+    if place == Place::Browser && !from_sign_in { Place::Nowhere } else { place }
 }
 
 fn with_rules<'a>(app: &AppHandle, builder: WebviewWindowBuilder<'a, Wry, AppHandle>) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
     let (nav, new) = (app.clone(), app.clone());
+    let signing_in = AtomicBool::new(false);
     builder
-        .on_navigation(move |url| sort(&nav, url) == Place::Here)
+        .on_navigation(move |url| {
+            let place = sort(&nav, url);
+            let from_sign_in = signing_in.swap(place == Place::Here && starts_sign_in(url), Ordering::Relaxed);
+            match next(place, from_sign_in) {
+                Place::Here => true,
+                Place::Browser => {
+                    let _ = opener::open_browser(url.as_str());
+                    false
+                }
+                Place::Nowhere => false,
+            }
+        })
         .on_new_window(move |url, features| {
-            if sort(&new, &url) != Place::Here {
-                return NewWindowResponse::Deny;
+            match sort(&new, &url) {
+                Place::Here => {}
+                Place::Browser => {
+                    let _ = opener::open_browser(url.as_str());
+                    return NewWindowResponse::Deny;
+                }
+                Place::Nowhere => return NewWindowResponse::Deny,
             }
             static OPENED: AtomicUsize = AtomicUsize::new(0);
             let label = format!("page-{}", OPENED.fetch_add(1, Ordering::Relaxed));
@@ -132,6 +165,32 @@ mod tests {
         assert_eq!(goes("https://example.org/", ORIGIN), Place::Browser);
         assert_eq!(goes("blob:https://example.org/3f", ORIGIN), Place::Nowhere);
         assert_eq!(goes("http://127.0.0.1:4100/", None), Place::Browser);
+    }
+
+    #[test]
+    fn of_the_servers_other_name_only_the_page_that_frames_a_plugin_is_shown() {
+        let page = "/chat/api/mcp-apps/sandbox";
+        assert_eq!(goes(&format!("http://localhost:4100{page}?csp=%7B%7D"), ORIGIN), Place::Here);
+        for other in ["http://localhost:4100/", "http://localhost:4100/chat/api/mcp-apps/pills", "http://localhost:4101/chat/api/mcp-apps/sandbox"] {
+            assert_eq!(goes(other, ORIGIN), Place::Browser, "{other}");
+        }
+        assert_eq!(goes(&format!("http://localhost:4100{page}"), None), Place::Browser);
+    }
+
+    #[test]
+    fn an_address_a_frame_goes_to_never_opens_the_browser() {
+        assert_eq!(next(goes("https://example.org/", ORIGIN), false), Place::Nowhere);
+        assert_eq!(next(goes("mailto:a@example.org", ORIGIN), false), Place::Nowhere);
+        assert_eq!(next(goes("http://127.0.0.1:4100/chat", ORIGIN), false), Place::Here);
+    }
+
+    #[test]
+    fn a_plugins_sign_in_page_opens_in_the_browser() {
+        let goes_on = |url: &str| starts_sign_in(&Url::parse(url).unwrap());
+        assert!(goes_on("http://127.0.0.1:4100/chat/api/connectors/mcp/6b2c/connect"));
+        assert!(!goes_on("http://127.0.0.1:4100/chat/api/connectors/mcp/callback"));
+        assert_eq!(next(goes("https://example.org/authorize", ORIGIN), true), Place::Browser);
+        assert_eq!(next(goes("file:///etc/passwd", ORIGIN), true), Place::Nowhere);
     }
 
     #[test]
