@@ -3,7 +3,7 @@
 //
 //   window-mac <pid> tree
 //   window-mac <pid> press <button name>
-//   window-mac <pid> focus <button|field|secret|area> [name]
+//   window-mac <pid> focus <button|field|secret> [name]
 //   window-mac <pid> type <text>
 //   window-mac <pid> key <down|end|return|quit>
 //   window-mac <pid> close
@@ -53,9 +53,8 @@ func isKind(_ element: AXUIElement, _ kind: String) -> Bool {
 	let role = text(element, kAXRoleAttribute), secret = text(element, kAXSubroleAttribute) == "AXSecureTextField"
 	switch kind {
 	case "button": return ["AXButton", "AXPopUpButton", "AXComboBox", "AXMenuButton"].contains(role)
-	case "field": return role == "AXTextField" && !secret
+	case "field": return ["AXTextField", "AXTextArea"].contains(role) && !secret
 	case "secret": return secret
-	case "area": return role == "AXTextArea"
 	default: fail("no such kind: \(kind)")
 	}
 }

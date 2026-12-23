@@ -9,7 +9,8 @@ const run = (file, args, options) => execFileSync(file, args, { encoding: "utf8"
 
 export function mac({ id, installer, work }) {
 	const helper = join(work, "window-mac");
-	const pids = (name) => spawnSync("pgrep", ["-x", name], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+	// By path, because macOS keeps only the first 16 letters of a process's name.
+	const pids = (name) => spawnSync("pgrep", ["-f", `/${name}( |$)`], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
 	const inWindow = (...args) => run(helper, [pids("alpha-desktop")[0] ?? "0", ...args], { stdio: ["ignore", "pipe", "pipe"], timeout: 60_000 });
 	return {
 		dataDir: join(homedir(), "Library/Application Support", id, "data"),

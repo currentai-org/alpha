@@ -15,6 +15,8 @@ import { startStubModel, STUB_ANSWER, STUB_KEY } from "./stub-model.mjs";
 import { mac } from "./walk/mac.mjs";
 import { windows } from "./walk/windows.mjs";
 
+/** What a screen reader calls the box a message is typed in. */
+const COMPOSER = "Message AI Potluck";
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export async function walk(app, shots) {
@@ -45,7 +47,8 @@ export async function walk(app, shots) {
 	async function leave(way) {
 		assert(app.running("alpha-node") > 0, "the server runs while the window is open");
 		await app.leave(way);
-		await until(`${app.exits[way]} ends the app and its server`, () => !app.running("alpha-desktop") && !app.running("alpha-node"), 20);
+		const parts = ["alpha-desktop", "alpha-node", "magnitude-inference"];
+		await until(`${app.exits[way]} ends the app and everything it started`, () => parts.every((name) => !app.running(name)), 20);
 	}
 
 	const stub = await startStubModel();
@@ -69,7 +72,7 @@ export async function walk(app, shots) {
 			await pause(500);
 		}
 		await until("another service can be chosen", shows("OpenAI-compatible address"), 10);
-		await app.focus("field");
+		await app.focus("field", "Address");
 		await app.type(stub.baseUrl);
 		await app.focus("secret");
 		await app.type(STUB_KEY);
@@ -86,7 +89,7 @@ export async function walk(app, shots) {
 		await until("the welcome closes", async () => {
 			const text = await app.text();
 			if (text.includes("Start chatting")) await app.press("Start chatting");
-			else return text.includes("AXTextArea");
+			else return text.includes(COMPOSER);
 		}, 30);
 		assert(!notKept, "the app does not say the key was lost");
 		assert(app.inKeychain("model-key"), "the key is in the keychain");
@@ -96,11 +99,11 @@ export async function walk(app, shots) {
 
 		console.log("Opened again");
 		await app.launch();
-		await until("the chat opens without asking for the key", shows("AXTextArea"));
+		await until("the chat opens without asking for the key", shows(COMPOSER));
 		// The page is drawn before its script runs, and until then Enter only adds a line.
 		await pause(5000);
 		// The stand-in refuses any other key, so an answer means the right one came back from the keychain.
-		await app.focus("area");
+		await app.focus("field", COMPOSER);
 		await app.type("What is a potluck?");
 		await app.key("return");
 		await until("the model answers", shows(STUB_ANSWER.split(" ").slice(-3).join(" ")));
@@ -110,7 +113,7 @@ export async function walk(app, shots) {
 	} catch (err) {
 		await picture("failed");
 		console.error(await Promise.resolve().then(app.text).catch((e) => `The window could not be read: ${e.message}`));
-		console.error(await readFile(app.log, "utf8").then((log) => log.split("\n").slice(-60).join("\n"), () => "There is no server log."));
+		console.error(await readFile(app.log, "utf8").then((log) => log.split("\n").filter((line) => !line.startsWith('{"level":"info"')).slice(-40).join("\n"), () => "There is no server log."));
 		throw err;
 	} finally {
 		stub.close();
