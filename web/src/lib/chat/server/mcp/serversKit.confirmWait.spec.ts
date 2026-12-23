@@ -148,7 +148,7 @@ describe("a parked long task's resumed call", () => {
 			policies: { [WRITE.fnName]: "ask" },
 			confirm: { open: async () => "c3", read: async () => undefined, expire: async () => true },
 			resume: { call: WRITE.fnName, args: { key: "accent_color", value: "orange" }, decision: "timeout" },
-			connect: async () => ({ tools: [], openaiTools: [], call: async () => (calls++, { kind: "text" as const, text: "ran" }), close: async () => {} }),
+			connect: async () => ({ tools: [], openaiTools: [], call: async () => (calls++, { kind: "text" as const, text: "ran" }), readResource: async () => [], close: async () => {} }),
 		});
 		const [first] = kit.firstRoundCalls ?? [];
 		expect(JSON.stringify(await kit.run(first))).toContain("did not confirm in time");

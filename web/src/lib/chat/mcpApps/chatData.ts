@@ -6,8 +6,9 @@
 // for and granted are read. Every other app gets no key at all, so it cannot even tell the feature exists.
 //
 // Only usage numbers are on the list. No message text, title, model, file or account detail is, and adding
-// one is a decision to make here, not in a plugin. The numbers travel from the page to the app's frame and
-// are never sent to Alpha's server or to the plugin's.
+// one is a decision to make here, not in a plugin. Alpha hands the numbers from the page straight to the
+// app's frame, never through its own server. An app holding a figure can pass it to any host its page may
+// connect to, so the grant in Settings says so; Alpha's own meter may connect to none.
 
 /** Under this key a tool's `_meta` lists the fields its app wants, and the host context carries their values.
  *  An extension of ours: MCP Apps leaves room for one in both places and defines neither. */
