@@ -101,6 +101,7 @@
 	"product_agentsStatusDone": "done",
 	"product_agentsStatusFailed": "failed",
 	"product_agentsInput": "Input",
+	"product_agentsInputFull": "Full input, as the agent sent it",
 	"product_agentsOutput": "Output",
 	"product_agentsNewFile": "New file",
 	"product_agentsCannotShow": "The agent sent {what}.",

@@ -68,8 +68,11 @@
 			{/if}
 		{/each}
 		{#if tool.input}
-			<p class="m-0 type-caption text-fg-3">{m.product_agentsInput()}</p>
-			<pre class="m-0 max-h-80 overflow-auto type-code wrap-break-word whitespace-pre-wrap text-fg-2" data-agent-tool-input>{revealHidden(tool.input)}</pre>
+			<!-- Beside a diff the input mostly repeats it, so it starts closed there. It still opens to all the agent sent. -->
+			<details open={!hasDiff} data-agent-tool-input>
+				<summary class="cursor-pointer type-caption text-fg-3">{hasDiff ? m.product_agentsInputFull() : m.product_agentsInput()}</summary>
+				<pre class="m-0 mt-2 max-h-80 overflow-auto type-code wrap-break-word whitespace-pre-wrap text-fg-2">{revealHidden(tool.input)}</pre>
+			</details>
 		{/if}
 		{#if tool.output && !tool.details.length}
 			<p class="m-0 type-caption text-fg-3">{m.product_agentsOutput()}</p>
