@@ -293,7 +293,9 @@ export const snapScrollToBottom = (node: HTMLElement, dependency: MaybeScrollDep
 
 		// If not from wheel/touch, this is likely a scrollbar drag
 		if (!userScrolling) {
-			const scrollingUp = node.scrollTop < prevScrollTop;
+			// Content that shrinks (a card that closes) also lowers scrollTop, and leaves the view exactly at
+			// the bottom, where scrolling up never ends. Nobody scrolled then, so it is not a detach.
+			const scrollingUp = node.scrollTop < prevScrollTop && distanceFromBottom() > 1;
 
 			// Always allow detach (scrolling up) - don't ignore user intent
 			if (scrollingUp) {

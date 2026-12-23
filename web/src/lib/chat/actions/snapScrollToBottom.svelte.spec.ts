@@ -77,4 +77,26 @@ describe('revealIfFollowing', () => {
 		expect(revealIfFollowing(loose)).toBe(false);
 		loose.remove();
 	});
+
+	it('still follows after a card closes and the chat gets shorter, which nobody scrolled for', async () => {
+		const { scroller, content, answer } = await chat();
+		const settled = () => new Promise((r) => setTimeout(r, 150));
+		await settled();
+		answer.style.height = '400px';
+		await settled();
+		const card = openCard(content, 500);
+		expect(revealIfFollowing(card)).toBe(true);
+		expect(inView(scroller, card)).toBe(true);
+	});
+
+	it('stops following when the person drags the scrollbar up', async () => {
+		const { scroller, content } = await chat();
+		const settled = () => new Promise((r) => setTimeout(r, 150));
+		await settled();
+		scroller.scrollTop -= 100;
+		await new Promise((r) => requestAnimationFrame(r));
+		await new Promise((r) => requestAnimationFrame(r));
+		const card = openCard(content, 500);
+		expect(revealIfFollowing(card)).toBe(false);
+	});
 });
