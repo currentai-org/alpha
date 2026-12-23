@@ -23,6 +23,11 @@ several rows in one workspace, it keeps one: an owner row first, then an admin r
 others are deleted, and `.down.sql` does not restore them. Before it, removing a person from a workspace
 could leave them with access.
 
+### Sign-in tokens
+
+Alpha encrypts the access and refresh tokens a sign-in provider returns, with `BETTER_AUTH_SECRET`, and no longer
+stores the ID token. An existing account changes over at its next sign-in. There is no migration.
+
 ## [0.3.0-preview.50](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.49...v0.3.0-preview.50) (2026-12-22)
 
 One database migration (0063) allows one membership per person per workspace; "Workspace memberships" above says which row it keeps. Its `.down.sql` drops the index and does not restore the deleted rows.

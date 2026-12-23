@@ -775,7 +775,7 @@ Compose reads `.env` next to `compose.yaml`.
 
 | Variable | Default | What it is |
 | --- | --- | --- |
-| `BETTER_AUTH_SECRET` | none, required | Signs session cookies and seals the tokens people save in Settings → Connectors. Any long random string. |
+| `BETTER_AUTH_SECRET` | none, required | Signs session cookies, encrypts the tokens kept from a provider sign-in, and seals the tokens people save in Settings → Connectors. Any long random string. |
 | `CONTRIBUTION_IP_PEPPER` | none | Keys the hashes of visitors' addresses, which the per-address caps count: the message ceiling (`RATE_LIMIT_IP_MULTIPLIER`) and the sign-in code, invite, fetch and attachment caps. Unset, web generates one at first start, keeps it in the database and logs a warning, since a copy of the database then holds the key beside the hashes. Any long random string; a new one only resets those counts. |
 | `OPENAI_BASE_URL` | none, required unless the Open WebUI names below are set | The model endpoint's base, ending in `/v1`. It must answer `GET /models` and `POST /chat/completions`. |
 | `OPENAI_API_KEY` | `none` | Sent as `Bearer` to that endpoint. Keyless servers ignore it. |
@@ -1242,7 +1242,7 @@ password must each post to `ALERT_URL`.
 | People's files | `files.tar.gz`, or `objects.tar.gz` on the `s3` profile | Every file in My files and every chat upload. Each person's file key lives here too, under `_keys/`. |
 | The master key | `keys/master.json` beside `compose.yaml`, which the first start writes, or `CUSTODIAL_MASTER_IDENTITIES` in `.env` when you set your own; `backup.sh` copies neither, and warns until `MASTER_KEY_OFFBOX` says you copied it | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
 | `RESTIC_PASSWORD` | `.env` only | Every snapshot in the restic repository: restic encrypts them with it and cannot open them without it. |
-| `BETTER_AUTH_SECRET` | `.env` only | Everyone is signed out, guests without a saved conversation start over, a linked Hugging Face bucket asks to be reconnected, and every server people added in Settings → Connectors stops being offered until they add its token again; the log says why (`sealedSecret.ts`). |
+| `BETTER_AUTH_SECRET` | `.env` only | Everyone is signed out, guests without a saved conversation start over, a linked Hugging Face bucket asks to be reconnected, the tokens kept from a Google, GitHub or Hugging Face sign-in can't be read until that person signs in again, which still works (`storedSignInTokens.ts`), and every server people added in Settings → Connectors stops being offered until they add its token again; the log says why (`sealedSecret.ts`). |
 | `CONVERSATION_HISTORY_MAC_KEY` | `.env` only, and only if you turned chat sealing on | No sealed chat can take a new turn: each turn's history is checked against it (`sealedTurn.ts`). |
 | `agent-secrets` | `agent-secrets.tar.gz`, `sandbox` profile only | Nothing lasting: delete it and `agent-token`, and the next start makes a new key (see Code sandbox). |
 
