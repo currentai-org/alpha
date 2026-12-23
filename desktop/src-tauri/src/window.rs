@@ -9,10 +9,22 @@ use crate::server::Server;
 
 pub const MAIN: &str = "main";
 
+/// The window's size, kept inside a small screen: a larger one would open with its left edge out of reach.
+fn first_size(screen: Option<(f64, f64)>) -> (f64, f64) {
+    const TITLE_BAR: f64 = 40.0;
+    let (width, height) = screen.unwrap_or((f64::MAX, f64::MAX));
+    (width.clamp(420.0, 1200.0), (height - TITLE_BAR).clamp(480.0, 820.0))
+}
+
 pub fn open_main(app: &AppHandle) -> tauri::Result<()> {
+    let screen = app.primary_monitor().ok().flatten().map(|monitor| {
+        let area = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
+        (area.width, area.height)
+    });
+    let (width, height) = first_size(screen);
     with_rules(app, WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into())))
         .title("Alpha")
-        .inner_size(1200.0, 820.0)
+        .inner_size(width, height)
         .min_inner_size(420.0, 480.0)
         .center()
         .build()?;
@@ -127,6 +139,13 @@ mod tests {
         for url in ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "ms-settings:privacy", "vscode://x"] {
             assert_eq!(goes(url, ORIGIN), Place::Nowhere, "{url}");
         }
+    }
+
+    #[test]
+    fn the_first_window_fits_a_small_screen() {
+        assert_eq!(first_size(Some((1024.0, 700.0))), (1024.0, 660.0));
+        assert_eq!(first_size(Some((2560.0, 1440.0))), (1200.0, 820.0));
+        assert_eq!(first_size(None), (1200.0, 820.0));
     }
 
     #[test]
