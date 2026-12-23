@@ -12,7 +12,10 @@ import { SealedSecretError, credentialSecret } from "$lib/chat/server/storage/lo
 import { saveUserMcpServerOAuth, type UserMcpServerRow } from "$lib/chat/server/db/userMcpServers";
 import { openOAuthState, RowOAuthProvider, sealOAuthState, type McpOAuthState } from "./oauthProvider";
 import { operatorClientFor, operatorClients } from "./operatorClients";
-import type { FetchLike } from "./servers";
+import { originScopedFetch, type FetchLike } from "./servers";
+
+/** How long a server has to say how it lets people in, while someone waits for an install. */
+const AUTH_CHECK_MS = 5_000;
 
 /** The cookie carrying one connect's state and server id to the callback, bound to the account. */
 export const MCP_CONNECT_COOKIE = "mcp_connect";
@@ -37,9 +40,12 @@ export function oauthStateOf(row: UserMcpServerRow, secret = credentialSecret())
 	}
 }
 
-/** What the person still has to do for this server's tools to reach chat: sign in, sign in again, or nothing. */
-export function signInNeeded(row: UserMcpServerRow): "connect" | "reconnect" | null {
-	if (row.authKind !== "oauth") return null;
+/**
+ * What the person still has to do for this server's tools to reach chat: sign in, sign in again, give it
+ * a token (a plugin's server that takes one, Settings → Plugins), or nothing.
+ */
+export function signInNeeded(row: UserMcpServerRow): "connect" | "reconnect" | "token" | null {
+	if (row.authKind !== "oauth") return row.needsReconnect ? "token" : null;
 	if (!oauthStateOf(row).tokens?.access_token) return "connect";
 	return row.needsReconnect ? "reconnect" : null;
 }
@@ -70,6 +76,32 @@ export async function serverUsesOAuth(url: string, fetchFn: FetchLike = ssrfStri
 		return (meta.authorization_servers?.length ?? 0) > 0;
 	} catch {
 		return false;
+	}
+}
+
+/**
+ * Whether the server turns away this token, or a request without one: it answers MCP's first request
+ * with 401 or 403. Any other answer is not a refusal. Throws when the server can't be reached.
+ */
+export async function serverRefuses(url: string, fetchFn: FetchLike = ssrfStrictFetch, token?: string): Promise<boolean> {
+	const res = await originScopedFetch(new URL(url).origin, fetchFn)(url, {
+		method: "POST",
+		headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+		body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "alpha", version: "1" } } }),
+		signal: AbortSignal.timeout(AUTH_CHECK_MS),
+	});
+	await res.body?.cancel().catch(() => {});
+	return res.status === 401 || res.status === 403;
+}
+
+/** How a server that doesn't say so lets people in, found by asking it; null when it doesn't answer. */
+export async function serverAuth(url: string, fetchFn: FetchLike = ssrfStrictFetch): Promise<"oauth" | "bearer" | "none" | null> {
+	const inTime: FetchLike = (input, init) => fetchFn(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(AUTH_CHECK_MS) });
+	try {
+		if (await serverUsesOAuth(url, inTime)) return "oauth";
+		return (await serverRefuses(url, fetchFn)) ? "bearer" : "none";
+	} catch {
+		return null;
 	}
 }
 

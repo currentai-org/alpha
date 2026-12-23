@@ -1,5 +1,4 @@
 import { error, redirect, type RequestHandler } from "@sveltejs/kit";
-import { base } from "$lib/chat/paths";
 import { logger } from "$lib/chat/server/logger";
 import { mcpServersEnabled } from "$lib/chat/server/mcp/servers";
 import {
@@ -11,12 +10,11 @@ import {
 import { getUserMcpServer } from "$lib/chat/server/db/userMcpServers";
 import { mcpOAuthFetchFor } from "$lib/chat/server/mcp/oauthE2eStub";
 import { isNoRegistrationError } from "$lib/chat/server/mcp/operatorClients";
+import { signInReturnPath } from "$lib/chat/server/plugins/plugins";
 import { resolveFaultInjection } from "$lib/chat/server/textGeneration/faultInjection";
 import { newState } from "$lib/chat/server/storage/locations/hfOAuth";
 import { CONNECT_TTL_SECONDS, sealConnectState } from "$lib/chat/server/storage/locations/connectState";
 import { credentialSecret } from "$lib/chat/server/storage/locations/sealedSecret";
-
-const CONNECTORS = `${base}/settings/connectors`;
 
 // Connect (or Reconnect) on one of the person's own OAuth MCP servers lands here. The SDK registers
 // the client if it has to, starts PKCE and names the provider's consent page; the state and server id
@@ -47,9 +45,9 @@ export const GET: RequestHandler = async ({ locals, cookies, params, request, ur
 		);
 		// A server that registers no clients itself (GitHub's, Slack's) can be reached only through an app
 		// the operator registered there, and retrying will not help until they do.
-		redirect(303, `${CONNECTORS}?mcp_error=${isNoRegistrationError(e) ? "needs_app" : "failed"}`);
+		redirect(303, `${await signInReturnPath(accountId, row)}?mcp_error=${isNoRegistrationError(e) ? "needs_app" : "failed"}`, { external: false });
 	}
-	if (started.kind === "authorized") redirect(303, `${CONNECTORS}?mcp=connected`);
+	if (started.kind === "authorized") redirect(303, `${await signInReturnPath(accountId, row)}?mcp=connected`, { external: false });
 	cookies.set(MCP_CONNECT_COOKIE, sealConnectState({ state, verifier: "", accountId, serverId: row.id }, credentialSecret()), {
 		path: MCP_CONNECT_COOKIE_PATH,
 		httpOnly: true,

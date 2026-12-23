@@ -21,15 +21,18 @@ import { getDb } from "$lib/chat/server/db/client";
 import * as schema from "$lib/chat/server/db/schema";
 import { insertPlugin, listInstalledPlugins } from "$lib/chat/server/db/installedPlugins";
 import { listSkills, saveSkill, skillByName } from "$lib/chat/server/db/skills";
-import { createUserMcpServer, deleteUserMcpServer, listUserMcpServers, saveUserMcpServerOAuth } from "$lib/chat/server/db/userMcpServers";
+import { createUserMcpServer, listUserMcpServers, saveUserMcpServerOAuth } from "$lib/chat/server/db/userMcpServers";
 import { sealOAuthState } from "$lib/chat/server/mcp/oauthProvider";
 import { credentialSecret } from "$lib/chat/server/storage/locations/sealedSecret";
-import { readCatalog, type PluginManifest } from "$lib/chat/server/plugins/catalogFormat";
-import { installedPluginsFor, installPlugin, uninstallPlugin } from "$lib/chat/server/plugins/plugins";
+import { manifestDigest, readCatalog, type PluginManifest } from "$lib/chat/server/plugins/catalogFormat";
+import { checkServer, installedPluginsFor, installPlugin, installReview, saveServerToken, uninstallPlugin } from "$lib/chat/server/plugins/plugins";
 import { promptSkillMd } from "$lib/chat/shared/promptSkill";
 import { readSkillBundle } from "$lib/chat/shared/skillBundle";
 
-const [grant, notion] = readCatalog(starter).plugins;
+const [grant, notion] = [...readCatalog(starter).plugins.values()].map((p): PluginManifest => {
+	if (p.detail.kind !== "inline") throw new Error("the starter catalog holds its plugins whole");
+	return p.detail.manifest;
+});
 /** One plugin that adds both a skill and a server, so a failure on either side can be seen on the other. */
 const both: PluginManifest = { ...notion, id: "both", skills: grant.skills };
 const alice = new ObjectId().toString();
@@ -93,20 +96,89 @@ describe("installing a plugin", () => {
 });
 
 describe("a name or address the person already uses", () => {
-	it("refuses the install and leaves their skill as it was", async () => {
+	it("stays theirs, and the plugin's skill gets another name that the review says first", async () => {
 		await saveSkill(alice, mine("grant-proposal", "My own way."));
-		expect(await installPlugin(alice, both)).toMatchObject({ ok: false, error: expect.stringContaining("/grant-proposal") });
-		expect(await names(alice)).toEqual({ plugins: [], skills: ["grant-proposal"], servers: [] });
+		const review = await installReview(alice, grant);
+		expect(review.blockers).toEqual([]);
+		expect(review.notes.join(" ")).toContain("/grant-writer-grant-proposal");
+		expect(await installPlugin(alice, grant, { reviewed: manifestDigest(review.manifest) })).toEqual({ ok: true });
+		expect((await names(alice)).skills.sort()).toEqual(["grant-proposal", "grant-writer-grant-proposal"]);
 		expect((await skillByName(alice, "grant-proposal"))?.source).toContain("My own way.");
+		await uninstallPlugin(alice, "grant-writer");
+		expect((await names(alice)).skills).toEqual(["grant-proposal"]);
 	});
 
-	it("refuses the install and leaves their server as it was, by name or by address", async () => {
-		const own = await createUserMcpServer({ userId: alice, name: "work-notes", url: "https://mcp.notion.com/mcp", credential: "sealed" });
-		expect(await installPlugin(alice, both)).toMatchObject({ ok: false, error: expect.stringContaining("work-notes") });
-		await deleteUserMcpServer(alice, own.id);
-		await createUserMcpServer({ userId: alice, name: "notion", url: "https://other.example/mcp", credential: null });
-		expect(await installPlugin(alice, both)).toMatchObject({ ok: false });
-		expect(await names(alice)).toEqual({ plugins: [], skills: [], servers: ["notion"] });
+	it("is not connected to twice: the plugin uses their own server, and leaves it when it goes", async () => {
+		await createUserMcpServer({ userId: alice, name: "work-notes", url: "https://mcp.notion.com/mcp", credential: "sealed" });
+		expect((await installReview(alice, both)).notes.join(" ")).toContain("work-notes");
+		expect(await installPlugin(alice, both)).toEqual({ ok: true });
+		expect((await names(alice)).servers).toEqual(["work-notes"]);
+		await uninstallPlugin(alice, "both");
+		expect((await names(alice)).servers).toEqual(["work-notes"]);
+	});
+
+	it("leaves nothing to install when their own server is all the plugin would add", async () => {
+		await createUserMcpServer({ userId: alice, name: "work-notes", url: "https://mcp.notion.com/mcp", credential: "sealed" });
+		expect(await installPlugin(alice, notion)).toMatchObject({ ok: false });
+		expect((await names(alice)).plugins).toEqual([]);
+	});
+
+	it("is refused when it was taken after the review, so nothing lands under a name nobody agreed to", async () => {
+		const reviewed = manifestDigest((await installReview(alice, grant)).manifest);
+		await saveSkill(alice, mine("grant-proposal", "My own way."));
+		expect(await installPlugin(alice, grant, { reviewed })).toMatchObject({ ok: false, error: expect.stringContaining("changed") });
+		expect((await names(alice)).skills).toEqual(["grant-proposal"]);
+	});
+});
+
+describe("services beyond the limit a person has", () => {
+	it("are left out and named in the review, and the ones that fit are added", async () => {
+		const many: PluginManifest = {
+			...notion,
+			id: "many",
+			mcpServers: Array.from({ length: 7 }, (_, i) => ({ ...notion.mcpServers[0], name: `s${i}`, displayName: `Service ${i}`, url: `https://s${i}.example.com/mcp` })),
+		};
+		expect((await installReview(alice, many)).notes.join(" ")).toContain("Service 5, Service 6");
+		expect(await installPlugin(alice, many)).toEqual({ ok: true });
+		expect((await names(alice)).servers).toHaveLength(5);
+	});
+});
+
+describe("a service that lets people in some other way than a sign-in page", () => {
+	const withAuth = (auth: "bearer" | "unknown"): PluginManifest => ({ ...notion, id: "svc", mcpServers: [{ ...notion.mcpServers[0], name: "svc", url: "https://svc.example.com/mcp", auth }] });
+	const answers = (status: number, headers: Record<string, string> = {}) => () => async () => new Response("{}", { status, headers });
+	const state = async () => (await installedPluginsFor(alice))[0].servers[0].signIn;
+
+	it("waits for a token, keeps one the service takes only sealed, and refuses one it doesn't", async () => {
+		await installPlugin(alice, withAuth("bearer"));
+		expect(await state()).toBe("token");
+		const [row] = await listUserMcpServers(alice);
+		expect(await saveServerToken(alice, "svc", row.id, "wrong", answers(401))).toMatchObject({ ok: false });
+		expect(await state()).toBe("token");
+		expect(await saveServerToken(alice, "svc", row.id, "good-token", answers(200))).toEqual({ ok: true });
+		expect(await state()).toBeNull();
+		const [saved] = await listUserMcpServers(alice);
+		expect(saved.credential).toBeTruthy();
+		expect(saved.credential).not.toContain("good-token");
+	});
+
+	it("takes a token only for the plugin's own server and only from the person it belongs to", async () => {
+		await installPlugin(alice, withAuth("bearer"));
+		const [row] = await listUserMcpServers(alice);
+		expect(await saveServerToken(bob, "svc", row.id, "t", answers(200))).toMatchObject({ ok: false });
+		expect(await state()).toBe("token");
+	});
+
+	it("is asked how it lets people in when the catalog doesn't know, and asked again later when it doesn't answer", async () => {
+		const down = () => async () => {
+			throw new Error("no answer");
+		};
+		await installPlugin(alice, withAuth("unknown"), { fetchFor: down });
+		expect(await state()).toBe("check");
+		const [row] = await listUserMcpServers(alice);
+		expect(await checkServer(alice, "svc", row.id, down)).toMatchObject({ ok: false });
+		expect(await checkServer(alice, "svc", row.id, answers(200))).toEqual({ ok: true });
+		expect(await state()).toBeNull();
 	});
 });
 

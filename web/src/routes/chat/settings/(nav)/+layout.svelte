@@ -24,6 +24,7 @@ Modified by Current AI from huggingface/chat-ui.
 		settingsSections,
 		settingsSubpage,
 		settingsWidePage,
+		type SettingsSubpage,
 	} from "$lib/chat/settingsSections";
 	import { pickerDisplayName } from "$lib/chat/identity";
 
@@ -124,10 +125,13 @@ Modified by Current AI from huggingface/chat-ui.
 			...settingsNavInputs(page.data)
 		})
 	);
+	// What a page's own load says about its frame, so the server's first paint already has it.
+	const pageData = $derived(page.data as { settingsSubpage?: SettingsSubpage; settingsWide?: boolean });
+	const wide = $derived($settingsWidePage || pageData.settingsWide === true);
 	const currentSection = $derived(sections.find((s) => s.current));
 	const groupLabel = $derived(currentSection?.group === "potluck" ? SETTINGS_GROUP_LABEL.potluck : m.product_settings());
 	// A step a section's page is on (the language being evaluated) replaces its title, one level down.
-	const subpage = $derived(currentSection && !currentModel ? $settingsSubpage : undefined);
+	const subpage = $derived(currentSection && !currentModel ? ($settingsSubpage ?? pageData.settingsSubpage) : undefined);
 	const headerTitle = $derived(
 		currentModel ? pickerDisplayName(currentModel) : (subpage?.label ?? currentSection?.label ?? m.product_settings())
 	);
@@ -170,7 +174,15 @@ Modified by Current AI from huggingface/chat-ui.
 	{/if}
 
 		<div class="scrollbar-custom scroll-fade-y min-h-0 flex-1 overflow-x-clip overflow-y-auto" data-settings-scroll>
-			<div class="mx-auto flex w-full flex-col gap-6 px-4 py-6 md:px-8 {$settingsWidePage ? 'max-w-6xl' : 'max-w-3xl'}">
+			<div class="mx-auto flex w-full flex-col gap-6 px-4 py-6 md:px-8 {wide ? 'max-w-6xl' : 'max-w-3xl'}">
+				{#if subpage?.ownTitle}
+					<!-- The page draws its own title; the way back stays where it is on every other page. -->
+					<nav aria-label="Breadcrumb" class="hidden md:block">
+						<a href={mobileBack.href} class="inline-flex items-center gap-1 type-label text-fg-3 transition-control hover:text-fg-1">
+							<RiArrowLeftLine aria-hidden="true" class="size-3.5" />{mobileBack.label}
+						</a>
+					</nav>
+				{:else}
 				<PageHeader eyebrow={isIndex ? undefined : groupLabel} {breadcrumbs} title={headerTitle}>
 					{#snippet actions()}
 						{#if currentModelId}
@@ -244,6 +256,7 @@ Modified by Current AI from huggingface/chat-ui.
 						{/if}
 					{/snippet}
 				</PageHeader>
+				{/if}
 				{@render children?.()}
 			</div>
 		</div>

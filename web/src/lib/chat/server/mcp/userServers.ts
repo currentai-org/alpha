@@ -18,7 +18,7 @@ import { mcpOAuthFetchFor } from "./oauthE2eStub";
 /** HKDF info for these tokens, so a sealed storage-location credential cannot be opened as one. */
 const SEAL_INFO = "aipotluck/user-mcp-server-credential/v1";
 /** A person's own servers, at most. Each costs a tools/list on every turn. */
-const MAX_USER_MCP_SERVERS = 5;
+export const MAX_USER_MCP_SERVERS = 5;
 const MAX_TOKEN_CHARS = 4096;
 // A token is one header value: printable ASCII with no spaces, so it cannot smuggle a second header.
 const TOKEN_RE = /^[\x21-\x7e]+$/;
@@ -53,6 +53,13 @@ export function sealServerToken(token: string, secret = credentialSecret()): str
 	return seal(token, secret, SEAL_INFO);
 }
 
+/** The fetch one server is reached through: the strict SSRF guard, or a stand-in's own under its fault. */
+export type ServerFetch = (url: string) => FetchLike;
+export function serverFetchFor(faultInjection: FaultInjectionName | null | undefined): ServerFetch {
+	const guarded = mcpOAuthFetchFor(faultInjection);
+	return (url) => (faultInjection === "mcp_stub_server" && url === STUB_URL ? stubMcpFetch : guarded);
+}
+
 type ConfigDeps = {
 	secret?: string;
 	faultInjection?: FaultInjectionName | null;
@@ -70,11 +77,11 @@ export function userServerConfigs(rows: UserMcpServerRow[], deps: ConfigDeps = {
 	// The strict SSRF guard, or under the OAuth stand-in's fault, the stand-in for its own host.
 	const guarded = mcpOAuthFetchFor(deps.faultInjection);
 	for (const row of rows) {
+		// Waiting for a sign-in or a token: refreshOAuthRow marks the first, a plugin's install the second.
+		if (row.needsReconnect) continue;
 		let headers: Record<string, string> = {};
 		let access: string | undefined;
 		if (row.authKind === "oauth") {
-			// refreshOAuthRow ran first; a server marked for reconnecting sits this turn out.
-			if (row.needsReconnect) continue;
 			access = oauthStateOf(row, deps.secret ?? credentialSecret()).tokens?.access_token;
 			if (!access) continue;
 			headers = { Authorization: `Bearer ${access}` };

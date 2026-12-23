@@ -109,7 +109,7 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 				// Set for a server the person added, which they can remove; absent for the operator's.
 				ownId: ownIdByName.get(s.name) ?? null,
 				plugin: pluginOf(s.name),
-				signIn: null as "connect" | "reconnect" | null,
+				signIn: null as ReturnType<typeof signInOf>,
 				tools: tools
 					.filter((t) => t.server === s.name)
 					.map((t) => ({

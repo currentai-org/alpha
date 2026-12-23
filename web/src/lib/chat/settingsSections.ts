@@ -278,8 +278,15 @@ export const settingsWidePage = writable(false);
 /**
  * A step inside a settings section, named in the header as its title with the section as a breadcrumb
  * back (Evaluate language › Kiswahili). `parentHref` is where that crumb leads; the section by default.
+ * A page whose load already knows it returns it as `settingsSubpage` (and `settingsWide`) instead.
  */
-export const settingsSubpage = writable<{ label: string; parentHref?: string } | undefined>(undefined);
+export interface SettingsSubpage {
+	label: string;
+	parentHref?: string;
+	/** The page draws its own title (a plugin's, beside its icon), so the header shows only the way back. */
+	ownTitle?: boolean;
+}
+export const settingsSubpage = writable<SettingsSubpage | undefined>(undefined);
 
 /** Where "Back to app" returns to: the last non-settings URL, recorded by the settings layout. */
 export const settingsReturnTo = writable<string | undefined>(undefined);

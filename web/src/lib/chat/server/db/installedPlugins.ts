@@ -33,10 +33,26 @@ export async function insertPlugin(
 		const owned = { userId, installedPluginId: row.id };
 		for (const b of bundles) await db.insert(skills).values({ id: newId(), ...owned, name: b.name, description: b.description, source: b.source });
 		for (const s of manifest.mcpServers)
-			await db.insert(userMcpServers).values({ id: newId(), ...owned, name: s.name, url: s.url, authKind: s.auth === "oauth" ? "oauth" : "bearer" });
+			await db.insert(userMcpServers).values({
+				id: newId(),
+				...owned,
+				name: s.name,
+				url: s.url,
+				authKind: s.auth === "oauth" ? "oauth" : "bearer",
+				// Out of every turn until the person gives it the token it wants, or it says what it wants.
+				needsReconnect: s.auth === "bearer" || s.auth === "unknown",
+			});
 		await also();
 		return row;
 	});
+}
+
+/** Records what an installed plugin turned out to need (plugins.ts checkServer). */
+export async function setPluginManifest(userId: string, pluginId: string, manifest: PluginManifest): Promise<void> {
+	await getDb()
+		.update(installedPlugins)
+		.set({ manifest })
+		.where(and(eq(installedPlugins.userId, userId), eq(installedPlugins.pluginId, pluginId)));
 }
 
 /** Removes the plugin and everything it still owns. False when the person has no such plugin. */

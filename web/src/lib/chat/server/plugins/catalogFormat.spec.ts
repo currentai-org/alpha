@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import starter from "../../../../../config/plugin-catalog.json";
-import { CatalogRefused, manifestDigest, readCatalog } from "./catalogFormat";
+import { createHash } from "node:crypto";
+import { CatalogRefused, manifestDigest, readCatalog, readDetail, type PluginManifest } from "./catalogFormat";
 
 const [grant, notion] = starter.plugins;
 const catalog = (...plugins: unknown[]) => ({ ...starter, plugins });
 /** The reason `plugin` is skipped for, with a good plugin beside it that still loads. */
 function skipReason(plugin: unknown): string {
 	const read = readCatalog(catalog(plugin, grant));
-	expect(read.plugins.map((p) => p.id)).toEqual(["grant-writer"]);
+	expect([...read.plugins.keys()]).toEqual(["grant-writer"]);
 	expect(read.skipped).toHaveLength(1);
 	return read.skipped[0].reason;
 }
@@ -16,21 +17,21 @@ const server = (over: object) => ({ ...notion, mcpServers: [{ ...notion.mcpServe
 describe("the starter catalog", () => {
 	it("loads whole, with nothing skipped", () => {
 		const read = readCatalog(starter);
-		expect(read.plugins.map((p) => p.id)).toEqual(["grant-writer", "notion"]);
+		expect([...read.plugins.keys()]).toEqual(["grant-writer", "notion"]);
 		expect(read.skipped).toEqual([]);
 	});
 });
 
 describe("a catalog as a whole", () => {
-	it("is refused when its schema version is missing or not 1", () => {
-		expect(() => readCatalog({ ...starter, schemaVersion: 2 })).toThrow(CatalogRefused);
+	it("is refused when its schema version is missing or one this reader doesn't know", () => {
+		expect(() => readCatalog({ ...starter, schemaVersion: 3 })).toThrow(CatalogRefused);
 		expect(() => readCatalog({ ...starter, schemaVersion: undefined })).toThrow(CatalogRefused);
 		expect(() => readCatalog(null)).toThrow(CatalogRefused);
 	});
 
 	it("loads when it carries fields this reader does not know", () => {
 		const read = readCatalog({ ...starter, signedBy: "x", plugins: [{ ...grant, rating: 5 }] });
-		expect(read.plugins[0]).not.toHaveProperty("rating");
+		expect(read.plugins.get("grant-writer")?.listing).not.toHaveProperty("rating");
 	});
 });
 
@@ -66,9 +67,107 @@ describe("a plugin that breaks a rule is skipped with a reason and the rest stil
 
 describe("the digest a permission review carries", () => {
 	it("changes when anything the plugin adds changes", () => {
-		const [a] = readCatalog(catalog(grant)).plugins;
-		const [b] = readCatalog(catalog({ ...grant, skills: [{ ...grant.skills[0], instructions: "Something else." }] })).plugins;
-		expect(manifestDigest(a)).toBe(manifestDigest(readCatalog(catalog(grant)).plugins[0]));
-		expect(manifestDigest(a)).not.toBe(manifestDigest(b));
+		const whole = (plugin: object): PluginManifest => {
+			const [entry] = readCatalog(catalog(plugin)).plugins.values();
+			if (entry.detail.kind !== "inline") throw new Error("a version 1 plugin is whole in its catalog");
+			return entry.detail.manifest;
+		};
+		const digest = manifestDigest(whole(grant));
+		expect(manifestDigest(whole(grant))).toBe(digest);
+		expect(manifestDigest(whole({ ...grant, skills: [{ ...grant.skills[0], instructions: "Something else." }] }))).not.toBe(digest);
+	});
+});
+
+const row = {
+	id: "io.github.example_tool",
+	version: "2.0.0",
+	displayName: "Example",
+	description: "Does an example.",
+	publisher: { name: "Someone", url: null },
+	license: null,
+	categories: ["writing"],
+	icon: "icons/example.webp",
+	accentColor: "#123456",
+	provides: ["skills"],
+	source: { marketplace: "claude", url: "https://claude.example/x", repo: "someone/example", commit: "abc" },
+	compatibility: "full",
+	compatibilityNotes: [],
+	detail: "plugins/example.json",
+	detailSha256: "a".repeat(64),
+};
+const index = (plugins: unknown[], over: object = {}) => ({
+	schemaVersion: 2,
+	name: "big",
+	displayName: "Big catalog",
+	categories: [{ id: "writing", title: "Writing" }, { id: "empty", title: "Empty" }],
+	sections: [{ id: "top", title: "Top", style: "hero", pluginIds: [row.id, "gone"] }, { id: "none", title: "None", style: "shelf", pluginIds: ["gone"] }],
+	plugins,
+	...over,
+});
+const only = (over: object) => {
+	const read = readCatalog(index([{ ...row, ...over }]));
+	return { listing: read.plugins.get(row.id)?.listing, icon: read.plugins.get(row.id)?.icon, reason: read.skipped[0]?.reason };
+};
+
+describe("a version 2 index", () => {
+	it("lists each plugin with where it is listed, and drops shelf entries and categories with nothing behind them", () => {
+		const read = readCatalog(index([row]));
+		expect(read.plugins.get(row.id)?.listing).toMatchObject({ source: { marketplace: "claude" }, license: null, icon: true, signIn: null });
+		expect(read.sections).toEqual([{ id: "top", title: "Top", subtitle: null, style: "hero", pluginIds: [row.id] }]);
+		expect(read.categories).toEqual([{ id: "writing", title: "Writing" }]);
+	});
+
+	it("skips a plugin whose file would be outside the catalog's folder, or that names no hash", () => {
+		for (const detail of ["../secret.json", "/etc/passwd", "https://evil.example/x.json", "//evil.example/x.json", "a/../../b.json", "a\\..\\b.json"])
+			expect(only({ detail }).reason, detail).toContain("detail");
+		expect(only({ detailSha256: undefined }).reason).toContain("detailSha256");
+	});
+
+	it("keeps a plugin whose icon or links can't be shown, without them", () => {
+		expect(only({ icon: "https://tracker.example/pixel.png" })).toMatchObject({ icon: null, listing: { icon: false } });
+		expect(only({ publisher: { name: "Someone", url: "javascript:alert(1)" } }).listing?.publisher).toEqual({ name: "Someone", url: null });
+	});
+
+	it("says what the catalog expects of signing in, and nothing for a word it doesn't know", () => {
+		expect(only({ signIn: "likely-blocked", signInNote: "Approved apps only." }).listing?.signIn).toEqual({ state: "likely-blocked", note: "Approved apps only." });
+		expect(only({ signIn: "ready" }).listing?.signIn).toEqual({ state: "ready", note: null });
+		expect(only({ signIn: "maybe" }).listing?.signIn).toBeNull();
+	});
+
+	it("takes thousands of plugins, and is refused whole past a firm limit", () => {
+		const many = (n: number) => index(Array.from({ length: n }, (_, i) => ({ ...row, id: `p-${i}` })));
+		expect(readCatalog(many(4_000)).plugins.size).toBe(4_000);
+		expect(() => readCatalog(many(5_001))).toThrow(CatalogRefused);
+	});
+});
+
+describe("a version 2 plugin file", () => {
+	const listing = readCatalog(index([row])).plugins.get(row.id)!.listing;
+	const plugin = { ...grant, id: row.id, version: row.version, license: null, categories: ["writing"] };
+	const read = (p: object, tamper = "") => {
+		const text = JSON.stringify({ schemaVersion: 2, plugin: p });
+		return readDetail(new TextEncoder().encode(text + tamper), listing, createHash("sha256").update(text).digest("hex"));
+	};
+	const service = { name: "Example Tools!", displayName: "Example", transport: "streamable-http", url: "https://mcp.example.com/mcp", auth: "bearer" };
+	const network = [{ id: "network", hosts: ["mcp.example.com"], reason: "r" }];
+
+	it("is used only when its bytes, id and version are what the index lists", () => {
+		expect(read(plugin).id).toBe(row.id);
+		expect(() => read(plugin, " ")).toThrow(/isn't the one its catalog lists/);
+		expect(() => read({ ...plugin, id: "other" })).toThrow(/another plugin or version/);
+		expect(() => read({ ...plugin, version: "2.0.1" })).toThrow(/another plugin or version/);
+	});
+
+	it("gives a skill and a server names that work here, however the marketplace spells them", () => {
+		const got = read({ ...plugin, permissions: network, skills: [{ ...grant.skills[0], name: "Grant Proposal" }], mcpServers: [service] });
+		expect(got.skills[0].name).toBe("grant-proposal");
+		expect(got.mcpServers[0]).toMatchObject({ name: "example-tools", auth: "bearer" });
+	});
+
+	it("keeps every version 1 rule about where a server may be", () => {
+		expect(() => read({ ...plugin, permissions: [], mcpServers: [service] })).toThrow(/network permission/);
+		for (const url of ["http://mcp.example.com/mcp", "https://10.0.0.5/mcp", "https://localhost/mcp"])
+			expect(() => read({ ...plugin, permissions: [{ ...network[0], hosts: [new URL(url).host] }], mcpServers: [{ ...service, url }] }), url).toThrow(/public https/);
+		expect(() => read({ ...plugin, permissions: network, mcpServers: [{ ...service, transport: "stdio" }] })).toThrow(/transport/);
 	});
 });

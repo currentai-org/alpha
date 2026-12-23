@@ -56,6 +56,18 @@ export async function saveUserMcpServerOAuth(
 		.where(and(eq(userMcpServers.userId, userId), eq(userMcpServers.id, id)));
 }
 
+/** Changes how one of the person's servers lets them in: its sealed token, its kind, or whether it waits for either. */
+export async function setUserMcpServerAuth(
+	userId: string,
+	id: string,
+	update: { credential?: string; authKind?: "bearer" | "oauth"; needsReconnect?: boolean }
+): Promise<void> {
+	await getDb()
+		.update(userMcpServers)
+		.set(update)
+		.where(and(eq(userMcpServers.userId, userId), eq(userMcpServers.id, id)));
+}
+
 /** Deletes one of the person's servers. Returns whether a row of theirs was removed. */
 export async function deleteUserMcpServer(userId: string, id: string): Promise<boolean> {
 	const rows = await getDb()

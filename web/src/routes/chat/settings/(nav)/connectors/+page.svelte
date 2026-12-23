@@ -187,11 +187,13 @@
 					class="type-caption text-fg-2"
 					data-connector-status={server.signIn ?? (server.tools.length > 0 ? "connected" : "unreachable")}
 				>
-					{#if server.signIn === "connect"}Not signed in{:else if server.signIn === "reconnect"}Signed out{:else if server.tools.length > 0}Connected · {server.tools.length} {server.tools.length === 1 ? "tool" : "tools"}{:else}Not answering{/if}
+					{#if server.signIn === "connect"}Not signed in{:else if server.signIn === "token"}Not set up{:else if server.signIn === "reconnect"}Signed out{:else if server.tools.length > 0}Connected · {server.tools.length} {server.tools.length === 1 ? "tool" : "tools"}{:else}Not answering{/if}
 				</span>
 				{#if server.ownId}
 					<Inline justify="end">
-						{#if server.signIn}
+						{#if server.signIn === "token" && server.plugin}
+							<Button href="{base}/settings/plugins/{server.plugin.id}" variant="primary" size="sm" aria-label="Finish setting up {server.name}">Finish</Button>
+						{:else if server.signIn && server.signIn !== "token"}
 							<!-- A full page load: the connect route sends the browser on to the server's own sign-in page. -->
 							<Button
 								href={mcpConnectPath(server.ownId)}
@@ -216,6 +218,8 @@
 			{/if}
 			{#if server.signIn === "connect"}
 				<p class="type-body text-fg-2">Sign in to this server to let chat use its tools.</p>
+			{:else if server.signIn === "token"}
+				<p class="type-body text-fg-2">This server isn’t set up yet, so its tools are left out of chat. Finish on its plugin’s page.</p>
 			{:else if server.signIn === "reconnect"}
 				<p class="type-body text-fg-2">
 					Your sign-in to this server stopped working, so its tools are left out of chat. Reconnect to sign in again.
