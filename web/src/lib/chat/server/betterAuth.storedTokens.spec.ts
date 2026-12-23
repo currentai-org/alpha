@@ -88,6 +88,15 @@ describe.sequential("the tokens kept from a provider sign-in", () => {
 		await expectEncrypted(await ada.row(), tokens(1));
 	});
 
+	it("leave out the ID token, at the first sign-in and at a later one", async () => {
+		const ada = person();
+		await ada.signIn(tokens(1));
+		expect((await ada.row()).idToken).toBeNull();
+		await ada.store(tokens(2));
+		await ada.signIn(tokens(3));
+		expect((await ada.row()).idToken).toBeNull();
+	});
+
 	it("in a row that holds readable ones: the person signs in, and the row's are replaced", async () => {
 		const ada = person();
 		const id = await ada.signIn(tokens(1));
