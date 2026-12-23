@@ -13,6 +13,7 @@
 		info,
 		shareable,
 		needsSignIn,
+		signIn,
 		start,
 		open,
 		attempt
@@ -23,6 +24,7 @@
 		/** Names of the person's own connectors that can be handed to an agent. */
 		shareable: string[];
 		needsSignIn: boolean;
+		signIn: (methodId: string) => Promise<void>;
 		start: (share: string[]) => Promise<void>;
 		open: (session: AgentSessionSummary) => Promise<void>;
 		attempt: (run: () => Promise<unknown>) => Promise<boolean>;
@@ -72,7 +74,7 @@
 			<p class="m-0 type-body text-fg-1">{info.authMethods.length ? m.product_agentsSignIn({ agent }) : m.product_agentsNoSignIn({ agent })}</p>
 			{#each info.authMethods as method (method.id)}
 				<div class="flex flex-col gap-1">
-					<Button variant="secondary" size="sm" class="self-start" disabled={busy} onclick={() => during(() => attempt(() => client.authenticate(method.id)))}>
+					<Button variant="secondary" size="sm" class="self-start" disabled={busy} onclick={() => during(() => signIn(method.id))}>
 						{m.product_agentsSignInWith({ method: revealHidden(method.name) })}
 					</Button>
 					{#if method.description}<span class="type-caption text-fg-3">{revealHidden(method.description)}</span>{/if}

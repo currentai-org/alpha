@@ -4,6 +4,7 @@ import { error, type RequestHandler } from "@sveltejs/kit";
 import { z } from "zod";
 import type { ContentBlock } from "@agentclientprotocol/sdk";
 import type { AgentPart, AgentSessionSummary } from "$lib/chat/acp/types";
+import { base64Bytes, CHAT_ATTACHMENTS_MAX_BYTES, CHAT_ATTACHMENTS_MAX_COUNT } from "$lib/chat/constants/uploadLimits";
 import { requireAgent, serversToShare } from "$lib/chat/server/acp/access";
 import { AgentError, type AgentErrorCode, type AgentLink } from "$lib/chat/server/acp/connection";
 import { linkFor } from "$lib/chat/server/acp/manager";
@@ -13,7 +14,6 @@ import { enforceRequestRateLimits } from "$lib/chat/server/chat/rateLimit";
 import { claimAcpSession, deleteAcpSession, getAcpSession, listAcpSessions, touchAcpSession } from "$lib/chat/server/db/acpSessions";
 
 const MAX_TEXT = 200_000;
-const MAX_FILES = 8;
 const id = z.string().min(1).max(500);
 const inSession = { sessionId: id };
 
@@ -22,7 +22,7 @@ const attachment = z.discriminatedUnion("kind", [
 		kind: z.literal("image"),
 		name: z.string().max(300),
 		mimeType: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]),
-		data: z.base64().max(8_000_000),
+		data: z.base64().max(base64Bytes(CHAT_ATTACHMENTS_MAX_BYTES)),
 	}),
 	z.object({ kind: z.literal("text"), name: z.string().max(300), text: z.string().max(MAX_TEXT) }),
 ]);
@@ -40,7 +40,7 @@ const operation = z.discriminatedUnion("op", [
 	z.object({ op: z.literal("signOut") }),
 	z.object({ op: z.literal("new"), share: z.array(z.string().max(24)).max(20) }),
 	z.object({ op: z.literal("open"), ...inSession }),
-	z.object({ op: z.literal("prompt"), ...inSession, text: z.string().max(MAX_TEXT), attachments: z.array(attachment).max(MAX_FILES) }),
+	z.object({ op: z.literal("prompt"), ...inSession, text: z.string().max(MAX_TEXT), attachments: z.array(attachment).max(CHAT_ATTACHMENTS_MAX_COUNT) }),
 	z.object({ op: z.literal("cancel"), ...inSession }),
 	z.object({ op: z.literal("permission"), ...inSession, id, optionId: id }),
 	z.object({ op: z.literal("input"), sessionId: id.nullable(), id, answer: inputAnswer }),

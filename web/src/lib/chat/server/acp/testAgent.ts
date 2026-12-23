@@ -49,7 +49,8 @@ export const FULL: InitializeResponse = {
 	],
 };
 
-export function startTestAgent(stream: Stream, opts: { init?: InitializeResponse; signedIn?: boolean } = {}) {
+/** The agent itself, for a spec or script that serves it some other way. */
+export function testAgent(opts: { init?: InitializeResponse; signedIn?: boolean; ids?: string } = {}) {
 	const seen: Seen = [];
 	const note = (method: string, params: unknown) => void seen.push({ method, params });
 	let signedIn = opts.signedIn ?? true;
@@ -63,7 +64,7 @@ export function startTestAgent(stream: Stream, opts: { init?: InitializeResponse
 			update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: words }, ...(messageId ? { messageId } : {}) },
 		});
 
-	const connection = agent({ name: "test-agent" })
+	const app = agent({ name: "test-agent" })
 		.onRequest(methods.agent.initialize, ({ params }) => {
 			note("initialize", params);
 			return opts.init ?? FULL;
@@ -81,7 +82,7 @@ export function startTestAgent(stream: Stream, opts: { init?: InitializeResponse
 		.onRequest(methods.agent.session.new, async ({ params, client }) => {
 			note("session/new", params);
 			if (!signedIn) throw RequestError.authRequired();
-			const sessionId = `s${++sessions}`;
+			const sessionId = `${opts.ids ?? "s"}${++sessions}`;
 			// Ahead of the response, as real agents do.
 			await client.notify(methods.client.session.update, {
 				sessionId,
@@ -177,13 +178,30 @@ export function startTestAgent(stream: Stream, opts: { init?: InitializeResponse
 				await new Promise<void>((resolve) => stops.set(sessionId, resolve));
 				return { stopReason: "cancelled" };
 			}
+			if (asked === "plan") {
+				await client.notify(methods.client.session.update, {
+					sessionId,
+					update: {
+						sessionUpdate: "plan",
+						entries: [
+							{ content: "Read the notes", priority: "high", status: "completed" },
+							{ content: "Write the summary", priority: "high", status: "in_progress" },
+						],
+					},
+				});
+				return { stopReason: "end_turn" };
+			}
 			if (asked === "fail") throw RequestError.internalError(undefined, "model is down");
 			await text(client, sessionId, "Hel", "m1");
 			await text(client, sessionId, "lo", "m1");
 			await text(client, sessionId, "Second message", "m2");
 			await client.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: "usage_update", used: 10, size: 100, cost: { amount: 0.5, currency: "USD" } } });
 			return { stopReason: "end_turn" };
-		})
-		.connect(stream);
-	return { connection, seen, of: (method: string) => seen.filter((s) => s.method === method).map((s) => s.params) };
+		});
+	return { app, seen, of: (method: string) => seen.filter((s) => s.method === method).map((s) => s.params) };
+}
+
+export function startTestAgent(stream: Stream, opts: Parameters<typeof testAgent>[0] = {}) {
+	const { app, ...rest } = testAgent(opts);
+	return { ...rest, connection: app.connect(stream) };
 }

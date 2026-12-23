@@ -13,7 +13,7 @@
 {#each parts as part, i (i)}
 	{#if part.kind === 'text'}
 		{#if markdown}
-			<div class="chat-answer prose max-w-none"><MarkdownRenderer content={part.text} loading={streaming} /></div>
+			<div class="agent-prose prose max-w-none"><MarkdownRenderer content={part.text} loading={streaming} /></div>
 		{:else}
 			<p class="m-0 type-body wrap-break-word whitespace-pre-wrap text-fg-1">{part.text}</p>
 		{/if}
@@ -36,3 +36,23 @@
 		<p class="m-0 type-caption text-fg-3">{m.product_agentsCannotShow({ what: part.label })}</p>
 	{/if}
 {/each}
+
+<style>
+	/* Tokens follow light and dark by themselves, so this needs no `prose-invert` beside it. */
+	.agent-prose {
+		--tw-prose-body: var(--ds-fg-1);
+		--tw-prose-headings: var(--ds-fg-1);
+		--tw-prose-lead: var(--ds-fg-2);
+		--tw-prose-links: var(--ds-fg-1);
+		--tw-prose-bold: var(--ds-fg-1);
+		--tw-prose-counters: var(--ds-fg-3);
+		--tw-prose-bullets: var(--ds-fg-3);
+		--tw-prose-hr: var(--ds-line-1);
+		--tw-prose-quotes: var(--ds-fg-2);
+		--tw-prose-quote-borders: var(--ds-line-2);
+		--tw-prose-captions: var(--ds-fg-3);
+		--tw-prose-code: var(--ds-fg-1);
+		--tw-prose-th-borders: var(--ds-line-2);
+		--tw-prose-td-borders: var(--ds-line-1);
+	}
+</style>

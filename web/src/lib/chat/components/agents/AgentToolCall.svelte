@@ -29,6 +29,10 @@
 	};
 	const kind = $derived((KINDS[tool.kind] ?? m.product_agentsToolOther)());
 	const hasDiff = $derived(tool.details.some((d) => d.kind === 'diff'));
+	// A file already named above its diff is not named again, and neither is a title that is only a path.
+	const diffed = $derived(new Set(tool.details.flatMap((d) => (d.kind === 'diff' ? [d.path] : []))));
+	const places = $derived(tool.locations.filter((at) => at.line || !diffed.has(at.path)));
+	const named = $derived(new Set([...diffed, ...places.map((at) => at.path)]));
 </script>
 
 <details open={expanded || hasDiff} class="border border-line-2 bg-surface-2 px-3 py-2 rounded-card" data-agent-tool={tool.id} data-tool-status={tool.status}>
@@ -38,8 +42,8 @@
 		<Badge tone={tool.status === 'failed' ? 'destructive' : 'outline'}>{STATUS[tool.status]()}</Badge>
 	</summary>
 	<div class="flex flex-col gap-2 pt-2">
-		{#if tool.title}<p class="m-0 type-code wrap-break-word whitespace-pre-wrap text-fg-1">{revealHidden(tool.title)}</p>{/if}
-		{#each tool.locations as at, i (i)}
+		{#if tool.title && !named.has(tool.title)}<p class="m-0 type-code wrap-break-word whitespace-pre-wrap text-fg-1">{revealHidden(tool.title)}</p>{/if}
+		{#each places as at, i (i)}
 			<p class="m-0 type-code wrap-break-word text-fg-2">{revealHidden(at.path)}{at.line ? `:${at.line}` : ''}</p>
 		{/each}
 		{#each tool.details as detail, i (i)}

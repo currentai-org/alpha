@@ -98,6 +98,16 @@ describe("a turn", () => {
 		stop();
 	});
 
+	it("shows a plan as the steps and how far each one is", async () => {
+		const { link } = await connect();
+		const id = await link.newSession([]);
+		say(link, id, "plan");
+		await ended(link, id);
+		expect(link.view(id)?.plans).toMatchObject([
+			{ items: [{ text: "Read the notes", status: "completed" }, { text: "Write the summary", status: "in_progress" }] },
+		]);
+	});
+
 	it("refuses a second message while the first is running", async () => {
 		const { link } = await connect();
 		const id = await link.newSession([]);

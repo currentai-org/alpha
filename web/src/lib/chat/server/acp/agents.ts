@@ -104,7 +104,8 @@ let cached: { raw: string | undefined; agents: AgentConfig[] } | undefined;
 export function configuredAgents(): AgentConfig[] {
 	const raw = Reflect.get(config, "ACP_AGENTS") as string | undefined;
 	if (cached?.raw !== raw || !cached) {
-		cached = { raw, agents: parseAgents(raw, (n) => (Reflect.get(config, n) as string | undefined) ?? process.env[n]) };
+		// Config answers "" for a name it does not know, which an operator's own variable is.
+		cached = { raw, agents: parseAgents(raw, (n) => (Reflect.get(config, n) as string | undefined) || process.env[n]) };
 	}
 	return cached.agents;
 }

@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { parseAgents } from "./agents";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// As the real config does: "" for a name it does not declare, never undefined.
+const cfg = vi.hoisted(() => ({ ACP_AGENTS: "" }) as Record<string, string>);
+vi.mock("$lib/chat/server/config", () => ({ config: new Proxy(cfg, { get: (target, name: string) => target[name] ?? "" }) }));
+
+import { configuredAgents, parseAgents } from "./agents";
+
+afterEach(() => vi.unstubAllEnvs());
 
 const env = (name: string) => ({ TOKEN: "s3cret", BLANK: " " })[name];
 const parse = (...entries: unknown[]) => parseAgents(JSON.stringify(entries), env);
@@ -35,5 +42,11 @@ describe("ACP_AGENTS", () => {
 
 	it.each([undefined, "", "not json", "{}"])("offers nothing for %s", (raw) => {
 		expect(parseAgents(raw, env)).toEqual([]);
+	});
+
+	it("finds a secret in a variable only the operator knows the name of", () => {
+		cfg.ACP_AGENTS = JSON.stringify([{ ...remote, headers: { Authorization: "MY_OWN_AGENT_TOKEN" } }]);
+		vi.stubEnv("MY_OWN_AGENT_TOKEN", "Bearer abc");
+		expect(configuredAgents()).toMatchObject([{ headers: { Authorization: "Bearer abc" } }]);
 	});
 });

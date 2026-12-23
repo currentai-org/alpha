@@ -56,6 +56,11 @@
 		});
 	}
 
+	async function signIn(methodId: string) {
+		// Most agents never report whether anyone is signed in, so a sign-in that worked is what ends the ask.
+		if (await attempt(() => client?.authenticate(methodId) ?? Promise.resolve())) needsSignIn = false;
+	}
+
 	async function open(session: { id: string }) {
 		if (await attempt(() => client?.open(session.id) ?? Promise.resolve())) sessionId = session.id;
 	}
@@ -102,7 +107,7 @@
 							<Button variant="secondary" size="sm" class="self-start" onclick={() => client.connect()}>{m.product_agentsReconnect()}</Button>
 						</div>
 					{:else if client.info}
-						<AgentHome agent={agent.title} {client} info={client.info} shareable={data.shareable} {needsSignIn} {start} {open} {attempt} />
+						<AgentHome agent={agent.title} {client} info={client.info} shareable={data.shareable} {needsSignIn} {signIn} {start} {open} {attempt} />
 					{:else}
 						<p class="m-0 type-body text-fg-2" role="status">{m.product_agentsConnecting({ agent: agent.title })}</p>
 					{/if}

@@ -6,6 +6,8 @@
 	import RiAttachmentLine from '~icons/ri/attachment-line';
 	import RiCloseLine from '~icons/ri/close-line';
 	import { revealHidden } from '$lib/chat/acp/reveal';
+	import { formatBytes } from '$lib/chat/components/storage/formatBytes';
+	import { CHAT_ATTACHMENTS_MAX_BYTES, CHAT_ATTACHMENTS_MAX_COUNT } from '$lib/chat/constants/uploadLimits';
 	import type { AgentAttachment, AgentSessionView } from '$lib/chat/acp/types';
 
 	let {
@@ -23,13 +25,11 @@
 		stop: () => Promise<void>;
 	} = $props();
 
-	const MAX_FILES = 8;
 	const MAX_TEXT_BYTES = 200_000;
-	const MAX_IMAGE_BYTES = 6_000_000;
 	const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
 
 	let text = $state('');
-	let attachments = $state.raw<AgentAttachment[]>([]);
+	let attachments = $state.raw<(AgentAttachment & { size: number })[]>([]);
 	let refused = $state('');
 	let sending = $state(false);
 	let picker: HTMLInputElement | undefined = $state();
@@ -50,7 +50,7 @@
 	async function read(file: File): Promise<AgentAttachment | null> {
 		const mimeType = IMAGE_TYPES.find((t) => t === file.type);
 		if (mimeType) {
-			if (!pictures || file.size > MAX_IMAGE_BYTES) return null;
+			if (!pictures) return null;
 			return { kind: 'image', name: file.name, mimeType, data: base64(new Uint8Array(await file.arrayBuffer())) };
 		}
 		if (file.size > MAX_TEXT_BYTES) return null;
@@ -66,9 +66,11 @@
 	async function attach() {
 		refused = '';
 		for (const file of [...(picker?.files ?? [])]) {
-			const read_ = attachments.length < MAX_FILES ? await read(file) : null;
-			if (read_) attachments = [...attachments, read_];
-			else refused = m.product_agentsFileRefused({ name: file.name });
+			const total = attachments.reduce((sum, a) => sum + a.size, file.size);
+			const fits = attachments.length < CHAT_ATTACHMENTS_MAX_COUNT && total <= CHAT_ATTACHMENTS_MAX_BYTES;
+			const attachment = fits ? await read(file) : null;
+			if (attachment) attachments = [...attachments, { ...attachment, size: file.size }];
+			else refused = m.product_agentsFileRefused({ name: file.name, count: CHAT_ATTACHMENTS_MAX_COUNT, size: formatBytes(CHAT_ATTACHMENTS_MAX_BYTES) });
 		}
 		if (picker) picker.value = '';
 	}
