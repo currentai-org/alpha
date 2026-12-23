@@ -3,10 +3,11 @@
 	import { page } from '$app/state';
 	import { AlertDialog, Badge, Button, Collapsible, Field, Spinner } from '@aipotluck/alpha-ds';
 	import { base } from '$lib/chat/paths';
-	import { listedIn, providesLine } from '$lib/chat/plugins/listing';
+	import { caveatsOf, listedIn, providesLine } from '$lib/chat/plugins/listing';
 	import { setInstaller } from '$lib/chat/components/plugins/installer.svelte';
 	import PluginAction from '$lib/chat/components/plugins/PluginAction.svelte';
 	import PluginAsks from '$lib/chat/components/plugins/PluginAsks.svelte';
+	import PluginCaveats from '$lib/chat/components/plugins/PluginCaveats.svelte';
 	import PluginIcon from '$lib/chat/components/plugins/PluginIcon.svelte';
 	import PluginReview from '$lib/chat/components/plugins/PluginReview.svelte';
 	import PluginRow from '$lib/chat/components/plugins/PluginRow.svelte';
@@ -60,7 +61,7 @@
 	const facts = $derived(
 		[
 			['Adds', providesLine(plugin)],
-			['Works here', plugin.compatibility === 'full' ? 'Fully' : 'In part'],
+			['Included here', caveatsOf(plugin).partial ? 'Part of it' : 'All of it'],
 			['Version', installed?.version ?? plugin.version],
 			['Licence', plugin.license ?? 'Not stated'],
 			['Category', plugin.categories.map((c) => data.categoryTitles[c] ?? c).join(', ') || 'None']
@@ -145,19 +146,7 @@
 		{/each}
 	</dl>
 
-	{#if plugin.signIn?.state === 'likely-blocked'}
-<div class="flex flex-col gap-1 border-l-2 border-caution pl-3" data-testid="plugin-sign-in-blocked">
-	<p class="type-body text-fg-1">Signing in may not work in Alpha yet</p>
-	<p class="max-w-prose type-body text-fg-2">{plugin.signIn.note ?? 'This service may only let in apps it has approved. You can still install the plugin and try.'}</p>
-</div>
-{/if}
-
-	{#if plugin.compatibility === 'partial'}
-		<div class="flex flex-col gap-1 border-l-2 border-caution pl-3" data-testid="plugin-partial">
-			<p class="type-body text-fg-1">Part of it doesn’t work here</p>
-			{#each plugin.compatibilityNotes as text, i (i)}<p class="max-w-prose type-body text-fg-2">{text}</p>{/each}
-		</div>
-	{/if}
+	<PluginCaveats {plugin} />
 
 	<div class="columns">
 		<div class="flex min-w-0 flex-col gap-8">
@@ -197,7 +186,7 @@
 								<div class="flex items-start justify-between gap-3">
 									<div class="min-w-0">
 										<code class="type-code break-words text-fg-1">/{s.name}</code>
-										<p class="type-caption break-words text-fg-2">{s.description}</p>
+										<p class="line-clamp-3 type-caption break-words text-fg-2" title={s.description}>{s.description}</p>
 									</div>
 									{#if installed?.skills.includes(s.name) && skills.length > 1}
 										<Button href={useHref(`/${s.name} `)} size="sm" aria-label="Use /{s.name} in a new chat">Use</Button>
@@ -244,6 +233,18 @@
 				{/if}
 				<p class="type-caption text-fg-2">Being listed isn’t an endorsement, and Alpha doesn’t check who a publisher is.</p>
 			</section>
+			{#if data.credit}
+				<section class="flex flex-col gap-2" aria-labelledby="plugin-credit" data-testid="plugin-credit">
+					<h2 id="plugin-credit" class="type-title text-fg-1">Credit</h2>
+					<p class="type-body break-words text-fg-2">{data.credit.text}</p>
+					<ul class="flex flex-wrap gap-x-4 gap-y-1 type-body text-fg-1">
+						{#if data.credit.sourceUrl}<li><a class="underline" href={data.credit.sourceUrl} target="_blank" rel="noopener noreferrer">See the original</a></li>{/if}
+						{#each data.credit.licenses as href, i (href)}
+							<li><a class="underline" {href} target="_blank" rel="noopener">Read the licence{data.credit.licenses.length > 1 ? ` (${i + 1} of ${data.credit.licenses.length})` : ''}</a></li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
 		</aside>
 	</div>
 

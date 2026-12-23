@@ -29,6 +29,8 @@ export type PluginListing = {
 	compatibilityNotes: string[];
 	/** Null when the catalog says nothing about it, as older ones do. */
 	signIn: PluginSignIn | null;
+	/** On one of the catalog's own shelves, which puts it ahead of equally good answers to a search. */
+	featured: boolean;
 };
 
 /**
@@ -77,59 +79,113 @@ export function providesLine(p: Pick<PluginListing, "provides">): string {
 	return p.provides.length === 2 ? "Skills and services" : p.provides[0] === "connectors" ? "Connected service" : "Skills";
 }
 
+/** A note about signing in, which `signIn` already says. Catalogs put it in both places. */
+const ABOUT_SIGN_IN = /\bsign-?in\b|accepts? (other|only) apps|only accepts? apps/i;
+
+/** What to know before getting a plugin: whether its sign-in may fail, and which parts don't work here. */
+export function caveatsOf(p: Pick<PluginListing, "signIn" | "compatibility" | "compatibilityNotes">): { signIn: string | null; partial: boolean; notes: string[] } {
+	const blocked = p.signIn?.state === "likely-blocked";
+	const notes = p.compatibility === "partial" ? p.compatibilityNotes.filter((n) => !blocked || !ABOUT_SIGN_IN.test(n)) : [];
+	return {
+		signIn: blocked ? (p.signIn?.note ?? "This service may only let in apps it has approved.") : null,
+		partial: p.compatibility === "partial" && (notes.length > 0 || !blocked),
+		notes,
+	};
+}
+
 const fold = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
-type Haystack = { name: string; words: string[]; rest: string };
+/** Text as its words with a space around each, so " note" finds one that starts so and "note " one that ends so. */
+const spaced = (s: string) => ` ${(fold(s).match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
+/** "notes" also answers with "note". Short words stay as typed: "news" is not "new". */
+const singular = (word: string) => (word.length > 4 && /[^s]s$/.test(word) ? word.slice(0, -1) : word);
+
+/** What a list shows of a description at a glance. Some catalogs put whole paragraphs there. */
+const TAGLINE_LENGTH = 80;
+const taglineOf = (text: string) => (text.length <= TAGLINE_LENGTH ? text : text.slice(0, TAGLINE_LENGTH + 1).replace(/\S*$/, ""));
+
+type Haystack = { name: string; tagline: string; all: string };
 const haystacks = new WeakMap<PluginListing, Haystack>();
 function haystackOf(p: PluginListing): Haystack {
 	let h = haystacks.get(p);
 	if (!h) {
-		const name = fold(p.displayName);
-		h = { name, words: name.split(/[^\p{L}\p{N}]+/u), rest: fold([p.description, p.publisher.name, p.id, ...p.categories].join(" ")) };
+		h = { name: spaced(p.displayName), tagline: spaced(taglineOf(p.description)), all: spaced([p.displayName, p.description, p.publisher.name, p.id, ...p.categories].join(" ")) };
 		haystacks.set(p, h);
 	}
 	return h;
 }
 
-/** How well one row answers the words typed: null when a word is nowhere in it. Lower is better. */
-function rank(p: PluginListing, query: string, words: string[]): number | null {
-	const h = haystackOf(p);
-	if (h.name === query) return 0;
-	if (h.name.startsWith(query)) return 1;
-	let worst = 2;
+const hasWord = (text: string, word: string) => text.includes(` ${word}`) || text.includes(` ${singular(word)} `);
+/** Names run words together: "notes" is in Evernote and Goodnotes. A shorter ending is chance, as "art" in Smart. */
+const endsName = (name: string, word: string) => {
+	const one = singular(word);
+	return one.length >= 4 && (name.includes(`${one} `) || name.includes(`${one}s `));
+};
+
+/** Where a search was answered, best first. A row is as good as the word it answers least well. */
+const EXACT_NAME = 0, IN_NAME = 1, IN_TAGLINE = 2, IN_TEXT = 3;
+function rank(h: Haystack, words: string[]): number | null {
+	if (h.name === ` ${words.join(" ")} `) return EXACT_NAME;
+	let worst = IN_NAME;
 	for (const w of words) {
-		if (h.words.some((n) => n.startsWith(w))) continue;
-		if (h.name.includes(w)) worst = Math.max(worst, 3);
-		else if (h.rest.includes(w)) worst = Math.max(worst, 4);
+		if (hasWord(h.name, w) || endsName(h.name, w)) continue;
+		if (hasWord(h.tagline, w)) worst = Math.max(worst, IN_TAGLINE);
+		else if (h.all.includes(w) || hasWord(h.all, w)) worst = IN_TEXT;
 		else return null;
 	}
 	return worst;
 }
 
-/** The rows these filters keep: best match first for a search, by name otherwise. */
+/**
+ * The rows these filters keep. A search puts names first, then short descriptions, then anything else a
+ * row says; among equals, featured ones lead, then names that begin with the search. Otherwise by name.
+ */
 export function searchListings(all: readonly PluginListing[], f: PluginFilters): PluginListing[] {
-	const query = fold(f.q).trim();
-	const words = query.split(/\s+/).filter(Boolean);
-	const kept: { p: PluginListing; rank: number }[] = [];
+	const words = spaced(f.q).trim().split(" ").filter(Boolean);
+	// Only punctuation was typed, which no plugin answers.
+	if (!words.length && f.q.trim()) return [];
+	const start = ` ${words.join(" ")}`;
+	const kept: { p: PluginListing; order: number }[] = [];
 	for (const p of all) {
 		if (f.category && !p.categories.includes(f.category)) continue;
 		if (f.type && !p.provides.includes(f.type as PluginProvides)) continue;
 		if (f.source && p.source?.marketplace !== f.source) continue;
-		const r = words.length ? rank(p, query, words) : 0;
-		if (r !== null) kept.push({ p, rank: r });
+		if (!words.length) {
+			kept.push({ p, order: 0 });
+			continue;
+		}
+		const h = haystackOf(p);
+		const r = rank(h, words);
+		if (r !== null) kept.push({ p, order: r * 4 + (p.featured ? 0 : 2) + (h.name.startsWith(start) ? 0 : 1) });
 	}
-	return kept.sort((a, b) => a.rank - b.rank || a.p.displayName.localeCompare(b.p.displayName)).map((k) => k.p);
+	return kept.sort((a, b) => a.order - b.order || a.p.displayName.localeCompare(b.p.displayName)).map((k) => k.p);
 }
 
-/** Others a person looking at this one may want: the same categories first, then the same kind. */
+const wordsOf = (p: PluginListing) => new Set(fold(`${p.displayName} ${p.description}`).match(/\p{L}{3,}/gu) ?? []);
+/** How many plugins of a catalog use each word, so a rare word they share counts for more than "your". */
+const usedBy = new WeakMap<readonly PluginListing[], Map<string, number>>();
+function wordUse(all: readonly PluginListing[]): Map<string, number> {
+	let use = usedBy.get(all);
+	if (!use) {
+		use = new Map();
+		for (const p of all) for (const w of wordsOf(p)) use.set(w, (use.get(w) ?? 0) + 1);
+		usedBy.set(all, use);
+	}
+	return use;
+}
+
+/** Others a person looking at this one may want: in a category of its own, and for the same sort of work. */
 export function relatedListings(all: readonly PluginListing[], to: PluginListing, count = 6): PluginListing[] {
+	const use = wordUse(all);
+	const own = wordsOf(to);
 	return all
-		.filter((p) => p.id !== to.id)
-		.map((p) => ({
-			p,
-			score: p.categories.filter((c) => to.categories.includes(c)).length * 2 + (p.provides.some((x) => to.provides.includes(x)) ? 1 : 0),
-		}))
-		.filter((r) => r.score > 1)
+		.filter((p) => p.id !== to.id && p.categories.some((c) => to.categories.includes(c)))
+		.map((p) => {
+			const words = [...wordsOf(p)];
+			const shared = words.reduce((sum, w) => sum + (own.has(w) ? Math.log(all.length / (use.get(w) ?? 1)) : 0), 0);
+			// By length too, or whoever writes the most is related to everything.
+			return { p, score: shared / Math.sqrt(words.length || 1) };
+		})
 		.sort((a, b) => b.score - a.score || a.p.displayName.localeCompare(b.p.displayName))
 		.slice(0, count)
 		.map((r) => r.p);

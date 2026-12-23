@@ -28,6 +28,7 @@ const httpsLink = z.string().refine(isHttps, "must be an https address");
 /** A link that is left out, rather than the plugin with it, when it can't be shown. */
 const optionalLink = z
 	.unknown()
+	.optional()
 	.transform((u) => (typeof u === "string" && isHttps(u) ? u : null));
 
 /** A file beside the index: relative, and inside its folder. */
@@ -76,7 +77,15 @@ export function serverName(name: string): string {
 	return promptName(name).replace(/^[^a-z]+/, "").slice(0, MAX_SERVER_NAME_CHARS).replace(/-+$/, "");
 }
 
+/**
+ * Credit to whoever wrote a skill's text. Its licence can require this, so a plugin whose credit can't be
+ * read is refused rather than offered without it; only a link that can't be shown is left out.
+ */
+const attributionV2 = z.object({ text: line(2_000), sourceUrl: optionalLink, licenseFiles: z.array(beside).max(20).default([]) });
+
 export type PluginServer = z.infer<typeof serverV2>;
+/** `licenses` is what the files said when the plugin was installed, kept with it (plugins.ts). */
+export type PluginAttribution = { text: string; sourceUrl: string | null; licenseFiles: string[]; licenses?: string[] };
 export type PluginManifest = {
 	id: string;
 	version: string;
@@ -89,6 +98,7 @@ export type PluginManifest = {
 	permissions: z.infer<typeof permission>[];
 	skills: { name: string; description: string; instructions: string }[];
 	mcpServers: PluginServer[];
+	attribution?: PluginAttribution;
 };
 
 function checkWhole(p: Pick<PluginManifest, "permissions" | "skills" | "mcpServers">, ctx: z.RefinementCtx): void {
@@ -131,6 +141,7 @@ const pluginV2 = z
 		permissions: z.array(permission).max(20),
 		skills: z.array(skillV2).max(200).default([]),
 		mcpServers: z.array(serverV2).max(50).default([]),
+		attribution: attributionV2.nullish().transform((a) => a ?? undefined),
 	})
 	.superRefine(checkWhole);
 
@@ -220,6 +231,7 @@ export function listingOf(m: PluginManifest): PluginListing {
 		compatibility: "full",
 		compatibilityNotes: [],
 		signIn: null,
+		featured: false,
 	};
 }
 
@@ -255,6 +267,7 @@ function readV2(json: unknown): PluginCatalog {
 			license: license ?? null,
 			signIn: signIn ? { state: signIn, note: signInNote ?? null } : null,
 			icon: icon !== null,
+			featured: false,
 			source: { marketplace: source.marketplace, url: source.url, repo: source.repo ?? null, commit: source.commit ?? null },
 		};
 		return { ok: true, entry: { listing, detail: { kind: "file", path: detail, sha256: detailSha256 }, icon } };
@@ -267,6 +280,7 @@ function readV2(json: unknown): PluginCatalog {
 		const pluginIds = [...new Set(s?.pluginIds.filter((id) => plugins.has(id)))];
 		return s && pluginIds.length ? [{ id: s.id, title: s.title, subtitle: s.subtitle ?? null, style: s.style, pluginIds }] : [];
 	});
+	for (const id of sections.flatMap((s) => s.pluginIds)) plugins.get(id)!.listing.featured = true;
 	const { name, displayName, description } = parsed.data;
 	return { name, displayName, description: description ?? null, categories, sections, plugins, skipped };
 }

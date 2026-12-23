@@ -916,7 +916,7 @@ export const ENV_MANIFEST = {
 		desc: "\"off\" stops the server from opening a database connection at boot.",
 	},
 	PLUGIN_CATALOG_URL: {
-		desc: "The plugin catalog Settings → Plugins offers while the plugins flag is on: an address answering a schema version 1 catalog as JSON, which may be on the operator's own network. Unset, the starter catalog in web/config/plugin-catalog.json.",
+		desc: "The plugin catalog Settings → Plugins offers while the plugins flag is on: an address answering a schema version 1 or 2 catalog as JSON, which may be on the operator's own network. A version 2 catalog's plugin files, icons and licences are read from beside it. Unset, the starter catalog in web/config/plugin-catalog.json.",
 	},
 	POSTHOG_CLI_API_KEY: {
 		secret: true,

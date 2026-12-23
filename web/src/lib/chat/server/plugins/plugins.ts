@@ -19,9 +19,11 @@ import { configuredMcpServers, mcpServersEnabled } from "$lib/chat/server/mcp/se
 import { checkNewServer, MAX_USER_MCP_SERVERS, sealServerToken, type ServerFetch } from "$lib/chat/server/mcp/userServers";
 import { SKILL_CHARS_PER_TURN, skillsEnabled } from "$lib/chat/server/skills/forTurn";
 import { checkSkill, type Finding } from "$lib/chat/server/skills/importCheck";
+import { logger } from "$lib/chat/server/logger";
 import { ssrfStrictFetch } from "$lib/chat/server/urlSafety";
 import { promptName, promptSkillMd } from "$lib/chat/shared/promptSkill";
 import { readSkillBundle, type SkillBundle } from "$lib/chat/shared/skillBundle";
+import { loadLicense, loadPlugin } from "./catalog";
 import { manifestDigest, MAX_SERVER_NAME_CHARS, serverName, type PluginManifest, type PluginServer } from "./catalogFormat";
 
 export const PLUGINS_FLAG = "plugins";
@@ -139,7 +141,7 @@ async function discoverAuth(servers: readonly PluginServer[], fetchFor: ServerFe
 export async function installPlugin(
 	userId: string,
 	listed: PluginManifest,
-	{ reviewed, fetchFor = () => ssrfStrictFetch }: { reviewed?: string; fetchFor?: ServerFetch } = {}
+	{ reviewed, fetchFor = () => ssrfStrictFetch, readLicense = loadLicense }: { reviewed?: string; fetchFor?: ServerFetch; readLicense?: (path: string) => Promise<string> } = {}
 ): Promise<{ ok: true } | { ok: false; error: string }> {
 	if ((await listInstalledPlugins(userId)).some((p) => p.pluginId === listed.id)) return { ok: false, error: "This plugin is already installed." };
 	const { manifest, blockers } = await installReview(userId, listed);
@@ -147,6 +149,15 @@ export async function installPlugin(
 	// Only what the person agreed to: the plugin, and the names and services it would have for them, as shown.
 	if (reviewed !== undefined && reviewed !== manifestDigest(manifest))
 		return { ok: false, error: "What this plugin would add has changed since you opened it. Nothing was installed. Look at what it adds again." };
+	if (manifest.attribution?.licenseFiles.length) {
+		// Kept with the skills they cover: the catalog can drop the plugin, and this person still has its text.
+		try {
+			manifest.attribution = { ...manifest.attribution, licenses: await Promise.all(manifest.attribution.licenseFiles.map((path) => readLicense(path))) };
+		} catch (err) {
+			logger.warn({ leg: "plugins", plugin: listed.id, err: err instanceof Error ? err.message : String(err) }, "[plugins] a plugin's licence could not be loaded");
+			return { ok: false, error: "The licence that comes with this plugin didn't load just now, so nothing was installed. Try again in a minute." };
+		}
+	}
 	manifest.mcpServers = await discoverAuth(manifest.mcpServers, fetchFor);
 	try {
 		await insertPlugin(userId, manifest, bundlesOf(manifest), () => forgetToolChoices(userId, manifest.mcpServers));
@@ -260,6 +271,15 @@ export async function installedPluginsFor(userId: string): Promise<InstalledPlug
 	if (!rows.length) return [];
 	const [skillRows, serverRows] = [await listSkills(userId), await listUserMcpServers(userId)];
 	return rows.map((r) => stateOf(r, skillRows, serverRows));
+}
+
+/** The nth licence a plugin's credit names: the copy kept at install, or the catalog's. Null when there is none. */
+export async function licenseText(userId: string, id: string, n: number): Promise<string | null> {
+	const mine = (await listInstalledPlugins(userId)).find((p) => p.pluginId === id);
+	if (mine) return mine.manifest.attribution?.licenses?.[n] ?? null;
+	const found = await loadPlugin(id);
+	const path = found.ok ? found.manifest.attribution?.licenseFiles[n] : undefined;
+	return path ? loadLicense(path).catch(() => null) : null;
 }
 
 /** The name of the plugin that added each row, by its `installedPluginId`, for Settings → Skills and Connectors. */

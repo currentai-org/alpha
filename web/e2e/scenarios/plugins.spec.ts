@@ -4,11 +4,11 @@
 // Settings → Plugins. A signed-in person browses the catalog, reads what a plugin asks for, installs it,
 // uses what it added in a chat and uninstalls it. The skill plugin's instructions reach the model and the
 // answer says which plugin they came from. A connector plugin says it isn't signed in until the person
-// signs in through Connectors' own flow, and a plugin's tool that can change something still waits for the
+// signs in through Connectors' own flow and comes back to the plugin, and a plugin's tool that can change something still waits for the
 // person's yes. Uninstalling leaves a server the person added themselves.
 //
-// The catalog is the committed starter one with test connectors added (e2e/local/plugin-catalog.mjs), and
-// their servers are answered inside the app under a fault, as in mcp-oauth-connect.spec.ts. It runs in
+// The catalog is a small sample in the format real ones use, an index and a file per plugin
+// (e2e/local/plugin-catalog.mjs), and its test connectors' servers are answered inside the app under a fault, as in mcp-oauth-connect.spec.ts. It runs in
 // mock-model-e2e.sh only, which serves the catalog and holds the fault token.
 import type { Page } from '@playwright/test';
 import { test, expect } from './helpers/test';
@@ -45,23 +45,33 @@ async function stubServers(page: Page, fault: FaultInjectionName) {
 }
 
 async function openPlugin(page: Page, name: string) {
-	await page.goto(chatPath('/settings/plugins'), { waitUntil: 'load' });
+	await page.goto(chatPath(`/settings/plugins?q=${encodeURIComponent(name)}`), {
+		waitUntil: 'load'
+	});
 	await page.getByTestId('plugin').getByRole('link', { name, exact: true }).click();
-	await expect(page.getByRole('heading', { level: 1, name, exact: true }).last()).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+}
+
+/** Presses Get wherever the page shows it, reads the review, and agrees to it. */
+async function get(page: Page, name: string) {
+	const dialog = page.getByTestId('plugin-install-dialog');
+	await expect(async () => {
+		await page
+			.getByRole('button', { name: `Get ${name}`, exact: true })
+			.first()
+			.click({ timeout: 2_000 });
+		await expect(dialog).toBeVisible({ timeout: 5_000 });
+	}, 'Get never opened the permission review').toPass({ timeout: 30_000 });
+	await shot(page, `permissions-${name}`);
+	await dialog.getByRole('button', { name: 'Allow and install' }).click();
+	await expect(dialog).toBeHidden({ timeout: 15_000 });
 }
 
 async function install(page: Page, name: string) {
 	await openPlugin(page, name);
-	const dialog = page.getByTestId('plugin-install-dialog');
 	await shot(page, `detail-${name}`);
-	await expect(async () => {
-		await page.getByRole('button', { name: 'Install', exact: true }).click({ timeout: 2_000 });
-		await expect(dialog).toBeVisible({ timeout: 2_000 });
-	}, 'Install never opened the permission review').toPass({ timeout: 30_000 });
-	await shot(page, `permissions-${name}`);
-	await dialog.getByRole('button', { name: 'Allow and install' }).click();
+	await get(page, name);
 	await expect(page.getByTestId('plugin-status')).toContainText('Installed', { timeout: 15_000 });
-	await expect(dialog).toBeHidden();
 	await shot(page, `installed-${name}`);
 }
 
@@ -105,14 +115,22 @@ test(
 		await start(page, baseURL!);
 		await page.goto(chatPath('/settings'), { waitUntil: 'load' });
 		await page.getByRole('link', { name: 'Plugins' }).first().click();
-		await expect(page.getByTestId('plugin')).toHaveCount(4, { timeout: 20_000 });
-		await expect(
-			page.getByTestId('plugins-skipped'),
-			'a plugin that breaks a rule is not named'
-		).toContainText('undeclared');
+		await expect(page.getByTestId('plugins-hero')).toContainText('Research Kitchen', {
+			timeout: 20_000
+		});
+		await expect(page.getByTestId('plugin-shelf')).toHaveCount(3);
 		await shot(page, 'browse');
+		const skipped = page.getByTestId('plugins-skipped');
+		await expect(async () => {
+			await skipped.getByRole('button').click({ timeout: 2_000 });
+			await expect(skipped, 'a plugin that breaks a rule is not named').toContainText(
+				'undeclared',
+				{ timeout: 2_000 }
+			);
+		}).toPass({ timeout: 30_000 });
 		await page.getByLabel('Search plugins').fill('non-profit');
 		await expect(page.getByTestId('plugin')).toHaveCount(1);
+		await expect(page, 'the address does not hold the search').toHaveURL(/q=non-profit/);
 
 		await install(page, 'Grant Writer');
 		const answer = await send(page, '/grant-proposal Draft a letter for our river cleanup');
@@ -172,14 +190,19 @@ test(
 				back = next.href;
 			}
 		);
-		await page.getByRole('link', { name: 'Sign in to Team Notes' }).click();
+		await page.getByRole('link', { name: 'Sign in to Team Notes' }).first().click();
 		await expect
 			.poll(() => back, { message: 'signing in never reached the consent screen', timeout: 30_000 })
 			.toBeTruthy();
 		await page.waitForURL(/\/connect$/, { waitUntil: 'load' });
 		await page.goto(back!, { waitUntil: 'load' });
-		await expect(page).toHaveURL(/\/settings\/connectors\?mcp=connected/, { timeout: 30_000 });
-		await page.reload({ waitUntil: 'load' });
+		await expect(page, 'signing in did not return to the plugin').toHaveURL(
+			/\/settings\/plugins\/team-notes\?mcp=connected/,
+			{ timeout: 30_000 }
+		);
+		await expect(page.getByTestId('plugin-note')).toContainText('ready to use');
+		await expect(page.getByTestId('plugin-status')).toHaveText('Installed');
+		await page.goto(chatPath('/settings/connectors'), { waitUntil: 'load' });
 		const added = page.locator('[data-connector="team-notes"]');
 		await expect(added.locator('[data-connector-status="connected"]')).toContainText('1 tool', {
 			timeout: 30_000
@@ -231,5 +254,53 @@ test(
 		await answer.getByRole('button', { name: 'Allow', exact: true }).click();
 		await expect(turnDone(answer)).toBeVisible({ timeout: 90_000 });
 		await uninstall(page, 'Test Settings');
+	}
+);
+
+test(
+	'the storefront installs from a card, lists what still needs the person, and keeps a plugin it can not vouch for from being installed',
+	TAGS,
+	async ({ page, baseURL }) => {
+		test.setTimeout(180_000);
+		await start(page, baseURL!);
+		await page.goto(chatPath('/settings/plugins?category=data'), { waitUntil: 'load' });
+		await expect(page.getByTestId('plugins-count')).toHaveText('4 plugins');
+
+		// A service that takes a token: installed from its card, and the card then asks for the token.
+		await get(page, 'Ledger Desk');
+		const card = page.locator('[data-testid="plugin"][data-plugin-id="ledger-desk"]');
+		await card.getByRole('link', { name: 'Add token: Ledger Desk' }).click();
+		await expect(page.getByLabel('Ledger Desk token')).toBeVisible();
+		await shot(page, 'token');
+
+		// Several skills from one plugin, each opening a chat with its name typed and nothing sent.
+		await install(page, 'Research Kitchen');
+		// Whoever wrote the skills stays credited, with the licence, once they are installed.
+		const credit = page.getByTestId('plugin-credit');
+		await expect(credit).toContainText('Skill text by Research Kitchen');
+		const licence = await page.request.get(
+			(await credit.getByRole('link', { name: 'Read the licence' }).getAttribute('href'))!
+		);
+		expect(licence.headers()['content-type']).toBe('text/plain; charset=utf-8');
+		expect(await licence.text()).toContain('Sample licence');
+
+		await page.getByRole('link', { name: 'Use /check-claims in a new chat' }).click();
+		await composerHydrated(page);
+		// A first visit's welcome dialog closes inside this wait, which can take it most of 10 seconds.
+		await expect(page.getByLabel('Message AI Potluck')).toHaveValue(/^\/check-claims/, {
+			timeout: 30_000
+		});
+
+		await page.goto(chatPath('/settings/plugins?view=installed'), { waitUntil: 'load' });
+		await expect(page.getByTestId('installed-needs-you')).toContainText('Ledger Desk');
+		await expect(page.getByTestId('installed-ready')).toContainText('Research Kitchen');
+		await shot(page, 'installed');
+
+		await openPlugin(page, 'Case Files');
+		await expect(page.getByTestId('plugin-sign-in-blocked')).toContainText('may not work');
+		await openPlugin(page, 'Swapped');
+		await expect(page.getByTestId('plugin-error')).toContainText('the one its catalog lists');
+		await expect(page.getByRole('button', { name: /^Get Swapped/ })).toHaveCount(0);
+		await shot(page, 'swapped');
 	}
 );

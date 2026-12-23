@@ -113,6 +113,7 @@ describe("a version 2 index", () => {
 	it("lists each plugin with where it is listed, and drops shelf entries and categories with nothing behind them", () => {
 		const read = readCatalog(index([row]));
 		expect(read.plugins.get(row.id)?.listing).toMatchObject({ source: { marketplace: "claude" }, license: null, icon: true, signIn: null });
+		expect(read.plugins.get(row.id)?.listing.featured).toBe(true);
 		expect(read.sections).toEqual([{ id: "top", title: "Top", subtitle: null, style: "hero", pluginIds: [row.id] }]);
 		expect(read.categories).toEqual([{ id: "writing", title: "Writing" }]);
 	});
@@ -162,6 +163,16 @@ describe("a version 2 plugin file", () => {
 		const got = read({ ...plugin, permissions: network, skills: [{ ...grant.skills[0], name: "Grant Proposal" }], mcpServers: [service] });
 		expect(got.skills[0].name).toBe("grant-proposal");
 		expect(got.mcpServers[0]).toMatchObject({ name: "example-tools", auth: "bearer" });
+	});
+
+	it("keeps the credit its licence asks for, and is refused when that credit can't be shown", () => {
+		const attribution = { text: " Skill text by A. ", sourceUrl: "https://example.com/a", licenseFiles: ["licenses/a.txt"] };
+		expect(read({ ...plugin, attribution }).attribution).toEqual({ ...attribution, text: "Skill text by A." });
+		expect(read(plugin).attribution).toBeUndefined();
+		for (const sourceUrl of ["javascript:alert(1)", "http://example.com/a"]) expect(read({ ...plugin, attribution: { ...attribution, sourceUrl } }).attribution?.sourceUrl).toBeNull();
+		for (const path of ["../secret.txt", "/etc/passwd", "https://elsewhere.example/a.txt", "//elsewhere.example/a.txt", "licenses/%2e%2e/a.txt", "a/../../b.txt"])
+			expect(() => read({ ...plugin, attribution: { ...attribution, licenseFiles: [path] } }), path).toThrow(/beside the catalog/);
+		expect(() => read({ ...plugin, attribution: { ...attribution, text: "" } })).toThrow(/attribution/);
 	});
 
 	it("keeps every version 1 rule about where a server may be", () => {

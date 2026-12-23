@@ -1,6 +1,6 @@
 // What the Plugins pages and the install dialog show for one plugin, built in one place so the review a
 // person agrees to reads the same wherever they pressed Get.
-import { mcpConnectPath } from "$lib/chat/paths";
+import { CHAT_API_PATH, mcpConnectPath } from "$lib/chat/paths";
 import type { PluginListing } from "$lib/chat/plugins/listing";
 import { loadCatalog, loadPlugin } from "./catalog";
 import { listingOf, manifestDigest, type PluginManifest } from "./catalogFormat";
@@ -33,6 +33,14 @@ export async function pluginView(userId: string, id: string) {
 	return {
 		listing,
 		longDescription: manifest?.longDescription ?? null,
+		/** Who wrote its skills' text, and the licences it comes under, as links to their words. */
+		credit: manifest?.attribution
+			? {
+					text: manifest.attribution.text,
+					sourceUrl: manifest.attribution.sourceUrl,
+					licenses: manifest.attribution.licenseFiles.map((_, i) => `${CHAT_API_PATH}/plugins/${encodeURIComponent(id)}/license/${i}`),
+				}
+			: null,
 		// What the plugin holds as listed; the review below holds what this person would get.
 		adds: manifest ? addsOf(manifest) : null,
 		/** Why its file could not be used, when it could not. */

@@ -7,6 +7,7 @@
 	import { AlertDialog, Button, Spinner } from '@aipotluck/alpha-ds';
 	import { getInstaller } from './installer.svelte';
 	import PluginAsks from './PluginAsks.svelte';
+	import PluginCaveats from './PluginCaveats.svelte';
 	import PluginIcon from './PluginIcon.svelte';
 
 	const installer = getInstaller();
@@ -34,18 +35,7 @@
 				{#if review}
 					<AlertDialog.Description>It adds {adds || 'nothing'}, and will be able to:</AlertDialog.Description>
 					<PluginAsks adds={review} />
-					{#if view.listing.signIn?.state === 'likely-blocked'}
-<div class="flex flex-col gap-1 border-l-2 border-caution pl-3" data-testid="plugin-sign-in-blocked">
-	<p class="type-body text-fg-1">Signing in may not work in Alpha yet</p>
-	<p class="type-caption text-fg-2">{view.listing.signIn.note ?? 'This service may only let in apps it has approved. You can still install the plugin and try.'}</p>
-</div>
-{/if}
-{#if view.listing.compatibility === 'partial'}
-						<div class="flex flex-col gap-1 border-l-2 border-caution pl-3">
-							<p class="type-body text-fg-1">Part of it doesn’t work here</p>
-							{#each view.listing.compatibilityNotes as note, i (i)}<p class="type-caption text-fg-2">{note}</p>{/each}
-						</div>
-					{/if}
+					<PluginCaveats plugin={view.listing} />
 					{#if review.notes.length}
 						<ul class="flex flex-col gap-1 border-l-2 border-line-2 pl-3" data-testid="plugin-notes">
 							{#each review.notes as note, i (i)}<li class="type-caption break-words text-fg-1">{note}</li>{/each}

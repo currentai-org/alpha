@@ -6,7 +6,7 @@
 <script lang="ts">
 	import { cn } from '@aipotluck/alpha-ds';
 	import { base } from '$lib/chat/paths';
-	import { marketplaceName, providesLine, type PluginListing } from '$lib/chat/plugins/listing';
+	import { caveatsOf, marketplaceName, providesLine, type PluginListing } from '$lib/chat/plugins/listing';
 	import PluginAction from './PluginAction.svelte';
 	import PluginIcon from './PluginIcon.svelte';
 
@@ -22,6 +22,8 @@
 		boxed?: boolean;
 		eager?: boolean;
 	} = $props();
+	const caveats = $derived(caveatsOf(plugin));
+	const caveat = $derived(caveats.signIn ? 'Sign-in may not work' : caveats.partial ? 'Partly works here' : null);
 </script>
 
 <div
@@ -39,8 +41,9 @@
 		>
 		<span class="line-clamp-2 type-caption break-words text-fg-2">{plugin.description}</span>
 		{#if meta}
+			<!-- What may not work comes first, so a narrow card never cuts it off. -->
 			<span class="truncate type-caption text-fg-3"
-				>{[providesLine(plugin), plugin.source && marketplaceName(plugin.source.marketplace), plugin.compatibility === 'partial' && 'Partly works here'].filter(Boolean).join(' · ')}</span
+				>{#if caveat}<span class="text-fg-1">{caveat}</span>{/if}{caveat ? ' · ' : ''}{[providesLine(plugin), plugin.source && marketplaceName(plugin.source.marketplace)].filter(Boolean).join(' · ')}</span
 			>
 		{/if}
 	</div>

@@ -25,7 +25,7 @@ import { createUserMcpServer, listUserMcpServers, saveUserMcpServerOAuth } from 
 import { sealOAuthState } from "$lib/chat/server/mcp/oauthProvider";
 import { credentialSecret } from "$lib/chat/server/storage/locations/sealedSecret";
 import { manifestDigest, readCatalog, type PluginManifest } from "$lib/chat/server/plugins/catalogFormat";
-import { checkServer, installedPluginsFor, installPlugin, installReview, saveServerToken, uninstallPlugin } from "$lib/chat/server/plugins/plugins";
+import { checkServer, installedPluginsFor, installPlugin, installReview, licenseText, saveServerToken, uninstallPlugin } from "$lib/chat/server/plugins/plugins";
 import { promptSkillMd } from "$lib/chat/shared/promptSkill";
 import { readSkillBundle } from "$lib/chat/shared/skillBundle";
 
@@ -70,6 +70,23 @@ describe("installing a plugin", () => {
 		const oauthState = sealOAuthState({ tokens: { access_token: "t", token_type: "Bearer" } }, credentialSecret());
 		await saveUserMcpServerOAuth(alice, server.id, { oauthState });
 		expect((await installedPluginsFor(alice))[0].servers[0].signIn).toBeNull();
+	});
+
+	it("keeps the credit and the licence's own words with it, and installs nothing when they can't be read", async () => {
+		const credited: PluginManifest = { ...grant, attribution: { text: "Skill text by A.", sourceUrl: null, licenseFiles: ["licenses/a.txt"] } };
+		expect(
+			await installPlugin(alice, credited, {
+				readLicense: async () => {
+					throw new Error("down");
+				},
+			})
+		).toMatchObject({ ok: false, error: expect.stringContaining("licence") });
+		expect((await names(alice)).plugins).toEqual([]);
+		// The catalog this test runs with doesn't list the licence, as after it drops the plugin.
+		expect(await installPlugin(alice, credited, { readLicense: async (path) => `words of ${path}` })).toEqual({ ok: true });
+		expect(await licenseText(alice, grant.id, 0)).toBe("words of licenses/a.txt");
+		expect(await licenseText(alice, grant.id, 1)).toBeNull();
+		expect(await licenseText(bob, grant.id, 0)).toBeNull();
 	});
 
 	it("twice installs once", async () => {

@@ -121,6 +121,11 @@ const entries = [
 			longDescription:
 				'Start with a question and leave with something you can hand over.\n\nPlan the work, compare what sources say, keep track of what is still uncertain and write it up for the people who need it. Use one skill on its own, or go from the first to the last.',
 			publisher: { name: 'Research Kitchen', url: 'https://research-kitchen.example' },
+			attribution: {
+				text: 'Skill text by Research Kitchen, from its public handbook, used under a sample licence.',
+				sourceUrl: 'https://code.example/research-kitchen',
+				licenseFiles: ['licenses/sample.txt']
+			},
 			skills: [
 				skill('plan-research', 'Break a question into parts and say what would answer each one.'),
 				skill('compare-sources', 'Set sources side by side and show where they disagree.'),
@@ -325,7 +330,12 @@ for (let i = entries.length; i < size; i++) {
 }
 
 /** Every file, by its path beside the index. */
-const files = new Map();
+const files = new Map([
+	[
+		'licenses/sample.txt',
+		{ type: 'text/plain', body: 'Sample licence\n\nUse this made-up text for tests.\n' }
+	]
+]);
 const plugins = entries.map(({ row: { icon, from, swapped, ...row }, plugin: p }) => {
 	const detail = `plugins/${p.id}.json`;
 	const text = JSON.stringify({ schemaVersion: 2, plugin: p });

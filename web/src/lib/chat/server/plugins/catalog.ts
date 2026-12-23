@@ -16,11 +16,12 @@ const TIMEOUT_MS = 8_000;
 const MB = 1024 * 1024;
 /**
  * Each kind of file has its own limit: the whole index (1.0 MB for 1,334 plugins), one plugin's file with
- * all its skills' text (246 KB at the largest seen), and one icon.
+ * all its skills' text (246 KB at the largest seen), one icon, and one licence (35 KB at the largest seen).
  */
 const MAX_INDEX_BYTES = 8 * MB;
 const MAX_DETAIL_BYTES = 2 * MB;
 const MAX_ICON_BYTES = MB / 2;
+const MAX_LICENSE_BYTES = MB / 4;
 const CACHE_MS = 5 * 60_000;
 const KEPT_BYTES = 32 * MB;
 
@@ -124,6 +125,12 @@ export async function loadPlugin(id: string, fetchFn: FetchLike = fetch): Promis
 		logger.warn({ leg: "plugins", plugin: id, err: reason(err) }, "[plugins] a plugin's file could not be used");
 		return { ok: false, entry, error: err instanceof CatalogRefused ? err.message : "This plugin's details didn't load just now. Try again in a minute." };
 	}
+}
+
+/** The text of a licence a plugin's credit names, at its path beside the catalog. Throws when it can't be read. */
+export async function loadLicense(path: string, fetchFn: FetchLike = fetch): Promise<string> {
+	const url = new URL(path, config.PLUGIN_CATALOG_URL?.trim()).href;
+	return new TextDecoder().decode(await readBytes(fetchFn, url, "text/plain", MAX_LICENSE_BYTES));
 }
 
 /** What an image is by its first bytes. A file that is none of these is not served, whatever it is called. */
