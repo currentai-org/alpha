@@ -50,6 +50,7 @@ import { authBaseURL, authOrigins } from "$lib/chat/server/authOrigins";
 import { deploymentInstance, isEventInstance } from "$lib/chat/server/instance";
 import { rememberActiveWorkspace, workspaceToResume } from "$lib/chat/server/resumeWorkspace";
 import { refreshProviderEmail } from "$lib/chat/server/refreshProviderEmail";
+import { accountTokenHooks, encryptOAuthTokens } from "$lib/chat/server/storedSignInTokens";
 import { refuseUnverifiedSignUp } from "$lib/chat/server/unverifiedSignUp";
 import { stampDeletedWorkspace } from "$lib/chat/server/formerWorkspaces";
 import { isReservedTestAddress } from "$lib/chat/server/resend";
@@ -970,6 +971,7 @@ function buildAuth() {
 				},
 			},
 			account: {
+				encryptOAuthTokens,
 				accountLinking: {
 					enabled: true,
 					disableImplicitLinking: true,
@@ -981,6 +983,7 @@ function buildAuth() {
 			// through internalAdapter.updateSession, which runs update.after with the whole row; sign-out
 			// deletes that row, so the choice is kept on the user (resumeWorkspace.ts).
 			databaseHooks: {
+				account: accountTokenHooks,
 				// A self-host with no mailer: the first password account succeeds and password sign-up
 				// closes after it, unless ALPHA_OPEN_SIGNUP=true (selfHostSignUp.ts). Both hooks return at
 				// once on any other route or deployment.

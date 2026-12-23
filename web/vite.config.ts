@@ -89,6 +89,8 @@ const STATEFUL_SERVER_SPECS = [
 	// the second-opinion panel skips a seat marked busy under the request's scope, on real alert_state.
 	'src/routes/chat/api/second-opinion/busySeats.stateful.spec.ts',
 	'src/lib/chat/server/betterAuth.accountMerge.spec.ts',
+	// the tokens a provider returns are never readable in the account table, on real rows.
+	'src/lib/chat/server/betterAuth.storedTokens.spec.ts',
 	'src/lib/chat/server/betterAuth.rateLimitStorage.spec.ts',
 	'src/lib/chat/server/betterAuth.selfInvite.spec.ts',
 	// removing a member cancels their other pending invitations to that workspace.
