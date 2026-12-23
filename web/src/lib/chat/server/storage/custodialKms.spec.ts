@@ -72,12 +72,15 @@ vi.mock("@aws-sdk/client-kms", () => {
 import {
 	CustodialCryptoError,
 	activeMasterKid,
+	forgetMatchedRecipients,
 	openCustodialObject,
 	ownerGrant,
 	ownerKeyPath,
 	ownerRecipient,
 	ownerRecipientPath,
+	replaceOwnerKey,
 	runCustodialCanary,
+	tombstoneOwnerKey,
 	type KeyBucket,
 	type OwnerLock,
 } from "./custodialCrypto";
@@ -122,6 +125,7 @@ beforeEach(() => {
 	H.config.CUSTODIAL_MASTER_KMS_KEYS = JSON.stringify({ kms1: KMS_KEY });
 	H.config.CUSTODIAL_MASTER_ACTIVE = "kms1";
 	objects = new Map();
+	forgetMatchedRecipients();
 	H.wrapped.clear();
 	H.calls.length = 0;
 	H.refuse.name = null;
@@ -214,6 +218,109 @@ it("an owner's age recipient matches the identity KMS returns", async () => {
 	const recipient = await ownerRecipient(alice, bucket, lock);
 	const [, entry] = [...H.wrapped][0];
 	expect(await identityToRecipient(new TextDecoder().decode(entry.plaintext))).toBe(recipient);
+});
+
+describe("matching the recipient file to the owner's key before a write seals to it", () => {
+	const write = (p: string, s: string) => void objects.set(p, new TextEncoder().encode(s));
+	const refusal = async () => {
+		const err = await ownerRecipient(alice, bucket, lock).catch((e) => e);
+		expect(err).toBeInstanceOf(CustodialCryptoError);
+		return (err as CustodialCryptoError).code;
+	};
+
+	it("refuses a recipient file that is not the key's own as recipient_mismatch, and logs it once", async () => {
+		await ownerRecipient(alice, bucket, lock);
+		forgetMatchedRecipients();
+		write(ownerRecipientPath(alice), await identityToRecipient(await generateHybridIdentity()));
+		expect(await refusal()).toBe("recipient_mismatch");
+		expect(H.security).toHaveBeenCalledOnce();
+		expect(H.security.mock.calls[0][0]).toEqual(expect.objectContaining({ event: "custodial-seal-refused", code: "recipient_mismatch", kid: "kms1" }));
+	});
+
+	it("refuses it on an instance that already matched the owner's real recipient", async () => {
+		await ownerRecipient(alice, bucket, lock);
+		write(ownerRecipientPath(alice), await identityToRecipient(await generateHybridIdentity()));
+		expect(await refusal()).toBe("recipient_mismatch");
+	});
+
+	it("refuses a write, and logs it, when KMS did not wrap the key object for this owner", async () => {
+		await ownerRecipient(alice, bucket, lock);
+		await ownerRecipient(bob, bucket, lock);
+		forgetMatchedRecipients();
+		objects.set(ownerKeyPath(alice), objects.get(ownerKeyPath(bob))!);
+		expect(await refusal()).toBe("decrypt_failed");
+		expect(H.security).toHaveBeenCalledOnce();
+	});
+
+	it("refuses a recipient file with no key object beside it as key_missing", async () => {
+		await ownerRecipient(alice, bucket, lock);
+		forgetMatchedRecipients();
+		objects.delete(ownerKeyPath(alice));
+		expect(await refusal()).toBe("key_missing");
+	});
+
+	it("matches a recipient another instance wrote while this one waited for the lock", async () => {
+		const swapped = await identityToRecipient(await generateHybridIdentity());
+		const err = await ownerRecipient(alice, bucket, async (_name, fn) => {
+			await ownerRecipient(alice, bucket, lock);
+			write(ownerRecipientPath(alice), swapped);
+			return fn();
+		}).catch((e) => e);
+		expect((err as CustodialCryptoError).code).toBe("recipient_mismatch");
+	});
+
+	it("unwraps an existing owner's key once per instance, not once per write", async () => {
+		const recipient = await ownerRecipient(alice, bucket, lock);
+		forgetMatchedRecipients();
+		H.calls.length = 0;
+		for (let i = 0; i < 3; i++) expect(await ownerRecipient(alice, bucket, lock)).toBe(recipient);
+		expect(H.calls.map((c) => c.op)).toEqual(["Decrypt"]);
+	});
+
+	it("seals to the new key after a kept-account wipe replaces it, refusing nothing", async () => {
+		const before = await ownerRecipient(alice, bucket, lock);
+		await tombstoneOwnerKey(alice, bucket, lock);
+		expect(await refusal()).toBe("key_tombstoned");
+		await replaceOwnerKey(alice, bucket, lock);
+		const after = await ownerRecipient(alice, bucket, lock);
+		expect(after).not.toBe(before);
+		expect(await openText(alice, await sealTo(after, "after"))).toBe("after");
+		expect(H.security).not.toHaveBeenCalled();
+	});
+
+	it("reads the recipient again when a wipe replaced the key between the two reads", async () => {
+		await ownerRecipient(alice, bucket, lock);
+		forgetMatchedRecipients();
+		let first = true;
+		const straddling: KeyBucket = {
+			...bucket,
+			read: async (p) => {
+				const bytes = objects.get(p) ?? null;
+				if (p === ownerRecipientPath(alice) && first) {
+					first = false;
+					await replaceOwnerKey(alice, bucket, lock);
+				}
+				return bytes;
+			},
+		};
+		const recipient = await ownerRecipient(alice, straddling, lock);
+		expect(recipient).toBe(new TextDecoder().decode(objects.get(ownerRecipientPath(alice))).trim());
+		expect(H.security).not.toHaveBeenCalled();
+	});
+
+	it("passes the bucket's own error through when the key object cannot be read, and logs no refusal", async () => {
+		await ownerRecipient(alice, bucket, lock);
+		forgetMatchedRecipients();
+		const failing: KeyBucket = {
+			...bucket,
+			read: async (p) => {
+				if (p === ownerKeyPath(alice)) throw new Error("429 from the bucket");
+				return objects.get(p) ?? null;
+			},
+		};
+		await expect(ownerRecipient(alice, failing, lock)).rejects.toThrow("429 from the bucket");
+		expect(H.security).not.toHaveBeenCalled();
+	});
 });
 
 // The owner lock is a Postgres advisory lock inside a transaction, and an instance has one

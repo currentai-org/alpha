@@ -28,6 +28,14 @@ could leave them with access.
 Alpha encrypts the access and refresh tokens a sign-in provider returns, with `BETTER_AUTH_SECRET`, and no longer
 stores the ID token. An existing account changes over at its next sign-in. There is no migration.
 
+### Sealed files
+
+Alpha now checks a person's public key against their stored key before it seals a file to it, and refuses the
+write on a mismatch. Files already stored open as before, and there is no migration. With a KMS master, each
+server makes one extra KMS call the first time it writes a file for a person who already has a key. An install
+with an age master still needs a file store only Alpha can write to; [`selfhost/README.md`](selfhost/README.md)
+says why.
+
 ## [0.3.0-preview.50](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.49...v0.3.0-preview.50) (2026-12-22)
 
 One database migration (0063) allows one membership per person per workspace; "Workspace memberships" above says which row it keeps. Its `.down.sql` drops the index and does not restore the deleted rows.
