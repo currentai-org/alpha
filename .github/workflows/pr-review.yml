@@ -37,6 +37,10 @@ on:
         description: "`true` fails the check on a blocking or unfinished review; anything else warns and stays green."
         type: string
         default: ""
+      public_rules:
+        description: "`true` holds a private repository's text to the rules for a public one, for one that will be made public."
+        type: string
+        default: ""
     secrets:
       DOPPLER_TOKEN_REVIEW:
         description: A Doppler token that can read REVIEW_ANTHROPIC_API_KEY.
@@ -60,6 +64,11 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # What GitHub says of the repository under review, for the reviewer's prompt. Both the hash and the review
+      # read these, so a change of either reviews again.
+      REPO_VISIBILITY: ${{ github.event.repository.visibility }}
+      REVIEW_PUBLIC_RULES: ${{ inputs.public_rules }}
     permissions:
       contents: read
       pull-requests: write

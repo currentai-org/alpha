@@ -9,10 +9,34 @@ const CHUNK_BUDGET = 160_000;
 /** Parts reviewed per head. The few huge PRs set the daily bill, so past this the rest is named, not read. */
 const MAX_CHUNKS = 4;
 
-/** Bumped when SYSTEM or SCHEMA changes, so a cached verdict from the old wording is not reused. */
-const PROMPT_VERSION = 2;
+/** Bumped when the prompt or SCHEMA changes, so a cached verdict from the old wording is not reused. */
+const PROMPT_VERSION = 3;
 
-export const SYSTEM = `You review a code change and answer one question: is it the right change?
+const TEXT_RULES = `A comment, string or doc line is blocking when it criticises a named partner or vendor, names a
+private host or a path on someone's own machine, or tells how something was found (a date, a run id, "we
+saw", an incident) instead of stating the settled fact. Blocking: "// the Acme gateway is flaky and drops streams". Blocking: "// found
+2026-10-14 when a run hung; we saw it twice". Fine: "// a stream can end before any text; retry once".`;
+
+/**
+ * Who reads the repository, for the prompt. Only GitHub's answer of private or internal drops the rules for
+ * public text, so a missing or unknown answer keeps them. A caller keeps them too with `publicRules`.
+ * @param {{visibility?: string, publicRules?: boolean}} repo
+ */
+function audienceFor({ visibility, publicRules = false } = {}) {
+	if (visibility !== "private" && visibility !== "internal")
+		return `This repository is public and read by strangers. ${TEXT_RULES}`;
+	if (publicRules)
+		return `GitHub reports this repository as ${visibility}, and it is being made ready to be public. Judge its text as
+strangers will read it. ${TEXT_RULES}`;
+	return `GitHub reports this repository as ${visibility}: only people the organization gives access can read it. Its
+text may name private systems, hosts, people, dates and incidents. None of that is a finding, and never
+say that strangers can read it.`;
+}
+
+/** The reviewer's instructions for one repository. */
+export const systemFor = (repo) => systemText(audienceFor(repo));
+
+const systemText = (audience) => `You review a code change and answer one question: is it the right change?
 
 Other checks on this repository already cover lint, types, tests, secrets and formatting. Do not repeat them;
 that noise is the only way this review fails. Report only what reading catches: the change not doing
@@ -40,10 +64,7 @@ test made, or that mocks out the very thing the old test exercised, is a check w
 for the assertions it lost. Any other deleted test whose behaviour stays is a check weakened to get a
 red test out of the way, and blocking.
 
-This repository is public and read by strangers. A comment, string or doc line is blocking when it
-criticises a named partner or vendor, or tells how something was found (a date, a run id, "we saw", an
-incident) instead of stating the settled fact. Blocking: "// the Acme gateway is flaky and drops streams". Blocking: "// found
-2026-10-14 when a run hung; we saw it twice". Fine: "// a stream can end before any text; retry once".
+${audience}
 
 Conventions this repository holds, advisory when a change breaks one unless it also ships a visible
 defect: a feature flag decides whether a feature is on, and an environment variable is only what the
