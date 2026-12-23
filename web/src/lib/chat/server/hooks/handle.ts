@@ -225,9 +225,15 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			// path-traversal scanners) before any auth logic. SvelteKit only turns these into a 400 inside
 			// resolve(); a redirect thrown by the login branch below would reach them first. Upstream
 			// chat-ui does the same.
+			let decodedPathname: string;
 			try {
-				decodeURIComponent(event.url.pathname);
+				decodedPathname = decodeURIComponent(event.url.pathname);
 			} catch {
+				return errorResponse(400, "Malformed URI");
+			}
+			// The URL parser reads a backslash as a path separator, so a path holding one is refused, as
+			// upstream chat-ui does.
+			if (decodedPathname.includes("\\")) {
 				return errorResponse(400, "Malformed URI");
 			}
 

@@ -1842,7 +1842,7 @@ Modified by Current AI from huggingface/chat-ui.
 			lastAssistant.interrupted = true;
 		}
 
-		const stopUrl = `${base}/conversation/${page.params.id}/stop-generating`;
+		const stopUrl = `${base}/conversation/${encodeURIComponent(page.params.id ?? "")}/stop-generating`;
 		const postStop = (body: unknown) =>
 			fetch(stopUrl, {
 				method: "POST",
@@ -2036,7 +2036,7 @@ Modified by Current AI from huggingface/chat-ui.
 		const onNow = (switchedModel?.conv === convId ? switchedModel?.model : undefined) ?? data.model;
 		if (!convId || !modelId || modelId.toLowerCase() === onNow?.toLowerCase()) return;
 		try {
-			const res = await fetch(`${base}/conversation/${convId}`, {
+			const res = await fetch(`${base}/conversation/${encodeURIComponent(convId)}`, {
 				method: "PATCH",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ model: modelId }),
