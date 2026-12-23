@@ -93,7 +93,7 @@ export const ENV_MANIFEST = {
 		desc: "Base URL of the sandbox service (sandbox/). An address, not a switch: the one-chat-sandbox flag decides whether chat gets the sandbox, and with this unset chat has no sandbox tools.",
 	},
 	AXIOM_DATASET: {
-		desc: "Axiom dataset the app sends its logs to, alongside stdout. Set together with AXIOM_TOKEN; one without the other is reported on stderr and nothing is shipped. scripts/axiom-alert.mjs queries the same dataset.",
+		desc: "Axiom dataset the app sends its logs to, alongside stdout. Set together with AXIOM_TOKEN; one without the other is reported on stderr and nothing is shipped.",
 	},
 	AXIOM_INGEST_URL: {
 		desc: "Axiom ingest edge URL, when the datasets live on an edge other than Axiom's default. Unset, ingest goes to api.axiom.co.",
@@ -111,7 +111,7 @@ export const ENV_MANIFEST = {
 	},
 	AXIOM_ALERT_QUERY_TOKEN: {
 		secret: true,
-		desc: "Query-only Axiom token for scripts/axiom-alert.mjs and the release-soak scripts. The app does not read it.",
+		desc: "Query-only Axiom token for the checks that watch the hosted site, which run outside this repository. Nothing here reads it.",
 	},
 	AGGREGATOR_MODEL: {
 		desc: "Model that writes the second-opinion verdict. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
