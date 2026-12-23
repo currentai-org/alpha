@@ -930,6 +930,7 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `new-device-notice` | on when all of its env is set | `RESEND_API_KEY` |
 | `one-chat-sandbox` | on when all of its env is set | `SANDBOX_URL`, `AGENT_SERVICE_TOKEN`; `AGENT_SERVICE_KEY` stands in for `AGENT_SERVICE_TOKEN` |
 | `past-chat-search` | on | none |
+| `plugins` | off | none |
 | `provenance-assisted-by` | on | none |
 | `provenance-facts-per-turn` | on | none |
 | `rag-entity-scope-guard` | on | none |

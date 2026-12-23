@@ -35,6 +35,7 @@ const row = (over: Partial<Row> = {}): Row => ({
 	authKind: "bearer",
 	oauthState: null,
 	needsReconnect: false,
+	installedPluginId: null,
 	createdAt: new Date(0),
 	...over,
 });

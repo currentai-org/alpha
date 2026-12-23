@@ -67,6 +67,7 @@ const row = (): Row => ({
 	authKind: "oauth",
 	oauthState: null,
 	needsReconnect: false,
+	installedPluginId: null,
 	createdAt: new Date(0),
 });
 const start = () =>

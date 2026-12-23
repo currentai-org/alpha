@@ -91,7 +91,10 @@ async function send(page: Page, text: string) {
 }
 
 async function shot(page: Page, name: string) {
-	await test.info().attach(name, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+	await test.info().attach(name, {
+		body: await page.screenshot({ animations: 'disabled' }),
+		contentType: 'image/png'
+	});
 }
 
 test(

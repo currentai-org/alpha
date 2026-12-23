@@ -32,6 +32,7 @@ function row(state: Parameters<typeof sealOAuthState>[0] | null, extra: Partial<
 		authKind: "oauth",
 		oauthState: state ? sealOAuthState(state, "test-secret") : null,
 		needsReconnect: false,
+		installedPluginId: null,
 		createdAt: new Date(NOW),
 		...extra,
 	};
