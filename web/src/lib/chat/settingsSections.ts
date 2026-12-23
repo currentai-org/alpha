@@ -60,7 +60,7 @@ export interface SettingsSectionInput {
 	autoRoutingEnabled?: boolean;
 	/** The `human-eval` flag (layout data's `humanEvalEnabled`): Evaluate language opens /chat/settings/evaluate. */
 	humanEvalEnabled?: boolean;
-	/** The `mcp-servers` or `google-connector` flag (layout data's `mcpServersEnabled`, `googleConnectorEnabled`): Connectors shows with either on. */
+	/** The `mcp-servers` or `google-connector` flag (layout data's `mcpServersEnabled`, `googleConnectorEnabled`), or app pills (`mcpApps`): Connectors shows with any on. */
 	connectorsEnabled?: boolean;
 	/** The `memory-notes` flag for a signed-in account (layout data's `memoryNotesEnabled`): Memory opens /chat/settings/memory. */
 	memoryNotesEnabled?: boolean;
@@ -103,6 +103,7 @@ export function settingsNavInputs(pageData: object): Omit<SettingsSectionInput, 
 		humanEvalEnabled?: boolean;
 		mcpServersEnabled?: boolean;
 		googleConnectorEnabled?: boolean;
+		mcpApps?: object | null;
 		memoryNotesEnabled?: boolean;
 		skillsEnabled?: boolean;
 		scheduledRunsEnabled?: boolean;
@@ -115,7 +116,7 @@ export function settingsNavInputs(pageData: object): Omit<SettingsSectionInput, 
 		devTools: settingsDevTools(pageData),
 		autoRoutingEnabled: data.autoRoutingEnabled === true,
 		humanEvalEnabled: data.humanEvalEnabled === true,
-		connectorsEnabled: data.mcpServersEnabled === true || data.googleConnectorEnabled === true,
+		connectorsEnabled: data.mcpServersEnabled === true || data.googleConnectorEnabled === true || !!data.mcpApps,
 		memoryNotesEnabled: data.memoryNotesEnabled === true,
 		skillsEnabled: data.skillsEnabled === true,
 		scheduledRunsEnabled: data.scheduledRunsEnabled === true

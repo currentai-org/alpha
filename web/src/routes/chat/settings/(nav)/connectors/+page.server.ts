@@ -34,16 +34,21 @@ import {
 	googlePickerApp,
 	googleServerFor,
 } from "$lib/chat/server/connectors/google";
+import { CHAT_DATA_FIELDS, type ChatDataField } from "$lib/chat/mcpApps/chatData";
+import { METER_FN_NAME, METER_SERVER_NAME, pillChosen } from "$lib/chat/mcpApps/pillRules";
+import { grantKey, readMcpAppChoices } from "$lib/chat/server/mcp/apps/choices";
+import { mcpAppsFor } from "$lib/chat/server/mcp/apps/config";
 import { sandboxServerFor, withSandboxDefaults } from "$lib/chat/server/mcp/sandboxServer";
 import { deleteUserGoogleConnection, getUserGoogleConnection } from "$lib/chat/server/db/userGoogleConnections";
 
 const accountOf = (locals: App.Locals): string | undefined => locals.user?._id?.toString();
 
 export const load: PageServerLoad = async ({ locals, request }) => {
-	// Either flag opens the page: Connect Google is offered without the general MCP servers.
+	// Any of the three opens the page: Connect Google is offered without the general MCP servers.
 	const mcpServers = mcpServersEnabled();
 	const googleOn = googleConnectorEnabled();
-	if (!mcpServers && !googleOn) throw error(404, "Not found");
+	const appsOn = mcpAppsFor() !== null;
+	if (!mcpServers && !googleOn && !appsOn) throw error(404, "Not found");
 	const faultInjection = await resolveFaultInjection(request);
 	const accountId = accountOf(locals);
 	const ownRows: UserMcpServerRow[] = accountId && mcpServers ? await listUserMcpServers(accountId) : [];
@@ -62,6 +67,7 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 	// listing, and only a call starts a box. Its name is reserved, as in the turn (turnKit.ts).
 	const sandbox = sandboxServerFor("settings-listing", locals);
 	const servers = sandbox ? [sandbox, ...withGoogle.filter((s) => s.name !== sandbox.name)] : withGoogle;
+	const appChoices = appsOn ? await readMcpAppChoices(locals) : null;
 	const googleRow = googleOn && accountId ? await getUserGoogleConnection(accountId) : null;
 	const picker = googlePickerApp() !== null;
 	const ownIdByName = new Map(ownRows.map((r) => [r.name, r.id]));
@@ -85,6 +91,11 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 	return {
 		signedIn: Boolean(accountId),
 		mcpServers,
+		// The choices about plugins' apps, or null while pills are off. The meter's is its own switch, since it
+		// is Alpha's own app and no connected service.
+		apps: appChoices
+			? { pills: appChoices.pills, grants: appChoices.grants, meter: pillChosen(appChoices.pills, METER_FN_NAME, true) }
+			: null,
 		// Null when the flag is off. `available` is false when the operator has not finished setting it up.
 		google: googleOn
 			? {
@@ -109,6 +120,12 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 				// Set for a server the person added, which they can remove; absent for the operator's.
 				ownId: ownIdByName.get(s.name) ?? null,
 				signIn: null as "connect" | "reconnect" | null,
+				// The chat data its apps ask for, and where a yes to that is kept. The sandbox has no pills.
+				appData: {
+					key: grantKey(s),
+					asks:
+						s === sandbox ? [] : CHAT_DATA_FIELDS.filter((f) => tools.some((t) => t.server === s.name && t.app?.requests.includes(f))),
+				},
 				tools: tools
 					.filter((t) => t.server === s.name)
 					.map((t) => ({
@@ -119,6 +136,8 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 						readOnly: t.annotations?.readOnlyHint === true,
 						// Whether it runs without the card when the person has made no choice (serverTools.ts isReadOnly).
 						runsWithoutAsking: isReadOnly(t),
+						// It brings a UI, so it can have a pill in chat. `later`: only once an answer has used it.
+						app: s !== sandbox && t.app?.resourceUri ? { later: t.app.needsInput } : null,
 					})),
 			})),
 			...signInRows.map((row) => ({
@@ -126,7 +145,15 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 				host: new URL(row.url).host,
 				ownId: row.id,
 				signIn: signInOf(row),
-				tools: [] as { fnName: string; name: string; description: string; readOnly: boolean; runsWithoutAsking: boolean }[],
+				appData: { key: grantKey(row), asks: [] as ChatDataField[] },
+				tools: [] as {
+					fnName: string;
+					name: string;
+					description: string;
+					readOnly: boolean;
+					runsWithoutAsking: boolean;
+					app: { later: boolean } | null;
+				}[],
 			})),
 		],
 		policies,
@@ -145,7 +172,7 @@ export const actions: Actions = {
 			token: String(form.get("token") ?? ""),
 		};
 		const own = await listUserMcpServers(accountId);
-		const taken = [...(await configuredMcpServers()).map((s) => s.name), ...own.map((r) => r.name), GOOGLE_SERVER_NAME];
+		const taken = [...(await configuredMcpServers()).map((s) => s.name), ...own.map((r) => r.name), GOOGLE_SERVER_NAME, METER_SERVER_NAME];
 		const checked = checkNewServer(input, taken, own.length);
 		// The token is never echoed back, even on a refusal.
 		if (!checked.ok) return fail(400, { error: checked.error, name: input.name, url: input.url });

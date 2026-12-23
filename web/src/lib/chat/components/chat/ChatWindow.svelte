@@ -51,6 +51,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import GuidedTour from '$lib/chat/components/GuidedTour.svelte';
 	import { tour } from '$lib/chat/tour/tour.svelte';
 	import { wipedThisSession } from '$lib/chat/stores/deleteAll';
+	import McpAppPills from '$lib/chat/components/mcpApps/McpAppPills.svelte';
 	import AiDisclosureBanner from '$lib/chat/components/AiDisclosureBanner.svelte';
 	import ContributeDialog from './ContributeDialog.svelte';
 	import WeakSpotsModal from './WeakSpotsModal.svelte';
@@ -176,6 +177,9 @@ Modified by Current AI from huggingface/chat-ui.
 		oncontinue,
 		onshowAlternateMsg
 	}: Props = $props();
+
+	// Plugin apps as pills (the `mcp-app-pills` flag). Null leaves the header exactly as it is without them.
+	const mcpApps = $derived((page.data as { mcpApps?: { meterPill: boolean } | null }).mcpApps ?? null);
 
 	let isReadOnly = $derived(!models.some((model) => model.id === currentModel.id));
 
@@ -1357,8 +1361,13 @@ Modified by Current AI from huggingface/chat-ui.
 			{#snippet actions()}
 				<!-- XRAY moved to the composer (an X-ray pill beside Private); the header keeps the footprint,
 				     top-right at every size — the compact trigger on phones, the full one on larger screens. -->
-				<div class="hidden md:block"><SessionFootprint forget={false} /></div>
-				<div class="md:hidden"><SessionFootprint compact forget={false} /></div>
+				{#if mcpApps}
+					<McpAppPills {messages} meter={mcpApps.meterPill} {shared} compact={compact.current} />
+				{/if}
+				{#if !mcpApps?.meterPill}
+					<div class="hidden md:block"><SessionFootprint forget={false} /></div>
+					<div class="md:hidden"><SessionFootprint compact forget={false} /></div>
+				{/if}
 				<PhoneAccountAvatar />
 			{/snippet}
 		</ThreadHeader>

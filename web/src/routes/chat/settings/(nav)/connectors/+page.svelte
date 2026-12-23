@@ -1,9 +1,13 @@
 <script lang="ts">
 	import { enhance } from "$app/forms";
-	import { Badge, Button, Field, Inline, Stack, Toggle, ToggleGroup } from "@aipotluck/alpha-ds";
+	import { invalidateAll } from "$app/navigation";
+	import { Badge, Button, Field, Inline, Stack, Switch, Toggle, ToggleGroup } from "@aipotluck/alpha-ds";
 	import { page } from "$app/state";
 	import { base, CHAT_API_PATH, mcpConnectPath } from "$lib/chat/paths";
 	import { mcpToolPolicyFor, type McpToolPolicy } from "$lib/chat/mcpToolPolicy";
+	import { m } from "$lib/paraglide/messages.js";
+	import type { ChatDataField } from "$lib/chat/mcpApps/chatData";
+	import { METER_FN_NAME } from "$lib/chat/mcpApps/pillRules";
 	import type { ActionData, PageData } from "./$types";
 
 	// Settings → Connectors. Each service chat is connected to, its tools, and the person's
@@ -78,22 +82,55 @@
 		return runsWithoutAsking && p === "ask" ? "allow" : p;
 	}
 
+	// The same for plugins' apps: which have a pill in chat, and which chat data each server's may read.
+	// svelte-ignore state_referenced_locally
+	let pills = $state<Record<string, boolean>>({ ...data.apps?.pills });
+	// svelte-ignore state_referenced_locally
+	let grants = $state<Record<string, ChatDataField[]>>({ ...data.apps?.grants });
+	const FIELD_LABELS: Record<ChatDataField, () => string> = {
+		"usage.energy": m.product_mcpAppFieldEnergy,
+		"usage.water": m.product_mcpAppFieldWater,
+		"usage.time": m.product_mcpAppFieldTime,
+		"usage.answers": m.product_mcpAppFieldAnswers,
+	};
+
+	async function choosePill(fnName: string, on: boolean) {
+		const before = pills;
+		pills = { ...pills, [fnName]: on };
+		if (!(await save({ mcpAppPills: pills }))) pills = before;
+		// The chat header reads whether the meter is an app from the layout's data.
+		else if (fnName === METER_FN_NAME) await invalidateAll();
+	}
+
+	async function grant(key: string, field: ChatDataField, on: boolean) {
+		const before = grants;
+		const rest = (grants[key] ?? []).filter((f) => f !== field);
+		grants = { ...grants, [key]: on ? [...rest, field] : rest };
+		if (!(await save({ mcpAppGrants: grants }))) grants = before;
+	}
+
 	async function choose(fnName: string, next: McpToolPolicy) {
 		const before = policies;
 		policies = { ...policies, [fnName]: next };
+		if (!(await save({ mcpToolPolicies: policies }))) policies = before;
+	}
+
+	/** Saves one choice map whole. False, with the page saying so, when it was not saved. */
+	async function save(body: object): Promise<boolean> {
 		status = "saving";
 		try {
 			const res = await fetch(`${base}/settings`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ mcpToolPolicies: policies }),
+				body: JSON.stringify(body),
 			});
 			await res.text();
 			if (!res.ok) throw new Error(String(res.status));
 			status = "saved";
+			return true;
 		} catch {
-			policies = before;
 			status = "failed";
+			return false;
 		}
 	}
 </script>
@@ -103,6 +140,20 @@
 		The services this chat is connected to, and what each of their tools may do. A tool that can change
 		something asks you before it runs, unless you set it to always allow.
 	</p>
+
+	{#if data.apps}
+		<section class="flex flex-col gap-3" aria-labelledby="connector-meter" data-connector-meter>
+			<h2 id="connector-meter" class="type-subhead text-fg-1">{m.product_mcpAppMeterTitle()}</h2>
+			<p class="type-body text-fg-2">{m.product_mcpAppMeterSetting()}</p>
+			<label class="flex items-center justify-between gap-4 type-body text-fg-1">
+				{m.product_mcpAppPillSwitch()}
+				<Switch.Root
+					checked={pills[METER_FN_NAME] ?? data.apps.meter}
+					onCheckedChange={(on: boolean) => void choosePill(METER_FN_NAME, on)}><Switch.Thumb /></Switch.Root
+				>
+			</label>
+		</section>
+	{/if}
 
 	{#if data.google}
 		<section class="flex flex-col gap-3" aria-labelledby="connector-google-account" data-connector-google>
@@ -241,9 +292,36 @@
 									<Toggle {value}>{label}</Toggle>
 								{/each}
 							</ToggleGroup>
+							{#if data.apps && tool.app}
+								<label class="flex items-center justify-between gap-4 type-body text-fg-1" data-connector-pill={tool.fnName}>
+									<span>
+										{m.product_mcpAppPillSwitch()}
+										{#if tool.app.later}<span class="block type-caption text-fg-2">{m.product_mcpAppPillLater()}</span>{/if}
+									</span>
+									<Switch.Root
+										checked={pills[tool.fnName] === true}
+										onCheckedChange={(on: boolean) => void choosePill(tool.fnName, on)}><Switch.Thumb /></Switch.Root
+									>
+								</label>
+							{/if}
 						</li>
 					{/each}
 				</ul>
+			{/if}
+			{#if data.apps && server.appData.asks.length > 0}
+				<fieldset class="flex flex-col gap-2 border border-line-2 p-3 rounded-card" data-connector-chat-data={server.name}>
+					<legend class="px-1 type-label text-fg-1">{m.product_mcpAppDataTitle()}</legend>
+					<p class="type-body text-fg-2">{m.product_mcpAppDataWhat({ server: server.name })}</p>
+					{#each server.appData.asks as field (field)}
+						<label class="flex items-center justify-between gap-4 type-body text-fg-1">
+							{FIELD_LABELS[field]()}
+							<Switch.Root
+								checked={grants[server.appData.key]?.includes(field) ?? false}
+								onCheckedChange={(on: boolean) => void grant(server.appData.key, field, on)}><Switch.Thumb /></Switch.Root
+							>
+						</label>
+					{/each}
+				</fieldset>
 			{/if}
 		</section>
 	{/each}

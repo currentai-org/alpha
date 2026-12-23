@@ -19,6 +19,8 @@ import { clefRoutingEnabled } from "$lib/chat/server/clefRoutingGate";
 import { humanEvalEnabled } from "$lib/chat/server/humanEval/gate";
 import { localInferenceEndpointsEnabled } from "$lib/chat/server/localEndpointsGate";
 import { mcpServersEnabled } from "$lib/chat/server/mcp/servers";
+import { mcpAppsFor } from "$lib/chat/server/mcp/apps/config";
+import { meterPillFor } from "$lib/chat/server/mcp/apps/choices";
 import { googleConnectorEnabled } from "$lib/chat/server/connectors/google";
 import { usageLimits } from "$lib/chat/server/usageLimits";
 import { thunderboltExportEnabled } from "$lib/chat/server/dataPortability";
@@ -196,6 +198,9 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		mcpServersEnabled: mcpServersEnabled(),
 		// Connect Google lives on the same tab, so either flag shows it.
 		googleConnectorEnabled: googleConnectorEnabled(),
+		// Plugin apps as pills. Settings opens Connectors on it, and the chat header swaps its own meter for the
+		// session meter's app, unless the person took that pill away.
+		mcpApps: mcpAppsFor() ? { meterPill: await meterPillFor(locals) } : null,
 		// Auto model routing (autoRoutingGate.ts). Off: no Auto row in the composer's model menu, and a new
 		// chat starts on the model chosen in settings.
 		autoRoutingEnabled: autoRoutingEnabled(),

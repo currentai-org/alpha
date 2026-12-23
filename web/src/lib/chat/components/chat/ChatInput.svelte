@@ -731,7 +731,7 @@ Modified by Current AI from huggingface/chat-ui.
 									</Menu.Portal>
 								</Menu.SubmenuRoot>
 							{/each}
-							{#if (page.data as { mcpServersEnabled?: boolean }).mcpServersEnabled || (page.data as { googleConnectorEnabled?: boolean }).googleConnectorEnabled}
+							{#if (page.data as { mcpServersEnabled?: boolean }).mcpServersEnabled || (page.data as { googleConnectorEnabled?: boolean }).googleConnectorEnabled || (page.data as { mcpApps?: object | null }).mcpApps}
 								<!-- connected services, and adding one of your own, live in Settings → Connectors. -->
 								<Menu.Separator />
 								<Menu.Item onSelect={() => goto(`${base}/settings/connectors`)} data-testid="composer-connectors">

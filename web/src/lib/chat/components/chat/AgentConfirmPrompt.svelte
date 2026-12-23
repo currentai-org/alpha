@@ -39,6 +39,10 @@
 		channel?: 'agent' | 'mcp';
 		/** Offers "Always allow": the tool follows the person's Settings → Connectors choice, which it sets. */
 		alwaysAllow?: boolean;
+		/** What asks, before the call it wants to make. A turn by default; an app's pill says it is the app. */
+		lead?: string;
+		/** Hears the person's answer once the server has it, for a card no event stream resolves. */
+		onanswered?: (allowed: boolean) => void;
 	}
 	let {
 		conversationId,
@@ -52,6 +56,8 @@
 		deadlineAt,
 		channel,
 		alwaysAllow = false,
+		lead = 'This turn wants to:',
+		onanswered,
 	}: Props = $props();
 
 	// Only an MCP confirmation can still be answered, through the elicitation route. A gate
@@ -133,6 +139,7 @@
 					const body: { always?: boolean } = await res.json().catch(() => ({}));
 					kept = body.always === true;
 				}
+				onanswered?.(choice !== 'deny');
 				return;
 			}
 			// 409 (already resolved) is not a failure to report — the confirm_result frame already
@@ -180,7 +187,7 @@
 			></span>
 			<div class="flex flex-col gap-0.5">
 				<span class="text-[length:var(--ap-text-2)] font-medium">
-					This turn wants to: {plain || title || kind}
+					{lead} {plain || title || kind}
 				</span>
 				{#if plain}
 					<details class="text-small text-fg-3">

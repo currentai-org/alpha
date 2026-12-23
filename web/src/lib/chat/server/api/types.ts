@@ -96,6 +96,9 @@ export interface FeatureFlags {
 	mcpServersEnabled: boolean;
 	// The `google-connector` flag (connectors/google.ts): Connect Google, which also opens the Connectors tab.
 	googleConnectorEnabled: boolean;
+	/** The `mcp-app-pills` flag with its sandbox origin set (mcp/apps/config.ts): plugin apps as header pills.
+	 *  `meterPill` is whether the session meter shows as one, in place of the header's own. Null is off. */
+	mcpApps: { meterPill: boolean } | null;
 	// Auto model routing (autoRoutingGate.ts): deployment-wide. Off, the composer's model menu offers
 	// no Auto and a new chat starts on the model chosen in settings.
 	autoRoutingEnabled: boolean;
