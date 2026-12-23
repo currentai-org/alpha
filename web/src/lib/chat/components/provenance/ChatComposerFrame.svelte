@@ -78,6 +78,7 @@
 		messages = [],
 		loading = false,
 		photoAttached = false,
+		open = $bindable(null),
 		children
 	}: {
 		draft?: string;
@@ -92,11 +93,12 @@
 		/** The conversation, for the XRAY panel. */
 		messages?: Message[];
 		loading?: boolean;
+		/** The one open panel. Shared with the app pills above the message box, whose panels are drawn there. */
+		open?: string | null;
 		/** The composer; receives the model picker to render in its toolbar. */
 		children?: Snippet<[Snippet]>;
 	} = $props();
 
-	let open = $state<string | null>(null);
 	let pickerOpen = $state(false);
 	// Desktop: the model menu is layered over the message box — its right edge on the box's right edge,
 	// its bottom on the box's bottom edge — so it reads as rising out of the composer rather than

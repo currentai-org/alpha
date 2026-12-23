@@ -98,7 +98,7 @@
 		const before = pills;
 		pills = { ...pills, [fnName]: on };
 		if (!(await save({ mcpAppPills: pills }))) pills = before;
-		// The chat header reads whether the meter is an app from the layout's data.
+		// The chat reads whether the meter is an app from the layout's data.
 		else if (fnName === METER_FN_NAME) await invalidateAll();
 	}
 

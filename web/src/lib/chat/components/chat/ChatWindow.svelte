@@ -179,6 +179,8 @@ Modified by Current AI from huggingface/chat-ui.
 	}: Props = $props();
 
 	// Plugin apps as pills (the `mcp-app-pills` flag). Null leaves the header exactly as it is without them.
+	/** The composer's one open panel: X-ray and its neighbours below the message box, or an app above it. */
+	let composerPanel = $state<string | null>(null);
 	const mcpApps = $derived((page.data as { mcpApps?: { meterPill: boolean } | null }).mcpApps ?? null);
 
 	let isReadOnly = $derived(!models.some((model) => model.id === currentModel.id));
@@ -1359,12 +1361,9 @@ Modified by Current AI from huggingface/chat-ui.
 				{/if}
 			{/snippet}
 			{#snippet actions()}
-				<!-- XRAY moved to the composer (an X-ray pill beside Private); the header keeps the footprint,
+				<!-- XRAY moved to the composer (an X-ray pill beside Private); the header keeps the footprint (unless it is shown as an app pill above the message box),
 				     top-right at every size — the compact trigger on phones, the full one on larger screens. -->
-				{#if mcpApps}
-					<McpAppPills {messages} meter={mcpApps.meterPill} {shared} compact={compact.current} />
-				{/if}
-				{#if !mcpApps?.meterPill}
+				{#if !mcpApps?.meterPill || crisisEnded || formerWorkspace}
 					<div class="hidden md:block"><SessionFootprint forget={false} /></div>
 					<div class="md:hidden"><SessionFootprint compact forget={false} /></div>
 				{/if}
@@ -1560,6 +1559,7 @@ Modified by Current AI from huggingface/chat-ui.
 				{messages}
 				{loading}
 				photoAttached={(files ?? []).some((file) => file.type.startsWith('image/'))}
+				bind:open={composerPanel}
 			>
 				{#snippet children(modelPicker)}
 					{@render composerForm(modelPicker)}
@@ -1634,6 +1634,13 @@ Modified by Current AI from huggingface/chat-ui.
 		</Attachment.Row>
 	{/snippet}
 
+	<!-- Floats over the message box's top edge, or takes a line of its own above the app pills there. -->
+	{#snippet heldLine(place: string)}
+		<p role="status" aria-live="polite" class={['text-small text-fg-2', place]}>
+			{`You can send again in ${heldSeconds} ${heldSeconds === 1 ? 'second' : 'seconds'}.`}
+		</p>
+	{/snippet}
+
 	{#snippet composerForm(modelPicker?: Snippet)}
 		<!-- What the composer refused, or a photo the chosen model won't read, said on its top edge:
 		     it belongs to this message, not to the app-wide toast. -->
@@ -1692,6 +1699,17 @@ Modified by Current AI from huggingface/chat-ui.
 				{/snippet}
 			</ComposerAccessory.Notice>
 		{/if}
+		{#if mcpApps}
+			{#if heldSeconds > 0}{@render heldLine('px-2 pb-1')}{/if}
+			<McpAppPills
+				{messages}
+				meter={mcpApps.meterPill}
+				{shared}
+				bind:panel={composerPanel}
+				thread={chatContainer}
+				floating={emptyState}
+			/>
+		{/if}
 		<!-- Composer skin = the design system's Composer pattern: Radius 2 (the spec's one rounded
 		     input), Background 2, Border 2 → Border 3 on focus, hover-only soft shadow. ChatInput keeps
 		     its own internals (attachments, tools, voice, reasoning). -->
@@ -1710,11 +1728,7 @@ Modified by Current AI from huggingface/chat-ui.
 				'max-sm:mb-4': focused && isVirtualKeyboard()
 			}}
 		>
-			{#if heldSeconds > 0}
-				<p role="status" aria-live="polite" class="absolute bottom-full left-2 mb-1 text-small text-fg-2">
-					{`You can send again in ${heldSeconds} ${heldSeconds === 1 ? 'second' : 'seconds'}.`}
-				</p>
-			{/if}
+			{#if heldSeconds > 0 && !mcpApps}{@render heldLine('absolute bottom-full left-2 mb-1')}{/if}
 			{#if isRecording || isTranscribing}
 				<VoiceRecorder
 					{isTranscribing}

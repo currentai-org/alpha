@@ -18,12 +18,14 @@
 		call: McpAppCall;
 		title: string;
 		usage: UsageSource;
+		/** The tallest the frame may be; an app with more to show scrolls inside it. */
+		maxHeight: number;
 		/** Alpha's own app, which is also told the theme's type. */
 		builtIn?: boolean;
 		/** The app asked to be closed. */
 		onclose: () => void;
 	}
-	let { app, call, title, usage, builtIn = false, onclose }: Props = $props();
+	let { app, call, title, usage, maxHeight, builtIn = false, onclose }: Props = $props();
 
 	/** Nothing heard by then: the app is broken, or its frame was blocked. */
 	const START_TIMEOUT_MS = 15_000;
@@ -34,7 +36,10 @@
 	let box = $state<HTMLDivElement>();
 	let frame = $state<HTMLIFrameElement>();
 	let phase = $state<'starting' | 'running' | 'failed'>('starting');
-	let height = $state(MIN_HEIGHT);
+	/** What the app last asked for. */
+	let wanted = $state(MIN_HEIGHT);
+	const most = $derived(Math.max(MIN_HEIGHT, Math.min(maxHeight, 720)));
+	const height = $derived(Math.min(Math.max(wanted, MIN_HEIGHT), most));
 	let bridge: AppBridge | undefined;
 	let gone = false;
 
@@ -50,13 +55,12 @@
 			timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 			displayMode: 'inline' as const,
 			availableDisplayModes: ['inline' as const],
-			containerDimensions: { width: box?.clientWidth ?? 0, maxHeight: maxHeight() },
+			containerDimensions: { width: box?.clientWidth ?? 0, maxHeight: most },
 			platform: 'web' as const,
 			...(builtIn ? { [HOUSE_TYPE_KEY]: houseType(box as HTMLDivElement) } : {}),
 			...(chatData ? { [CHAT_DATA_META_KEY]: chatData } : {})
 		};
 	}
-	const maxHeight = () => Math.round(window.innerHeight * 0.6);
 
 	onMount(() => {
 		const timer = setTimeout(() => {
@@ -104,17 +108,18 @@
 			// What changed between building the first context and now.
 			b.setHostContext(context());
 		});
-		b.addEventListener('sizechange', ({ height: wanted }) => {
-			if (wanted) height = Math.min(Math.max(wanted, MIN_HEIGHT), maxHeight());
+		b.addEventListener('sizechange', ({ height: asked }) => {
+			if (asked) wanted = asked;
 		});
 		b.addEventListener('requestteardown', () => onclose());
 		await b.connect(frameTransport(target, new URL(app.sandboxUrl).origin));
 		if (!gone) frame.src = app.sandboxUrl;
 	}
 
-	// The granted figures are live: each change is sent to the open app, as the header meter shows it.
+	// The granted figures are live, so each change is sent to the open app, as is a change in the room it has.
 	$effect(() => {
 		void chatData;
+		void most;
 		if (phase === 'running') bridge?.setHostContext(context());
 	});
 
