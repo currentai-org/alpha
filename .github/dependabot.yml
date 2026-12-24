@@ -58,13 +58,20 @@ updates:
   # included. An image carries no advisory, so a security-only entry would never move a pin; this one opens
   # version updates, a new digest for the same tag among them, and each goes through the self-host CI like
   # any pull request. Postgres stays on its major: a new major cannot read the old one's data volume.
+  # They come as one pull request a month for both directories, since each one runs the whole self-host CI. An image
+  # whose release notes name a security fix that matters here doesn't wait for it: move its tag and digest by hand, in
+  # a pull request of its own.
   - package-ecosystem: docker-compose
     directories:
       - /selfhost
       - /deploy
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+      interval: monthly
+    open-pull-requests-limit: 1
+    groups:
+      compose-images:
+        patterns:
+          - "*"
     cooldown:
       default-days: 7
     ignore:
