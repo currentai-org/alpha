@@ -45,6 +45,6 @@ export CUSTODIAL_MASTER_IDENTITIES
 export MULTIMODAL_ENABLED=true
 
 export SCENARIO_LOCAL_STORAGE=1
-export SIGN_IN_LOCAL_GREP=@local-storage
+export SIGN_IN_LOCAL_GREP="@local-storage|@recorded-key"
 export LOG_DIR="${LOG_DIR:-$WEB_DIR/test-results/storage-local-$BACKEND}"
 exec "$WEB_DIR/scripts/sign-in-local.sh" "$@"

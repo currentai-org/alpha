@@ -19,6 +19,7 @@ on:
       - "web/e2e/local/**"
       - "web/e2e/playwright.config.ts"
       - "web/e2e/scenarios/custodial-backend-local.spec.ts"
+      - "web/e2e/scenarios/recorded-history-key.spec.ts"
       - "web/package.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/storage-local.yml"
