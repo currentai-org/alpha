@@ -38,7 +38,7 @@ services:
     labels: *heal
     # Docker Hub's library image. POSTGRES_IMAGE pulls the same image from another registry
     # (mirror.gcr.io, say) where Docker Hub limits anonymous pulls from a shared address.
-    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}
     # BUNDLED_DB=0 beside a DATABASE_URL naming your own Postgres, and this container never starts.
     deploy:
       replicas: ${BUNDLED_DB:-1}
@@ -592,7 +592,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [money-cap]
-    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}
     environment:
       POSTGRES_USER: otari
       POSTGRES_PASSWORD: ${MONEY_CAP_DB_PASSWORD:-otari}
@@ -636,7 +636,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [money-cap-litellm]
-    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}
     environment:
       POSTGRES_USER: litellm
       POSTGRES_PASSWORD: ${MONEY_CAP_DB_PASSWORD:-litellm}
