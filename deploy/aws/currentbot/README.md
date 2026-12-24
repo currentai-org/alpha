@@ -123,6 +123,10 @@ anything it refuses a run with no terminal and no `APPLY=1` (step 8 could not as
 compare`, refusing when the config parameter would lose a setting `CONFIG_DROP_OK` does not name. After the restart it
 reads `status` every 15 s until the bot is healthy, for up to 300 s.
 
+`APPLY=1 enable-routing.sh --env <env> off` turns it off: it takes `CURRENTBOT_ROUTE_REPOS` out of the store and the
+config parameter, restarts the bot and checks that the running bot no longer has it. The keys and the host's policy stay,
+so turning it on again is the same run as before. Issues already opened for the coding agent carry on in GitHub.
+
 The bot's non-secret settings (channels, users, the model) are listed one per line in `modules/bot/config.txt`.
 `secrets` writes the ones the store holds into the single `config` parameter as `KEY=VALUE` lines; each is optional.
 Adding a setting means a line there and a `secrets` run, with no apply. `secrets` stops before writing anything when

@@ -15,7 +15,11 @@ cp enable-routing.sh "$work/currentbot/"
 cat > "$work/bin/doppler" <<'S'
 #!/bin/bash
 case "$2" in
-get) printf v ;;
+get)
+	# CURRENTBOT_ROUTE_REPOS is in the configs REPOS_IN names, until it is deleted; every other key is everywhere.
+	if [ "$3" = CURRENTBOT_ROUTE_REPOS ]; then case " ${REPOS_IN-dev} " in *" $7 "*) ;; *) exit 1 ;; esac; fi
+	printf v ;;
+delete) echo "doppler delete $3 from $7" >> "$WORK/writes" ;;
 set) cat > /dev/null; echo "doppler set ${3%%=*}" >> "$WORK/writes" ;;
 esac
 S
@@ -32,14 +36,16 @@ cmd=$3
 echo "$cmd" >> "$WORK/calls"
 case "$cmd" in
 compare) printf '%s\n' "${COMPARE_OUT:-/currentbot-dev/config SLACK_ALLOW_BOTS same}"; exit "${COMPARE_RC:-0}" ;;
-secrets) echo "release.sh secrets" >> "$WORK/writes" ;;
+secrets) echo "release.sh secrets" >> "$WORK/writes"; echo "ONLY=$ONLY DROP=${CONFIG_DROP_OK:-}" >> "$WORK/secrets" ;;
+restart) echo "restart" >> "$WORK/writes" ;;
 status)
 	n=$(grep -cx status "$WORK/calls")
 	IFS=';' read -ra s <<<"$STATES"
 	i=$(( n <= ${#s[@]} ? n - 1 : ${#s[@]} - 1 ))
 	echo "${s[$i]}"
 	echo "newest check: none yet" ;;
-env-names) for k in CURRENTBOT_ROUTE_APP_ID TAFEREEL_KEY; do echo "set   $k"; done ;;
+env-names) for k in CURRENTBOT_ROUTE_APP_ID TAFEREEL_KEY; do echo "set   $k"; done
+	echo "${REPOS_STATE:-set  } CURRENTBOT_ROUTE_REPOS" ;;
 run-script) ;;
 esac
 S
@@ -52,13 +58,14 @@ fail=0
 check() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 HEALTHY="state running since 2026-01-01T00:00:00Z, health healthy"
 STARTING="state running since 2026-01-01T00:00:00Z, health starting"
+ARGS=(-var-file=adopted.tfvars)
 # run [VAR=value ...]: enable-routing.sh with stdin from /dev/null (no terminal), as an agent's shell runs it.
 run() {
-	rm -f "$work/writes" "$work/calls" "$work/sleeps"
+	rm -f "$work/writes" "$work/calls" "$work/sleeps" "$work/secrets"
 	rc=0
 	out=$(env PATH="$work/bin:$PATH" WORK="$work" AWS_PROFILE=p STATE_BUCKET=b DOPPLER_PROJECT=currentbot \
 		DOPPLER_CONFIG=dev ROUTE_REPOS=o/r STATES="$HEALTHY" "$@" \
-		bash "$work/currentbot/enable-routing.sh" --env dev -var-file=adopted.tfvars < /dev/null 2>&1) || rc=$?
+		bash "$work/currentbot/enable-routing.sh" --env dev "${ARGS[@]}" < /dev/null 2>&1) || rc=$?
 	writes=0; [ ! -f "$work/writes" ] || writes=$(wc -l < "$work/writes")
 	statuses=0; [ ! -f "$work/calls" ] || statuses=$(grep -cx status "$work/calls" || true)
 	waited=0; [ ! -f "$work/sleeps" ] || waited=$(awk "{s+=\$1} END {print s}" "$work/sleeps")
@@ -98,5 +105,32 @@ check "never healthy: waits the whole budget and no longer" "$waited" 300
 run CHECK=1 STATES="$STARTING"
 check "CHECK=1: one status check, no waiting" "$statuses:$waited:$rc" "1:0:0"
 check "CHECK=1: nothing written" "$writes" 0
+
+ARGS=(off)
+run
+check "off without APPLY=1: nothing written" "$rc:$writes" "0:0"
+run APPLY=1 CHECK=1
+check "off with CHECK=1: nothing written" "$rc:$writes" "0:0"
+
+run APPLY=1 STATE_BUCKET= REPOS_STATE=unset
+check "off: takes the setting out, writes the config, restarts, in that order" "$(tr '\n' ';' < "$work/writes")" \
+	"doppler delete CURRENTBOT_ROUTE_REPOS from dev;release.sh secrets;restart;"
+check "off: writes the config parameter alone, and lets only that setting go" "$(xargs < "$work/secrets")" \
+	"ONLY=config DROP=CURRENTBOT_ROUTE_REPOS"
+check "off: no apply" "$(grep -c step8 "$work/calls" || true)" 0
+check "off: says so" "$rc:$(grep -c '^routing is off for dev$' <<<"$out")" "0:1"
+
+run APPLY=1 REPOS_STATE=unset REPOS_IN=
+check "off twice: the store has nothing to delete, and it still ends off" "$rc:$(grep -c doppler "$work/writes" || true)" "0:0"
+
+run APPLY=1
+check "off, but the bot still has the setting: fails" "$rc" 1
+run APPLY=1 REPOS_STATE=unset STATES="$STARTING"
+check "off, but the bot never gets healthy: fails" "$rc" 1
+run APPLY=1 DOPPLER_CONFIG=dev,shared REPOS_IN="dev shared"
+check "off, with the setting in a second config too: refused, nothing written" "$rc:$writes:$(grep -c '/shared also sets' <<<"$out")" "2:0:1"
+ARGS=(off -var-file=adopted.tfvars)
+run APPLY=1
+check "off with tofu arguments: refused, nothing written" "$rc:$writes:$(grep -c 'off takes no other' <<<"$out")" "2:0:1"
 
 exit "$fail"

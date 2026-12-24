@@ -21,6 +21,7 @@
 #             pulled, saved, uploaded to the bot's bucket and loaded on the host, which checks the file's sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
 #             connected", which is what placeholder tokens give; anything else 1.
 #   status    the container's state and its newest health verdict, or that no container is running.
+#   restart   restarts the bot on the image and scripts its host has, so it starts with the parameters as they are now.
 #   env-names for each secret and setting listed in modules/bot, whether the running container has it: names only.
 #   compare   reads nothing into the output but names and verdicts: for each secret, whether the parameter's sha256
 #             equals the sha256 of what secrets would write (same, DIFFERS, missing, unreadable here); for the config
@@ -40,8 +41,8 @@ NO_TOFU=1 # nothing here runs OpenTofu
 
 ENV=""
 if [ "${1:-}" = --env ]; then ENV=${2:-}; shift 2 || true; fi
-case "$ENV" in dev | prd) ;; *) echo "say --env dev or --env prd, then secrets, release, status, env-names, run-script or release-script" >&2; exit 2 ;; esac
-CMD=${1:?say secrets, release, status, env-names, run-script or release-script}
+case "$ENV" in dev | prd) ;; *) echo "say --env dev or --env prd, then secrets, release, status, restart, env-names, run-script or release-script" >&2; exit 2 ;; esac
+CMD=${1:?say secrets, release, status, restart, env-names, run-script or release-script}
 cd "$(dirname "$0")"
 
 BOT=currentbot-$ENV
@@ -318,6 +319,9 @@ status)
 	# docker ps succeeds with no output when there is no such container, and fails when docker itself does not answer.
 	on_host "id=\$(docker ps -aq --filter 'name=^/$BOT\$') || exit 1; [ -n \"\$id\" ] || { echo 'no container is running: $BOT was never released here'; exit 0; }; docker inspect -f 'state {{.State.Status}} since {{.State.StartedAt}}, health {{.State.Health.Status}}' $BOT; docker inspect -f '{{json .State.Health.Log}}' $BOT | python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(\"newest check: \" + (l[-1][\"End\"] + \" \" + l[-1][\"Output\"].strip().splitlines()[0] if l else \"none yet\"))'"
 	;;
+restart)
+	on_host "systemctl restart $BOT.service && echo restarted $BOT"
+	;;
 env-names)
 	# Which of the listed secrets and settings the running container was given: names only, filtered on the host
 	# against the lists, so no line of a value (a PEM's included) leaves it.
@@ -363,7 +367,7 @@ release-script)
 	fi
 	;;
 *)
-	echo "say secrets, release, status, env-names, run-script or release-script" >&2
+	echo "say secrets, release, status, restart, env-names, run-script or release-script" >&2
 	exit 2
 	;;
 esac
