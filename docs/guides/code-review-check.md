@@ -31,6 +31,13 @@ does a missing key. A merge gate reads only the check's colour, and a caller has
 closer. A pull request from a fork gets no secrets, so it gets a notice that it was not reviewed and a
 green check, as here.
 
+## Public and private repositories
+
+The reviewer is told whether GitHub reports the repository as public or private. In a public one it blocks
+text that strangers should not read, such as a private host name or how a bug was found. In a private one it
+does not. A private repository that will be made public passes `public_rules: "true"` beside `enforce`, and
+its text is held to the public rules from then on.
+
 ## Dependabot's pull requests
 
 A run Dependabot starts gets no secrets either, so it cannot review anything, and the check fails. To get
