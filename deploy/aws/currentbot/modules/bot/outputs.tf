@@ -11,8 +11,8 @@ output "data_volume_id" {
 }
 
 output "parameters" {
-  description = "The parameters the host reads, which release.sh writes: the secrets and the config. Names only."
-  value       = [for k in concat(local.secrets, ["config"]) : "${local.prefix}/${k}"]
+  description = "The parameters the host may read: the secrets and the config, which release.sh writes, then host_parameters, which it does not. Names only."
+  value       = [for k in local.readable : "${local.prefix}/${k}"]
 }
 
 output "images_bucket" {

@@ -176,6 +176,8 @@ its header says what each does), without replacing the host or its volume:
 - `revoke` takes dev's `/currentbot/` statement out of the old host's policy once dev has left it. Without it the
   adopt plan drops those grants, and the plan check refuses it (`plan-split-before-revoke.json`);
 - the adopt apply then replaces the hand-made statement with the module's, which names every prd parameter;
+  `adopted.tfvars` also names `GHCR_PULL_TOKEN` in prd's `host_parameters`: that host pulls the bot's image from the
+  registry, and its root reads the token to log in;
 - `prd` moves prd's files onto the volume and installs the module's scripts and units for it.
 
 ## Replacing the host
