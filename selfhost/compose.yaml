@@ -401,7 +401,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [sandbox]
-    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d}
+    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.5.8@sha256:0cc8effa40a35942374721d9261512ade3319f8bc55084e723115e016f139579}
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     read_only: true
     cap_drop: [ALL]
@@ -794,7 +794,7 @@ services:
   # root with every capability dropped so it can open the socket whatever group owns it on this host.
   heal-proxy:
     logging: *logging
-    image: docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d
+    image: docker.io/codeswhat/sockguard:3.5.8@sha256:0cc8effa40a35942374721d9261512ade3319f8bc55084e723115e016f139579
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     user: "0:0"
     read_only: true
