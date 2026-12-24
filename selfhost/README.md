@@ -164,18 +164,18 @@ default pairing these are the 9 rules it answers, and where it reads a rule coar
 - **Long messages and long chats.** 4 CPUs with no GPU fit short messages only: under about 500
   characters on a fast CPU, under about 250 on a slower one. To rely on the screen in production, give it
   more CPUs or a GPU. The screen holds a message for at most 25 s (`SAFETY_SCREEN_MAX_WAIT_S`). The time
-  it needs depends on the machine as well as the length. Measured on two machines with 4 CPUs each, one of
-  them also with fewer classifier slots, on new messages of everyday prose, two at each length:
+  it needs depends on the machine as well as the length. Measured on three machines with 4 CPUs each, on
+  new messages of everyday prose, two or four at each length:
 
-  | Characters | Xeon 6975P-C, four slots | EPYC 7763, two slots |
-  | --- | --- | --- |
-  | 60 | 2 s | 4 to 8 s |
-  | 250 | 6 to 7 s | 17 s |
-  | 500 | 12 s | needs 33 s, so it is stopped at 25 s |
-  | 1,000 | 24 to 25 s, at the limit | stopped at 25 s |
+  | Characters | Xeon 6975P-C, four slots | EPYC 9V74, four slots | EPYC 7763, two slots |
+  | --- | --- | --- | --- |
+  | 60 | 2 s | 5 to 18 s | 4 to 18 s |
+  | 250 | 6 to 7 s | 18 s | 17 to 19 s |
+  | 500 | 12 s | stopped at 25 s, declined | stopped at 25 s, answered with checks missing |
+  | 1,000 | 24 to 25 s, at the limit | stopped at 25 s, declined | stopped at 25 s, answered with checks missing |
 
-  The first message after a start takes longer: it needs 31 s for one line on the EPYC machine, so it is
-  stopped too. Text full of
+  The first message after a start takes longer: one line took 20 s on the EPYC 7763 in one run and needed
+  31 s in another, and was stopped at 25 s on the EPYC 9V74. Text full of
   numbers can take longer too: with four slots, such messages of 250 characters were declined at about
   25 s. When the screen runs out of time, "What to expect" below says when the turn is declined and when
   it is answered with checks missing. At 4,000 characters expect every message to be declined. A chat's

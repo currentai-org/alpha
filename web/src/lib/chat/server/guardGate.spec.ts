@@ -655,6 +655,7 @@ describe("guardGate — a content rule our deadline left unasked on a long paste
 				["", 25_000],
 				["nonsense", 25_000],
 				["0", 25_000],
+				["10", 20_000],
 				["60", 60_000],
 				["500", 100_000],
 			])("SAFETY_SCREEN_MAX_WAIT_S=%j holds a short message at most %i ms", async (value, ms) => {
