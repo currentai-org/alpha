@@ -11,6 +11,12 @@
 # copied to CURRENTBOT_ROUTE_APP_* in the first config of DOPPLER_CONFIG first. ROUTE_REPOS is written there as
 # CURRENTBOT_ROUTE_REPOS. The apply is limited to this environment (-target) and asks before it changes anything.
 #
+# To turn it off again, "off" after the environment, with no STATE_BUCKET, ROUTE_REPOS or tofu arguments:
+#   AWS_PROFILE=... DOPPLER_PROJECT=... DOPPLER_CONFIG=... APPLY=1 deploy/aws/currentbot/enable-routing.sh --env dev off
+# It takes CURRENTBOT_ROUTE_REPOS out of the store and the config parameter and restarts the bot, which then has no
+# hand-off tool. The App's keys, the host policy and the run script stay, so turning it on again is the run above.
+# Work already handed off is on GitHub and carries on there. "off" without APPLY=1 says what it would do.
+#
 # CHECK=1 changes nothing: it names what the store holds, shows the plan and the run script's diff, and lists which
 # routing names the running bot has. Without it, a run with no terminal needs APPLY=1, and every refusal (APPLY, a
 # config that would lose a setting) comes before the first write. Offline test: enable-routing.test.sh.
@@ -18,7 +24,13 @@ set -euo pipefail
 ENV=""
 if [ "${1:-}" = --env ]; then ENV=${2:-}; shift 2 || true; fi
 case "$ENV" in dev | prd) ;; *) echo "say --env dev or --env prd" >&2; exit 2 ;; esac
-: "${AWS_PROFILE:?set AWS_PROFILE}" "${STATE_BUCKET:?set STATE_BUCKET}"
+off=0
+if [ "${1:-}" = off ]; then
+	off=1; shift
+	[ $# = 0 ] || { echo "not run: off takes no other arguments, got: $*" >&2; exit 2; }
+fi
+: "${AWS_PROFILE:?set AWS_PROFILE}"
+[ "$off" = 1 ] || : "${STATE_BUCKET:?set STATE_BUCKET}"
 : "${DOPPLER_PROJECT:?set DOPPLER_PROJECT}" "${DOPPLER_CONFIG:?set DOPPLER_CONFIG}"
 here=$(cd "$(dirname "$0")" && pwd)
 check=${CHECK:-0}
@@ -33,7 +45,7 @@ for a in "$@"; do
 	-var-file=adopted.tfvars | -var-file=*/adopted.tfvars) has_vars=1 ;;
 	esac
 done
-[ "$has_vars" = 1 ] || { echo "not run: pass -var-file=adopted.tfvars, the variables step 8 was adopted with" >&2; exit 2; }
+[ "$off" = 1 ] || [ "$has_vars" = 1 ] || { echo "not run: pass -var-file=adopted.tfvars, the variables step 8 was adopted with" >&2; exit 2; }
 first=${DOPPLER_CONFIG%%,*}
 ROUTE="CURRENTBOT_ROUTE_APP_ID CURRENTBOT_ROUTE_APP_INSTALLATION_ID CURRENTBOT_ROUTE_APP_PRIVATE_KEY"
 TRACKER="TAFEREEL_KEY TAFEREEL_DEPLOY_KEY"
@@ -53,6 +65,51 @@ in_first() {
 	local v
 	v=$(doppler secrets get "$1" --project "$DOPPLER_PROJECT" --config "$first" --plain 2>/dev/null) && [ -n "$v" ]
 }
+
+# A stopped or unhealthy container still has its env, so its names alone would read as routing on.
+healthy() { printf '%s\n' "$state" | grep -q '^state running .*, health healthy$'; }
+# await_healthy: reads the bot's status into state. After a restart the container reads "starting" until its first
+# health check passes, up to Docker's 120 s start period and beyond, so status is read every 15 s until healthy or
+# 300 s have been waited. Check mode reads it once.
+await_healthy() {
+	local budget=300 every=15 waited=0
+	if [ "$check" = 1 ]; then budget=0; fi
+	while :; do
+		if [ "$budget" -gt 0 ]; then sleep "$every"; waited=$((waited + every)); fi
+		# Mid-restart the container may not exist yet, so a failed read is one more answer that is not healthy.
+		state=$("$here/release.sh" --env "$ENV" status 2>&1) || true
+		if healthy || [ "$waited" -ge "$budget" ]; then break; fi
+		echo "not healthy yet after ${waited}s: $(printf '%s\n' "$state" | head -1)"
+	done
+}
+
+if [ "$off" = 1 ]; then
+	if [ "$check" = 1 ] || [ "${APPLY:-}" != 1 ]; then
+		echo "nothing changed. With APPLY=1 and no CHECK, this takes CURRENTBOT_ROUTE_REPOS out of $DOPPLER_PROJECT/$first and" \
+			"/currentbot-$ENV/config, then restarts the $ENV bot"
+		exit 0
+	fi
+	# Every config named here is read for the setting, so one left in another would keep hand-offs on.
+	for c in ${DOPPLER_CONFIG//,/ }; do
+		[ "$c" != "$first" ] || continue
+		v=$(doppler secrets get CURRENTBOT_ROUTE_REPOS --project "$DOPPLER_PROJECT" --config "$c" --plain 2>/dev/null) || v=""
+		[ -z "$v" ] || { echo "not changed: $DOPPLER_PROJECT/$c also sets CURRENTBOT_ROUTE_REPOS; take it out there first" >&2; exit 2; }
+	done
+	if in_first CURRENTBOT_ROUTE_REPOS; then
+		doppler secrets delete CURRENTBOT_ROUTE_REPOS --project "$DOPPLER_PROJECT" --config "$first" --yes > /dev/null
+		echo "took CURRENTBOT_ROUTE_REPOS out of $DOPPLER_PROJECT/$first"
+	fi
+	ONLY=config CONFIG_DROP_OK="CURRENTBOT_ROUTE_REPOS ${CONFIG_DROP_OK:-}" "$here/release.sh" --env "$ENV" secrets
+	"$here/release.sh" --env "$ENV" restart
+	await_healthy
+	printf '%s\n' "$state"
+	healthy || { echo "the $ENV bot is not running and healthy" >&2; exit 1; }
+	names=$("$here/release.sh" --env "$ENV" env-names)
+	printf '%s\n' "$names" | grep -q '^unset CURRENTBOT_ROUTE_REPOS$' ||
+		{ echo "routing is still on for $ENV: the bot has CURRENTBOT_ROUTE_REPOS" >&2; exit 1; }
+	echo "routing is off for $ENV"
+	exit 0
+fi
 
 echo "== store: $DOPPLER_PROJECT/$DOPPLER_CONFIG"
 need="$TRACKER"
@@ -134,19 +191,7 @@ else
 fi
 
 echo "== the running bot"
-# A stopped or unhealthy container still has its env, so its names alone would read as routing on.
-healthy() { printf '%s\n' "$state" | grep -q '^state running .*, health healthy$'; }
-# After the restart the container reads "starting" until its first health check passes, up to Docker's 120 s start
-# period and beyond, so status is read every 15 s until healthy or 300 s have been waited. Check mode reads it once.
-budget=300 every=15 waited=0
-if [ "$check" = 1 ]; then budget=0; fi
-while :; do
-	if [ "$budget" -gt 0 ]; then sleep "$every"; waited=$((waited + every)); fi
-	# Mid-restart the container may not exist yet, so a failed read is one more answer that is not healthy.
-	state=$("$here/release.sh" --env "$ENV" status 2>&1) || true
-	if healthy || [ "$waited" -ge "$budget" ]; then break; fi
-	echo "not healthy yet after ${waited}s: $(printf '%s\n' "$state" | head -1)"
-done
+await_healthy
 printf '%s\n' "$state"
 if ! healthy; then
 	[ "$check" = 1 ] && { echo "routing is off: the bot is not running and healthy"; exit 0; }

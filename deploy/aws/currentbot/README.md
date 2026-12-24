@@ -123,6 +123,10 @@ anything it refuses a run with no terminal and no `APPLY=1` (step 8 could not as
 compare`, refusing when the config parameter would lose a setting `CONFIG_DROP_OK` does not name. After the restart it
 reads `status` every 15 s until the bot is healthy, for up to 300 s.
 
+`APPLY=1 enable-routing.sh --env <env> off` turns it off: it takes `CURRENTBOT_ROUTE_REPOS` out of the store and the
+config parameter, restarts the bot and checks that the running bot no longer has it. The keys and the host's policy stay,
+so turning it on again is the same run as before. Issues already opened for the coding agent carry on in GitHub.
+
 The bot's non-secret settings (channels, users, the model) are listed one per line in `modules/bot/config.txt`.
 `secrets` writes the ones the store holds into the single `config` parameter as `KEY=VALUE` lines; each is optional.
 Adding a setting means a line there and a `secrets` run, with no apply. `secrets` stops before writing anything when
@@ -144,8 +148,9 @@ Only an image the bot's own CI signed is released. Its `publish` job, on a push 
 that identity, the bot repository's `.github/workflows/ci.yml` on `refs/heads/main`, issued by GitHub Actions. An image
 named by tag, a local image or an `ARCHIVE` already in the bucket is refused before anything is pulled or sent to the host.
 Only after the signature checks does it pull the image, save it, upload it to the bucket, and have the host load it and
-restart on it. The engineer needs `cosign` and `docker` logged in to `ghcr.io` with `read:packages`. The host never builds
-and never pulls from a registry. `release` prints the first health verdict; `release.sh status` prints the newest.
+restart on it. The engineer needs `cosign` and `docker` logged in to `ghcr.io` with `read:packages`. The host never builds,
+and nothing here has it pull from a registry. The adopted production host is the exception: the bot repository's own release
+script (`replay/pin-prd.sh`) has it pull the verified digest from `ghcr.io`, which is what its `GHCR_PULL_TOKEN` is for. `release` prints the first health verdict; `release.sh status` prints the newest.
 
 The bucket keeps each upload 3 days. A release that ends healthy (or, with placeholder tokens, connected to nothing
 but Slack's refusal) also pins its image (`pins.sh`): a copy under `pinned/` tagged `currentbot:keep=current`, its
@@ -176,6 +181,8 @@ its header says what each does), without replacing the host or its volume:
 - `revoke` takes dev's `/currentbot/` statement out of the old host's policy once dev has left it. Without it the
   adopt plan drops those grants, and the plan check refuses it (`plan-split-before-revoke.json`);
 - the adopt apply then replaces the hand-made statement with the module's, which names every prd parameter;
+  `adopted.tfvars` also names `GHCR_PULL_TOKEN` in prd's `host_parameters`: that host pulls the bot's image from the
+  registry, and its root reads the token to log in;
 - `prd` moves prd's files onto the volume and installs the module's scripts and units for it.
 
 ## Replacing the host

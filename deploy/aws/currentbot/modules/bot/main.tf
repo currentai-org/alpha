@@ -27,6 +27,9 @@ locals {
   # the Axiom pair, a read-only query token and the organization's id (the log reads are on only when both are set).
   optional = compact(split("\n", file("${path.module}/optional-secrets.txt")))
   prefix   = "/${local.bot}"
+  # Every parameter this host's policy lets it read, by name: the bot's own (above), then those only the host's root
+  # reads (var.host_parameters).
+  readable = concat(local.secrets, ["config"], var.host_parameters)
   vpc_cidr = coalesce(var.vpc_cidr, var.env == "prd" ? "10.50.0.0/24" : "10.51.0.0/24")
   # Each parameter's ARN, built from its name: the parameters are not resources here, so nothing in this root reads
   # their values. A name that begins with "/" appears in its ARN without that slash.
