@@ -48,3 +48,8 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+
+  # On a GPU a long paste finishes its safety screen, but in more than the 25 s a CPU classifier is given.
+  web:
+    environment:
+      SAFETY_SCREEN_MAX_WAIT_S: ${SAFETY_SCREEN_MAX_WAIT_S:-100}

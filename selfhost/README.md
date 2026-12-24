@@ -161,18 +161,21 @@ default pairing these are the 9 rules it answers, and where it reads a rule coar
 - **"Controversial"** is read as safe: only "Unsafe" blocks. An "Unsafe" with no category it recognises
   is unknown, and an unknown screen declines the turn.
 - **Pictures** are not read by Qwen3Guard; the pairing sends them to Shieldstral, as before.
-- **Long messages and long chats.** On 4 CPUs and 6 GB, keep a message under about 500 characters. The
-  time depends on the machine as well as the length. Measured on two machines with 4 CPUs each, one of
-  them also with fewer classifier slots, on new messages of everyday prose, two at each length:
+- **Long messages and long chats.** 4 CPUs with no GPU fit short messages only: under about 500
+  characters on a fast CPU, under about 250 on a slower one. To rely on the screen in production, give it
+  more CPUs or a GPU. The screen holds a message for at most 25 s (`SAFETY_SCREEN_MAX_WAIT_S`). The time
+  it needs depends on the machine as well as the length. Measured on three machines with 4 CPUs each, on
+  new messages of everyday prose, two or four at each length:
 
-  | Characters | Xeon 6975P-C, four slots | EPYC 7763, two slots |
-  | --- | --- | --- |
-  | 60 | 2 s | 4 to 8 s |
-  | 250 | 6 to 7 s | 17 s |
-  | 500 | 12 s | 33 s |
-  | 1,000 | 24 to 25 s | stopped at 45 s, answered with checks missing |
+  | Characters | Xeon 6975P-C, four slots | EPYC 9V74, four slots | EPYC 7763, two slots |
+  | --- | --- | --- | --- |
+  | 60 | 2 s | 5 to 18 s | 4 to 18 s |
+  | 250 | 6 to 7 s | 18 s | 17 to 19 s |
+  | 500 | 12 s | stopped at 25 s, declined | stopped at 25 s, answered with checks missing |
+  | 1,000 | 24 to 25 s, at the limit | stopped at 25 s, declined | stopped at 25 s, answered with checks missing |
 
-  The first message after a start takes longer: 31 s for one line on the EPYC machine. Text full of
+  The first message after a start takes longer: one line took 20 s on the EPYC 7763 in one run and needed
+  31 s in another, and was stopped at 25 s on the EPYC 9V74. Text full of
   numbers can take longer too: with four slots, such messages of 250 characters were declined at about
   25 s. When the screen runs out of time, "What to expect" below says when the turn is declined and when
   it is answered with checks missing. At 4,000 characters expect every message to be declined. A chat's
@@ -196,9 +199,10 @@ What to expect:
   child-safety rules and six others are asked one by one, and for the other nine three grouped
   questions are asked first, and a group's rules only when its answer is yes (`web/config/selfhostScreen.mjs`).
   The app sends at most 4 calls at once, one per classifier slot, and gives the whole screen at least
-  20 s (`operationDeadlineMs` in `rules.json`), 5 s more per extra round of 4 calls. In that mode, on an
-  8-CPU machine under other load with the classifier capped at 4 CPUs, a warm screen took 25 to 36 s and
-  the first screen after start took 121 s. Only the child-safety rules fail closed: when one of their
+  20 s (`operationDeadlineMs` in `rules.json`), 5 s more per extra round of 4 calls, and never more than
+  `SAFETY_SCREEN_MAX_WAIT_S`, 25 s unless you set it. In that mode, on an 8-CPU machine under other load
+  with the classifier capped at 4 CPUs, a warm screen needed 25 to 36 s and the first one after a start
+  121 s, so most would be stopped. Only the child-safety rules fail closed: when one of their
   checks runs out of time, the turn is declined as unchecked. When only content checks (violence,
   self-harm and the rest) run out of time on a short message, the turn is answered without them and
   the web log records a `[failopen]` warning (`guardGate.ts`) and a `SCREEN TIMED OUT` line saying the
@@ -211,7 +215,9 @@ What to expect:
   any other is answered. A long message whose content checks were
   still waiting when the screen ran out of time is declined as unchecked. A screen that finds a block
   before it runs out of time still blocks. For a usable screen, give it a GPU: add `compose.gpu.yaml`
-  ("On an NVIDIA GPU", above). The self-host CI's `safety-profile` job prints the times on every pull
+  ("On an NVIDIA GPU", above), which also lets the screen take up to 100 s, so a long paste can finish. If
+  `GUARD_SHADOW_URL` names a GPU machine of yours instead, set `SAFETY_SCREEN_MAX_WAIT_S=100` yourself.
+  The self-host CI's `safety-profile` job prints the times on every pull
   request. Its chat turns report and never fail, because on a CPU runner the screen often runs out of
   time.
 - **Text.** No vision projector is loaded, so Shieldstral cannot read a picture here: a turn with a
@@ -796,6 +802,7 @@ Compose reads `.env` next to `compose.yaml`.
 | `QWEN3GUARD_URL` | none | A Qwen3Guard-Gen-0.6B endpoint's base, read when `SAFETY_SCREEN` is `qwen3guard` or `qwen3guard-only`; with the `safety` profile, `http://qwen3guard:8080`. |
 | `SAFETY_SCREEN` | `qwen3guard` on a self-host | `qwen3guard`, `shieldstral` or `qwen3guard-only` (A safety screen, above). |
 | `SAFETY_SCREEN_ON_TIMEOUT` | `answer` | What happens to a short message whose content checks run out of time: `answer` lets it through without them, `decline` refuses it as unchecked. Any other value refuses. |
+| `SAFETY_SCREEN_MAX_WAIT_S` | `25`; `100` with `compose.gpu.yaml` | The longest the screen may hold a message, in seconds, up to `100`; under `20` counts as `20`. |
 | `SAFETY_MODEL_URL`, `SAFETY_MODEL_FILE` | a pinned Shieldstral Q4_K_M GGUF | With `--profile safety`: the GGUF the classifier downloads, and the file name it is kept under. Change both together. |
 | `ALPHA_IMAGE` | `ghcr.io/currentai-org/alpha:0.3.0-preview.51` | With `compose.release.yaml` only: another release tag or a digest of the app image. | <!-- x-release-please-version -->
 | `SMTP_URL` | none | Your mail server, as `smtp://user:password@host:587` (or `smtps://` on 465). Sign-in codes and workspace invitations go out through it. Unset, people sign in with email and password instead. |

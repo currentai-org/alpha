@@ -23,6 +23,18 @@ pnpm now refuses a package version published less than a week ago when it writes
 packages, indirect ones included, from locks with hashes. If you build the sandbox image with your own package
 list, edit `sandbox/requirements.in` and run `make lock` in `sandbox/`; `requirements.txt` is now generated.
 
+### The safety screen on a self-host
+
+On a self-host, the safety screen now holds a message for at most 25 seconds, where it could take 45 or more. A
+message it can't finish in that time is handled as before: refused if a child-safety check is missing or the
+message is long, otherwise answered with a `SCREEN TIMED OUT` line in the web log, or refused with
+`SAFETY_SCREEN_ON_TIMEOUT=decline`. If your classifier runs on a GPU, set `SAFETY_SCREEN_MAX_WAIT_S=100` so
+long pastes still finish; `selfhost/compose.gpu.yaml` does it for you.
+
+The background check that the classifier still works now asks it two questions about each test message, one at a
+time. It used to run two whole screens every few minutes, on the same CPUs, and a message sent meanwhile waited
+longer.
+
 ### Public keys kept in the database
 
 One database migration (0064) adds a table with a copy of each person's public encryption keys. Before Alpha seals a

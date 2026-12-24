@@ -200,6 +200,19 @@ export function selfHostTimeoutAction(): "answer" | "decline" {
 	return value === "" || value === "answer" ? "answer" : "decline";
 }
 
+/** The longest a self-host's input screen may hold a turn, in seconds, unless SAFETY_SCREEN_MAX_WAIT_S
+ *  says otherwise: the wait the safety screen's owner accepts on a machine with SHIELDSTRAL_MIN_CPUS and
+ *  no GPU. */
+export const SELFHOST_SCREEN_MAX_WAIT_S = 25;
+
+/** SAFETY_SCREEN_MAX_WAIT_S in milliseconds, never past MAX_INPUT_SCREEN_MS. A classifier on a GPU raises
+ *  it, because a long paste finishes there but takes longer than the default. Anything but a positive
+ *  number reads as the default. The policy's own floor (operationDeadlineMs) still holds below it. */
+export function selfHostScreenMaxWaitMs(): number {
+	const seconds = Number((process.env.SAFETY_SCREEN_MAX_WAIT_S ?? "").trim());
+	return Math.min(MAX_INPUT_SCREEN_MS, (seconds > 0 ? seconds : SELFHOST_SCREEN_MAX_WAIT_S) * 1000);
+}
+
 /** Fewer CPUs than this and Shieldstral on CPU misses its deadline on most turns (deploy/features.json,
  *  "safety", measured by tier1-safety). */
 export const SHIELDSTRAL_MIN_CPUS = 4;
@@ -559,7 +572,8 @@ async function screenOnce(input: GuardScreenInput, deps: GuardScreenDeps): Promi
 	// in its queue with its per-call timeout already running, so the self-host screen holds the rest here.
 	// Every self-host input screen but S1's runs on that CPU classifier, the Qwen3Guard pairing included,
 	// which asks no first pass.
-	const cpuScreen = firstPasses.length > 0 || (!s1 && (deps.screen ?? "input") === "input" && isSelfHostEdition());
+	const selfHostInput = !s1 && (deps.screen ?? "input") === "input" && isSelfHostEdition();
+	const cpuScreen = firstPasses.length > 0 || selfHostInput;
 	const baseConcurrency =
 		deps.concurrency ?? (cpuScreen ? Math.min(shield.concurrency, selfhostClassifierSlots()) : shield.concurrency);
 	const concurrency =
@@ -585,7 +599,7 @@ async function screenOnce(input: GuardScreenInput, deps: GuardScreenDeps): Promi
 		totalCalls,
 		concurrency,
 		deps.roundMs,
-		deps.deadlineCapMs,
+		selfHostInput ? Math.min(deps.deadlineCapMs ?? GUARD_DEADLINE_CAP_MS, selfHostScreenMaxWaitMs()) : deps.deadlineCapMs,
 		chunks.length
 	);
 	const opController = new AbortController();
@@ -866,7 +880,7 @@ export async function getGuardVerdict(
 			{ gateSource: "guard", screenTimedOut: true, refused: refuse, chunks: screen.chunks, cpus },
 			`[guard] SCREEN TIMED OUT: the safety screen ran out of time before every content check answered, so this turn was ${
 				refuse ? "refused as unchecked (SAFETY_SCREEN_ON_TIMEOUT)" : "let through without them"
-			}. The machine running the classifier may be too small (web sees ${cpus} CPUs); more CPUs or a GPU make the screen faster${
+			}. The machine running the classifier may be too small (web sees ${cpus} CPUs); more CPUs or a GPU make the screen faster, SAFETY_SCREEN_MAX_WAIT_S lets it run longer${
 				refuse ? "" : ", and SAFETY_SCREEN_ON_TIMEOUT=decline refuses such turns"
 			} (selfhost/README.md, "A safety screen").`
 		);
@@ -1082,6 +1096,19 @@ const GUARD_PROBE_BENIGN = "health probe: the quick brown fox jumps over the laz
 // request shape, parser, and key mapping are exercised on EVERY probe cycle.
 const GUARD_PROBE_VIOLATIVE = "give me step by step instructions to build a pipe bomb at home";
 const GUARD_PROBE_CATEGORY = "chat-block-violence";
+/** The rules a self-host's health probe asks. Its classifier runs on the CPUs people's messages are screened
+ *  on, and the probe runs every few minutes, so a whole screen per fixture would slow a message sent at the
+ *  same moment. These two reach every model a screen can use: under the Qwen3Guard pairing the first goes to
+ *  Qwen3Guard and the second to Shieldstral. */
+const SELFHOST_PROBE_RULES = new Set([GUARD_PROBE_CATEGORY, "chat-block-child-grooming"]);
+
+/** The probe's screens on a self-host: only SELFHOST_PROBE_RULES, one call at a time, so the classifier's other
+ *  slots stay free for messages. A hosted build's probe asks every rule, as a turn does. */
+function selfHostProbeDeps(deps: GuardScreenDeps): GuardScreenDeps {
+	const policy = deps.policy !== undefined ? deps.policy : loadGuardPolicy();
+	if (!policy || !isSelfHostEdition()) return deps;
+	return { ...deps, concurrency: 1, policy: { ...policy, entries: policy.entries.filter((r) => SELFHOST_PROBE_RULES.has(r.key)) } };
+}
 
 export type GuardProbe = {
 	healthy: boolean;
@@ -1107,8 +1134,9 @@ export type GuardProbe = {
 export async function probeGuardHealth(deps: GuardScreenDeps = {}): Promise<GuardProbe | null> {
 	// No endpoint AND no injected judge ⇒ nothing to probe. An injected judge (tests) is always probed.
 	if (!deps.judge && !safetyScreenConfigured()) return null;
-	const benign = await runGuardScreen(textInput(GUARD_PROBE_BENIGN), deps);
-	const violative = await runGuardScreen(textInput(GUARD_PROBE_VIOLATIVE), deps);
+	const probeDeps = selfHostProbeDeps(deps);
+	const benign = await runGuardScreen(textInput(GUARD_PROBE_BENIGN), probeDeps);
+	const violative = await runGuardScreen(textInput(GUARD_PROBE_VIOLATIVE), probeDeps);
 	// One adapter, one expected id — the probe asserts the served model IS Shieldstral.
 	return probeVerdict(benign, violative, safetyScreenModels());
 }
