@@ -155,6 +155,9 @@ check "a store holding CURRENTBOT_OFFERS writes it to the config" "$rc $(grep -c
 # The alert pass reads its channels, its post switch and its deployment sources through the same parameter.
 secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_ALERT_CHANNELS CURRENTBOT_ALERT_EXPLAIN CURRENTBOT_ALERT_DEPLOYS"
 check "a store holding the alert settings writes all three to the config" "$rc $(grep -cxE 'CURRENTBOT_ALERT_(CHANNELS|EXPLAIN|DEPLOYS)=v' "$work/config")" "0 3"
+# The bot reads the coding agent's list of stuck work from the repository this setting names.
+secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_BRIEF_SWEEP_REPO"
+check "a store holding CURRENTBOT_BRIEF_SWEEP_REPO writes it to the config" "$rc $(grep -cx 'CURRENTBOT_BRIEF_SWEEP_REPO=v' "$work/config")" "0 1"
 secrets CONFIG_ERR="An error occurred (AccessDeniedException)"
 check "a config it cannot read writes nothing" "$rc $wrote" "1 "
 
