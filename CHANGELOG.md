@@ -57,6 +57,26 @@ store is down or Hugging Face is throttling the token, nor with no master key. T
 attachment was not stored, and the message can be sent without it.
 Copies already in Postgres still open as they are. With `CUSTODIAL_SEAL_WRITES` off, nothing changes.
 
+## [0.3.0-preview.51](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.50...v0.3.0-preview.51) (2026-12-23)
+
+One database migration (0064) adds an empty table for each person's public encryption keys. An operator has nothing to do for it: a person is recorded at their next upload or message, and files and chats already stored open as before. "Public keys kept in the database" above says what the check covers.
+
+### Features
+
+* **auth:** the tokens a sign-in provider returns are stored encrypted ([#911](https://github.com/currentai-org/alpha/pull/911))
+
+### Bug Fixes
+
+* **chat:** route parameters are encoded in the URLs the chat builds ([#910](https://github.com/currentai-org/alpha/pull/910))
+* **sandbox:** a long run's reply keeps the end of its output ([#921](https://github.com/currentai-org/alpha/pull/921))
+* **storage:** a write seals only to the owner's own key ([#916](https://github.com/currentai-org/alpha/pull/916))
+* **storage:** a chat attachment kept in Postgres is sealed to its owner's key, or refused ([#918](https://github.com/currentai-org/alpha/pull/918))
+* **storage:** files and encrypted chats are sealed only to the public key recorded for their owner ([#922](https://github.com/currentai-org/alpha/pull/922))
+
+### Chores
+
+* pnpm waits a week before it takes a new npm version, and the sandbox's Python packages install from locks with hashes ([#919](https://github.com/currentai-org/alpha/pull/919))
+
 ## [0.3.0-preview.50](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.49...v0.3.0-preview.50) (2026-12-22)
 
 One database migration (0063) allows one membership per person per workspace; "Workspace memberships" above says which row it keeps. Its `.down.sql` drops the index and does not restore the deleted rows.
