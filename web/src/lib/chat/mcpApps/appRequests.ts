@@ -7,6 +7,9 @@ import type { McpAppConfirm, McpAppRequestRefusal, McpAppServerRequest, McpAppSe
 /** Something only the person can decide. */
 export type AppQuestion = { kind: "call"; card: McpAppConfirm } | { kind: "link"; url: string };
 
+/** What came of a question: the person's yes or no, or null when it was taken back before they answered. */
+export type AppAnswer = boolean | null;
+
 /** More than this at once is a loop, not a page loading its data. */
 const MAX_AT_ONCE = 20;
 /** After a no to a link, an app that keeps asking is not heard for this long. */
@@ -14,7 +17,7 @@ const LINK_PAUSE_MS = 5_000;
 const MAX_LINK_CHARS = 2_000;
 
 /** What the app is told, in the language its author reads. */
-const REFUSED: Record<McpAppRequestRefusal | "declined" | "too_many", string> = {
+const REFUSED: Record<McpAppRequestRefusal | "declined" | "withdrawn" | "too_many", string> = {
 	unavailable: "This app is no longer available here.",
 	not_offered: "This app's server offers it no such tool.",
 	blocked: "The person has turned this tool off.",
@@ -22,6 +25,7 @@ const REFUSED: Record<McpAppRequestRefusal | "declined" | "too_many", string> = 
 	busy: "This call needs the person's approval, and they are not being asked again now.",
 	not_allowed: "The approval was already used or has run out.",
 	declined: "The person did not allow this call.",
+	withdrawn: "The question was taken back before the person answered it.",
 	too_many: "Too many requests. Try again in a minute.",
 	too_long: "The arguments are too long to show the person for approval.",
 	too_large: "The server's answer is too large.",
@@ -37,13 +41,16 @@ export function linkToOpen(raw: string): string | null {
 }
 
 /** Withdraws a question nobody will answer now, so the next one is not held up by it. Outlives the page. */
-export function withdraw(conversationId: string | undefined, card: McpAppConfirm): void {
-	void fetch(`${base}/conversation/${conversationId}/elicitation`, {
+export function withdraw(conversationId: string | undefined, card: McpAppConfirm): Promise<void> {
+	return fetch(`${base}/conversation/${conversationId}/elicitation`, {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({ elicitationId: card.confirmId, action: "cancel" }),
 		keepalive: true,
-	}).catch(() => {});
+	}).then(
+		() => {},
+		() => {}
+	);
 }
 
 export type AppRequests = ReturnType<typeof appRequests>;
@@ -53,7 +60,7 @@ export function appRequests(opts: {
 	fnName: string;
 	conversationId?: string;
 	/** Puts one question to the person. */
-	ask: (question: AppQuestion) => Promise<boolean>;
+	ask: (question: AppQuestion) => Promise<AppAnswer>;
 }) {
 	const closing = new AbortController();
 	/** Tools the person said no to. They are not asked again until they open the app again. */
@@ -61,12 +68,16 @@ export function appRequests(opts: {
 	let asking = false;
 	let atOnce = 0;
 	let linksFrom = 0;
+	/** Counts the app's starts. A call from before the last one has nobody left to ask for, or to answer. */
+	let run = 0;
+	/** The server hearing that a question was taken back. Until it has, it would refuse to open the next. */
+	let takenBack: Promise<void> = Promise.resolve();
 
 	const refuse = (why: keyof typeof REFUSED): never => {
 		throw new Error(REFUSED[why]);
 	};
 
-	async function ask(question: AppQuestion): Promise<boolean> {
+	async function ask(question: AppQuestion): Promise<AppAnswer> {
 		asking = true;
 		try {
 			return await opts.ask(question);
@@ -106,14 +117,21 @@ export function appRequests(opts: {
 
 	return {
 		async callTool(call: { name: string; arguments?: Record<string, unknown> }): Promise<Record<string, unknown>> {
+			const mine = run;
+			await takenBack;
 			const request = { method: "tools/call" as const, name: call.name, arguments: call.arguments ?? {} };
 			const answer = await send({ ...request, ...(asking || declined.has(call.name) ? { quiet: true } : {}) });
 			if (answer.status === "done") return answer.result;
-			if (asking || closing.signal.aborted) {
-				withdraw(opts.conversationId, answer);
+			if (asking || closing.signal.aborted || mine !== run) {
+				takenBack = withdraw(opts.conversationId, answer);
 				refuse("busy");
 			}
-			if (!(await ask({ kind: "call", card: answer }))) {
+			const said = await ask({ kind: "call", card: answer });
+			if (said === null) {
+				takenBack = withdraw(opts.conversationId, answer);
+				refuse("withdrawn");
+			}
+			if (!said) {
 				declined.add(call.name);
 				refuse("declined");
 			}
@@ -128,9 +146,12 @@ export function appRequests(opts: {
 			const url = linkToOpen(raw);
 			if (!url || asking || closing.signal.aborted || Date.now() < linksFrom) return false;
 			const opened = await ask({ kind: "link", url });
-			if (!opened) linksFrom = Date.now() + LINK_PAUSE_MS;
-			return opened;
+			if (opened === false) linksFrom = Date.now() + LINK_PAUSE_MS;
+			return opened === true;
 		},
+		/** The app was started again, by its frame moving and not by the person: what they said no to stands, and a
+		 *  question still on its way to them from before is taken back when it comes. */
+		restart: () => void run++,
 		/** The app is closed: what it still waits for is dropped, and it can ask for nothing more. */
 		close: () => closing.abort(),
 	};

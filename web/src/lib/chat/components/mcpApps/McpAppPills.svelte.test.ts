@@ -2,6 +2,7 @@ import './test.css';
 import { cleanup, render } from 'vitest-browser-svelte';
 import { page as browserPage, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { on } from 'svelte/events';
 import type { McpAppPillInfo } from '$lib/chat/mcpApps/payload';
 import type { useSessionFootprintStore } from '$lib/chat/stores/sessionFootprint.svelte';
 import { footprintShort } from '$lib/chat/utils/footprintShort';
@@ -517,6 +518,16 @@ async function start(n = 1): Promise<FakeBridge> {
 	return bridges[n - 1];
 }
 
+/** Whether this browser can move a frame without reloading it. Where it can, a test may take that away. */
+const moveBefore = Object.getOwnPropertyDescriptor(Element.prototype, 'moveBefore');
+const MOVED = moveBefore ? (['stay', 'reload'] as const) : (['reload'] as const);
+function movedFrames(moved: (typeof MOVED)[number]) {
+	if (moved === 'reload') Reflect.deleteProperty(Element.prototype, 'moveBefore');
+}
+afterEach(() => {
+	if (moveBefore) Object.defineProperty(Element.prototype, 'moveBefore', moveBefore);
+});
+
 describe('an open app that asks for something', () => {
 	beforeEach(() => {
 		listed = [maps];
@@ -684,7 +695,7 @@ describe('on a phone', () => {
 		expect(bridges).toHaveLength(1);
 	});
 
-	it('turning it across the breakpoint and back keeps the open app running, with its page as it was', async () => {
+	it.runIf(moveBefore)('turning it across the breakpoint and back keeps the open app running, with its page as it was', async () => {
 		listed = [maps];
 		const { surface, click } = await chat();
 		await click(maps.fnName);
@@ -715,16 +726,125 @@ describe('on a phone', () => {
 		await click(maps.fnName);
 		await start();
 		await vi.waitFor(() => expect(sheet()?.contains(surface())).toBe(true));
-		const without = Object.getOwnPropertyDescriptor(Element.prototype, 'moveBefore');
-		Reflect.deleteProperty(Element.prototype, 'moveBefore');
-		try {
+		movedFrames('reload');
+		await browserPage.viewport(900, 844);
+		const again = await start(2);
+		expect(again.sent).toEqual(['input', 'result']);
+		expect(document.querySelector('[data-mcp-app-slot]')?.contains(surface())).toBe(true);
+		expect(opened()).toHaveLength(1);
+	});
+
+	describe.each(MOVED)('in a browser where a moved frame would %s', (moved) => {
+		const question = () => document.querySelector<HTMLElement>('[data-mcp-app-question]');
+		const requested = () => sent.filter((s) => s.what === 'POST request').map((s) => s.body?.request as Record<string, unknown>);
+		const answered = () => sent.filter((s) => s.body?.elicitationId).map((s) => [s.body?.elicitationId, s.body?.action]);
+		const widen = async () => {
 			await browserPage.viewport(900, 844);
-			const again = await start(2);
-			expect(again.sent).toEqual(['input', 'result']);
-			expect(document.querySelector('[data-mcp-app-slot]')?.contains(surface())).toBe(true);
-			expect(opened()).toHaveLength(1);
-		} finally {
-			if (without) Object.defineProperty(Element.prototype, 'moveBefore', without);
-		}
+			await vi.waitFor(() => expect(sheet()).toBeNull());
+		};
+		const narrow = async () => {
+			await browserPage.viewport(390, 844);
+			await vi.waitFor(() => expect(sheet()?.contains(document.querySelector('[data-mcp-app-surface]'))).toBe(true));
+		};
+		const onPhone = async () => {
+			listed = [maps];
+			movedFrames(moved);
+			const all = await chat();
+			await all.click(maps.fnName);
+			const app = await start();
+			await vi.waitFor(() => expect(sheet()?.contains(all.surface())).toBe(true));
+			return { ...all, app };
+		};
+
+		it.each(['wide', 'wide, narrow and wide again'])('an app closed once the screen has gone %s leaves nothing behind, and opens again', async (path) => {
+			const { surface, click } = await onPhone();
+			await widen();
+			if (path !== 'wide') {
+				await narrow();
+				await widen();
+			}
+			await userEvent.click(surface()?.querySelector('button[aria-label^="Close"]') as HTMLElement);
+			await vi.waitFor(() => expect(document.querySelectorAll('[data-mcp-app-surface], iframe')).toHaveLength(0));
+			opens = [{ status: 200, body: APP }];
+			const before = bridges.length;
+			await click(maps.fnName);
+			await start(before + 1);
+			expect(document.querySelectorAll('[data-mcp-app-surface]')).toHaveLength(1);
+		});
+
+		it('a question open as the screen changes is never answered by it, and one yes still runs one call', async () => {
+			const SECOND = 'b'.repeat(24);
+			replies = [{ body: card }];
+			const { screen, app } = await onPhone();
+			const first = app.oncalltool({ name: 'write' });
+			first.catch(() => {});
+			await vi.waitFor(() => expect(question()).not.toBeNull());
+			await widen();
+			const ran = { body: { status: 'done', result: { content: [], ran: true } } };
+			let call = first;
+			let id = CONFIRM_ID;
+			if (moved === 'reload') {
+				// Its app is gone, so it is taken back, and the app started in its place may ask again.
+				await expect(first).rejects.toThrow(/taken back/);
+				expect(question()).toBeNull();
+				expect(answered()).toEqual([[CONFIRM_ID, 'cancel']]);
+				id = SECOND;
+				replies = [{ body: { ...card, confirmId: SECOND } }, ran];
+				call = (await start(2)).oncalltool({ name: 'write' });
+				await vi.waitFor(() => expect(question()).not.toBeNull());
+			} else {
+				replies = [ran];
+				expect(answered()).toEqual([]);
+			}
+			// Nothing has run, and no call was held back for having been refused.
+			expect(requested().filter((r) => r.confirmId || r.quiet)).toEqual([]);
+			await screen.getByRole('button', { name: 'Allow', exact: true }).click();
+			expect(await call).toMatchObject({ ran: true });
+			expect(requested().filter((r) => r.confirmId).map((r) => r.confirmId)).toEqual([id]);
+		});
+
+		it('a link being asked about as the screen changes can still be opened after it', async () => {
+			const { screen, app } = await onPhone();
+			const url = 'https://example.org/a';
+			let asked = app.onopenlink({ url });
+			await vi.waitFor(() => expect(question()).not.toBeNull());
+			await widen();
+			if (moved === 'reload') {
+				expect(await asked).toEqual({ isError: true });
+				asked = (await start(2)).onopenlink({ url });
+			}
+			await expect.element(screen.getByText(url)).toBeVisible();
+			on(document, 'click', (e) => e.preventDefault(), { once: true });
+			await userEvent.click(question()?.querySelector('a') as HTMLElement);
+			expect(await asked).toEqual({});
+		});
+	});
+
+	it('a yes still on its way as the app is started again answers nothing asked after it', async () => {
+		listed = [maps];
+		movedFrames('reload');
+		replies = [{ body: card }];
+		const { screen, click } = await chat();
+		await click(maps.fnName);
+		const first = (await start()).oncalltool({ name: 'write' });
+		const gone = expect(first).rejects.toThrow(/taken back/);
+		await vi.waitFor(() => expect(sheet()).not.toBeNull());
+		let arrive = () => {};
+		const slow = new Promise<void>((done) => (arrive = done));
+		const usual = vi.mocked(fetch).getMockImplementation() as typeof fetch;
+		vi.mocked(fetch).mockImplementation(async (url, init) => {
+			if (String(init?.body).includes('"accept"')) await slow;
+			return usual(url, init);
+		});
+		await screen.getByRole('button', { name: 'Allow', exact: true }).click();
+		await browserPage.viewport(900, 844);
+		await gone;
+		replies = [{ body: { ...card, confirmId: 'b'.repeat(24) } }];
+		void (await start(2)).oncalltool({ name: 'write' }).catch(() => {});
+		await vi.waitFor(() => expect(document.querySelector('[data-mcp-app-question]')).not.toBeNull());
+		arrive();
+		await new Promise((done) => setTimeout(done, 200));
+		expect(document.querySelector('[data-mcp-app-question]')).not.toBeNull();
+		expect(sent.filter((s) => (s.body?.request as { confirmId?: string } | undefined)?.confirmId)).toEqual([]);
 	});
 });

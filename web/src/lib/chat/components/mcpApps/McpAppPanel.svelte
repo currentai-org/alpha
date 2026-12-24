@@ -8,7 +8,7 @@
 	import { m } from '$lib/paraglide/messages.js';
 	import { CHAT_API_PATH } from '$lib/chat/paths';
 	import type { McpAppConfirm, McpAppOpenResponse, McpAppPayload, McpAppPillInfo } from '$lib/chat/mcpApps/payload';
-	import { appRequests, withdraw, type AppQuestion } from '$lib/chat/mcpApps/appRequests';
+	import { appRequests, withdraw, type AppAnswer, type AppQuestion } from '$lib/chat/mcpApps/appRequests';
 	import type { McpAppCall } from '$lib/chat/mcpApps/pillRules';
 	import { useSessionFootprintStore } from '$lib/chat/stores/sessionFootprint.svelte';
 	import AgentConfirmPrompt from '../chat/AgentConfirmPrompt.svelte';
@@ -48,21 +48,21 @@
 	let gone = false;
 
 	/** What the app is waiting for the person to decide, and who hears the answer. */
-	let asked = $state<{ question: AppQuestion; answer: (yes: boolean) => void }>();
+	let asked = $state<{ question: AppQuestion; answer: (said: AppAnswer) => void }>();
 	// svelte-ignore state_referenced_locally
 	const requests = appRequests({
 		fnName: pill.fnName,
 		...(conversationId ? { conversationId } : {}),
 		ask: (question) => new Promise((answer) => (asked = { question, answer }))
 	});
-	function answerApp(yes: boolean) {
+	function answerApp(said: AppAnswer) {
 		const was = asked;
 		asked = undefined;
-		was?.answer(yes);
+		was?.answer(said);
 	}
 	/** Nobody will answer it now, which is a no. */
 	function drop() {
-		if (asked?.question.kind === 'call') withdraw(conversationId, asked.question.card);
+		if (asked?.question.kind === 'call') void withdraw(conversationId, asked.question.card);
 		answerApp(false);
 	}
 	$effect(() => {
@@ -73,10 +73,13 @@
 
 	/** Counts the frames drawn, so a new one starts the app again on the data it already has. */
 	let started = $state(0);
-	/** The frame was moved in a way that reloaded it (a browser without `moveBefore`): starts the app again. Calls nothing. */
+	/** The frame was moved in a way that reloaded it (a browser without `moveBefore`): starts the app again. Calls
+	 *  nothing. The app that asked is gone, so its question is taken back, which is neither a yes nor a no: the one
+	 *  started in its place may ask again. */
 	export function restart(): void {
 		if (view.is !== 'app') return;
-		drop();
+		answerApp(null);
+		requests.restart();
 		started++;
 	}
 

@@ -322,23 +322,27 @@
 		{/if}
 		<!-- flow-root: the row's own negative margin stays inside, so the app's gap to it is the same everywhere. -->
 		<div bind:this={line} class="relative flow-root">
-			<div bind:this={slot} class={floating ? 'absolute inset-x-0 bottom-full z-raised' : undefined} data-mcp-app-slot>
+			<div class={floating ? 'absolute inset-x-0 bottom-full z-raised' : undefined} data-mcp-app-slot>
 				{#if open}
-					{#key open.pill.fnName}
-						<div bind:this={stage} transition:slide={motion}>
-							<McpAppPanel
-								bind:this={surface}
-								id="{uid}-app"
-								pill={open.pill}
-								name={open.name}
-								held={open.held}
-								{conversationId}
-								maxHeight={room}
-								sheet={inSheet}
-								onclose={() => void close(open.pill.fnName)}
-							/>
-						</div>
-					{/key}
+					<!-- The app comes back from a sheet to an element of this block's own. Svelte clears a block from its first
+					     node to its last, so an app put back after those, not inside them, would outlive being closed. -->
+					<div bind:this={slot}>
+						{#key open.pill.fnName}
+							<div bind:this={stage} transition:slide={motion}>
+								<McpAppPanel
+									bind:this={surface}
+									id="{uid}-app"
+									pill={open.pill}
+									name={open.name}
+									held={open.held}
+									{conversationId}
+									maxHeight={room}
+									sheet={inSheet}
+									onclose={() => void close(open.pill.fnName)}
+								/>
+							</div>
+						{/key}
+					</div>
 				{/if}
 			</div>
 			<div class="flex items-center gap-1.5">

@@ -21,6 +21,11 @@
 	const SETTLE_MS = 500;
 	let settled = $state(false);
 	let el = $state<HTMLElement>();
+	/** Taken back. An answer still on its way to the server then is not one to the question that came after. */
+	let gone = false;
+	const answer = (yes: boolean) => {
+		if (!gone) onanswer(yes);
+	};
 
 	onMount(() => {
 		const from = document.activeElement;
@@ -31,6 +36,7 @@
 			if (inApp) requestAnimationFrame(() => el?.focus({ preventScroll: true }));
 		}, SETTLE_MS);
 		return () => {
+			gone = true;
 			clearTimeout(timer);
 			if (inApp && from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true });
 		};
@@ -58,7 +64,7 @@
 			channel="mcp"
 			alwaysAllow
 			lead={m.product_mcpAppCallLead({ title: name })}
-			onanswered={onanswer}
+			onanswered={answer}
 		/>
 	{:else}
 		<div class="flex flex-col gap-2 border border-line-2 bg-surface-raised px-3 py-2 rounded-card">
@@ -73,11 +79,11 @@
 					referrerpolicy="no-referrer"
 					variant="secondary"
 					size="sm"
-					onclick={() => setTimeout(() => onanswer(true))}
+					onclick={() => setTimeout(() => answer(true))}
 				>
 					<RiExternalLinkLine aria-hidden="true" />{m.product_mcpAppLinkOpen()}
 				</Button>
-				<Button variant="ghost" size="sm" onclick={() => onanswer(false)}>{m.product_mcpAppLinkCancel()}</Button>
+				<Button variant="ghost" size="sm" onclick={() => answer(false)}>{m.product_mcpAppLinkCancel()}</Button>
 			</div>
 		</div>
 	{/if}
