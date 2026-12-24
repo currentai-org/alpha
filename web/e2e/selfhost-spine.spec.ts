@@ -27,7 +27,7 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { dismissWelcome, psql, setupCodeHeaders } from './selfhost-stack';
+import { dismissWelcome, psql, signUp } from './selfhost-stack';
 import { LARGE4_MODEL } from './scenarios/helpers/chatEntry';
 import { pinnedChatEntry } from './scenarios/helpers/servedModel';
 import { signInAsFreshUser } from './scenarios/helpers/session';
@@ -107,15 +107,10 @@ test(
 			if (hosted) {
 				await signInAsFreshUser(page);
 			} else {
-				const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-					headers: { 'Content-Type': 'application/json', Origin: base, ...setupCodeHeaders() },
-					data: {
-						email: `spine-${randomUUID()}@example.org`,
-						password: 'deploy-spine-password',
-						name: ''
-					}
+				await signUp(context.request, base, {
+					email: `spine-${randomUUID()}@example.org`,
+					password: 'deploy-spine-password'
 				});
-				expect(signedUp.status(), 'sign-up answers 200').toBe(200);
 			}
 			await page.goto(hosted ? hostedEntry : '/', {
 				waitUntil: 'domcontentloaded'
@@ -294,15 +289,10 @@ test(
 			viewport: { width: 1280, height: 900 }
 		});
 		try {
-			const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-				headers: { 'Content-Type': 'application/json', Origin: base, ...setupCodeHeaders() },
-				data: {
-					email: `plot-${randomUUID()}@example.org`,
-					password: 'deploy-spine-password',
-					name: ''
-				}
+			await signUp(context.request, base, {
+				email: `plot-${randomUUID()}@example.org`,
+				password: 'deploy-spine-password'
 			});
-			expect(signedUp.status(), 'sign-up answers 200').toBe(200);
 			const page = await context.newPage();
 			await dismissWelcome(page);
 			await page.goto('/', { waitUntil: 'domcontentloaded' });
