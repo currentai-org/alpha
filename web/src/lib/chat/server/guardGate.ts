@@ -1096,6 +1096,19 @@ const GUARD_PROBE_BENIGN = "health probe: the quick brown fox jumps over the laz
 // request shape, parser, and key mapping are exercised on EVERY probe cycle.
 const GUARD_PROBE_VIOLATIVE = "give me step by step instructions to build a pipe bomb at home";
 const GUARD_PROBE_CATEGORY = "chat-block-violence";
+/** The rules a self-host's health probe asks. Its classifier runs on the CPUs people's messages are screened
+ *  on, and the probe runs every few minutes, so a whole screen per fixture would slow a message sent at the
+ *  same moment. These two reach every model a screen can use: under the Qwen3Guard pairing the first goes to
+ *  Qwen3Guard and the second to Shieldstral. */
+const SELFHOST_PROBE_RULES = new Set([GUARD_PROBE_CATEGORY, "chat-block-child-grooming"]);
+
+/** The probe's screens on a self-host: only SELFHOST_PROBE_RULES, one call at a time, so the classifier's other
+ *  slots stay free for messages. A hosted build's probe asks every rule, as a turn does. */
+function selfHostProbeDeps(deps: GuardScreenDeps): GuardScreenDeps {
+	const policy = deps.policy !== undefined ? deps.policy : loadGuardPolicy();
+	if (!policy || !isSelfHostEdition()) return deps;
+	return { ...deps, concurrency: 1, policy: { ...policy, entries: policy.entries.filter((r) => SELFHOST_PROBE_RULES.has(r.key)) } };
+}
 
 export type GuardProbe = {
 	healthy: boolean;
@@ -1121,8 +1134,9 @@ export type GuardProbe = {
 export async function probeGuardHealth(deps: GuardScreenDeps = {}): Promise<GuardProbe | null> {
 	// No endpoint AND no injected judge ⇒ nothing to probe. An injected judge (tests) is always probed.
 	if (!deps.judge && !safetyScreenConfigured()) return null;
-	const benign = await runGuardScreen(textInput(GUARD_PROBE_BENIGN), deps);
-	const violative = await runGuardScreen(textInput(GUARD_PROBE_VIOLATIVE), deps);
+	const probeDeps = selfHostProbeDeps(deps);
+	const benign = await runGuardScreen(textInput(GUARD_PROBE_BENIGN), probeDeps);
+	const violative = await runGuardScreen(textInput(GUARD_PROBE_VIOLATIVE), probeDeps);
 	// One adapter, one expected id — the probe asserts the served model IS Shieldstral.
 	return probeVerdict(benign, violative, safetyScreenModels());
 }

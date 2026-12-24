@@ -31,6 +31,10 @@ message is long, otherwise answered with a `SCREEN TIMED OUT` line in the web lo
 `SAFETY_SCREEN_ON_TIMEOUT=decline`. If your classifier runs on a GPU, set `SAFETY_SCREEN_MAX_WAIT_S=100` so
 long pastes still finish; `selfhost/compose.gpu.yaml` does it for you.
 
+The background check that the classifier still works now asks it two questions about each test message, one at a
+time. It used to run two whole screens every few minutes, on the same CPUs, and a message sent meanwhile waited
+longer.
+
 ### Public keys kept in the database
 
 One database migration (0064) adds a table with a copy of each person's public encryption keys. Before Alpha seals a

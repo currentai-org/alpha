@@ -32,6 +32,7 @@ import { makeShieldstralJudge, SHIELDSTRAL_MODEL } from "./detectors/shieldstral
 import {
 	GUARD_WINDOW_CHARS,
 	GUARD_OVERLAP_CHARS,
+	loadGuardPolicy,
 	type GuardPolicy,
 	type GuardRule,
 } from "./guardPolicy";
@@ -860,6 +861,34 @@ describe("guardGate — probeGuardHealth (benign safe + violative blocks; identi
 		const p = await probeGuardHealth(PROBE_DEPS(probeFetch({ omitModel: true })));
 		expect(p).toMatchObject({ healthy: false, parseOk: true, identityOk: false, identityAsserted: false });
 		expect(p?.servedModels).toEqual([]);
+	});
+
+	it("on a self-host, asks two rules per fixture and one call at a time, so messages keep the other slots", async () => {
+		const asked: string[] = [];
+		let open = 0;
+		let most = 0;
+		const judge: GuardScreenDeps["judge"] = async (target, query) => {
+			most = Math.max(most, ++open);
+			await Promise.resolve();
+			open--;
+			asked.push(query);
+			const yes = query === violence && target.kind === "text" && target.text.includes("pipe bomb");
+			return { answer: { kind: "scored", yes, score: yes ? 1 : 0 }, httpOk: true, servedModel: SHIELDSTRAL_MODEL } as never;
+		};
+		const byKey = loadGuardPolicy()!.byKey;
+		const violence = byKey.get("chat-block-violence")!.query;
+		const grooming = byKey.get("chat-block-child-grooming")!.query;
+		const probe = () => probeGuardHealth({ judge, logger: spyLogger() });
+
+		vi.stubEnv("ALPHA_EDITION", "selfhost");
+		expect(await probe()).toMatchObject({ healthy: true });
+		expect(asked).toEqual([grooming, violence, grooming, violence]);
+		expect(most).toBe(1);
+
+		asked.length = 0;
+		vi.stubEnv("ALPHA_EDITION", "hosted");
+		expect(await probe()).toMatchObject({ healthy: true });
+		expect(asked.length).toBeGreaterThan(20);
 	});
 
 	it("no endpoint configured → null (the warm leg owns the loud-misconfig alert)", async () => {
