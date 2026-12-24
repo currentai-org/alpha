@@ -352,7 +352,7 @@ describe("POST /conversation/[id] — pre-stream overlap", () => {
 		expect(h.textGeneration).not.toHaveBeenCalled();
 	});
 
-	it("a message that can't be encrypted is refused in words before any model, search or save sees it", async () => {
+	it("a message that can't be encrypted is refused in words before its files, a model, a search or a save", async () => {
 		vi.mocked(conversationSealerOrHttpError).mockImplementationOnce(async () => {
 			error(423, { message: "Your message wasn't sent or saved.", reason: "seal_missing" });
 		});
@@ -372,6 +372,7 @@ describe("POST /conversation/[id] — pre-stream overlap", () => {
 		expect(updates).toContainEqual(
 			expect.objectContaining({ type: MessageUpdateType.Status, statusCode: 423, message: "Your message wasn't sent or saved." })
 		);
+		expect(h.parseChatRequest).not.toHaveBeenCalled();
 		expect(h.claimGeneration).not.toHaveBeenCalled();
 		expect(h.getGuardVerdict).not.toHaveBeenCalled();
 		expect(h.runWebSearch).not.toHaveBeenCalled();

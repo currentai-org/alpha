@@ -580,10 +580,9 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		);
 	}
 
-	// Whether this turn can be encrypted, asked while the body is parsed: a turn that can't be is refused below,
-	// before a model or a search sees the message, rather than when its save fails.
-	const sealable = conversationSealerOrHttpError(id, conv, { sealedRow: rowHasSealedParts(conv) });
-	sealable.catch(() => {}); // awaited below; a body refused first must not leave this unhandled
+	// A turn that can't be encrypted is refused here, before its files are screened and stored below and before a
+	// model or a search sees it, rather than when its save fails.
+	await conversationSealerOrHttpError(id, conv, { sealedRow: rowHasSealedParts(conv) });
 
 	// Parse + validate the multipart body into this turn's typed inputs (prompt, tree position,
 	// idempotency id, search grounding, uploaded files), attaching per-turn MCP/timezone context to
@@ -607,7 +606,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		leftOutFiles,
 	} = await parseChatRequest({ request, conv, locals, clientAddress: getClientAddress() });
 	const parseMs = Date.now() - parseStart;
-	await sealable;
 	// Sealed messages and preprompt become plaintext from the browser's post, each checked against its
 	// stored MAC, so everything below reads `conv` as it always has. Refused with 409: the
 	// browser fixes it by unlocking or reloading.
