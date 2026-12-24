@@ -2,6 +2,10 @@
 # version-update pull requests, so Dependabot opens one only for a dependency with a published advisory. "Dependabot security updates" must also be on in
 # the repository's Code security settings, or nothing opens at all.
 #
+# Security updates come as one pull request for each of npm, pip and actions, and the image updates start at 04:00 UTC,
+# outside working hours in Europe and the Americas. A pull request here runs about 90 jobs, and all the organisation's
+# repositories share 60 runners, so several at once keep everyone else's checks waiting.
+#
 # The cooldown sits on every entry so a version update, if a limit is ever raised above zero, waits a week
 # after a release before it is proposed. GitHub does not apply cooldown to security updates.
 version: 2
@@ -11,6 +15,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
     cooldown:
       default-days: 7
   - package-ecosystem: pip
@@ -20,6 +29,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
+    groups:
+      pip-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
     cooldown:
       default-days: 7
   - package-ecosystem: github-actions
@@ -27,6 +41,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
     cooldown:
       default-days: 7
   # The app image's base images (web/Dockerfile), one pull request at a time: an image carries no advisory, so
@@ -35,6 +54,7 @@ updates:
     directory: /web
     schedule:
       interval: weekly
+      time: "04:00"
     open-pull-requests-limit: 1
     cooldown:
       default-days: 7
@@ -67,6 +87,7 @@ updates:
       - /deploy
     schedule:
       interval: monthly
+      time: "04:00"
     open-pull-requests-limit: 1
     groups:
       compose-images:
