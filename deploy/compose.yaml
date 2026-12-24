@@ -264,7 +264,7 @@ services:
     labels: *heal
     profiles: [speech]
     # remsky/kokoro-fastapi-cpu v0.10.0, the multi-arch index, pinned by digest.
-    image: ${SPEECH_IMAGE:-ghcr.io/remsky/kokoro-fastapi-cpu@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44}
+    image: ${SPEECH_IMAGE:-ghcr.io/remsky/kokoro-fastapi-cpu@sha256:e4a6c05b7d751236a71c00d14d9345e27e0dcae599d28de557dd6a80d4c5cd49}
     volumes: [speech:/app/api/src/models]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8880/v1/models"]
