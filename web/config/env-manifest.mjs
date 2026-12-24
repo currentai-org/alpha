@@ -1155,6 +1155,9 @@ export const ENV_MANIFEST = {
 	SAFETY_SCREEN: {
 		desc: "Which detector screens chat text: \"shieldstral\" (one yes/no call per rule), \"qwen3guard\" (Qwen3Guard-Gen-0.6B in one call for 9 rules, Shieldstral for the child rules, the self-harm rules and anthro), or \"qwen3guard-only\" (Qwen3Guard alone; no crisis message, no child fail-closed, no anthro). Unset: web/config/safetyScreen.ts decides by edition, qwen3guard for ALPHA_EDITION=selfhost and shieldstral otherwise. An unrecognised value is an error and every screen answers unknown. The operator's override, never needed on our hosted deployments (detectors/safetyScreen.ts).",
 	},
+	SAFETY_SCREEN_MAX_WAIT_S: {
+		desc: "Self-host only: the longest the safety screen may hold a message before the turn goes on or is refused, in seconds. Default 25, for a classifier on CPU. At most 100, and under 20 counts as 20. Raise it when the classifier runs on a GPU, where a long paste finishes but takes longer; compose.gpu.yaml sets 100. Hosted Alpha does not read it.",
+	},
 	SAFETY_SCREEN_ON_TIMEOUT: {
 		desc: "Self-host only: what happens to a short message when the safety screen's content checks run out of time. Unset or \"answer\" (the default) answers it without them; \"decline\", or any other value, refuses it as unchecked. Either way the web log writes a SCREEN TIMED OUT line. Hosted Alpha does not read it.",
 	},

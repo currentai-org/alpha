@@ -7,7 +7,8 @@
 # With the local and safety profiles, `docker compose -f compose.yaml -f compose.gpu.yaml config` must
 # give llama, shieldstral and qwen3guard an NVIDIA device request for every GPU with the gpu capability, the pinned
 # server-cuda image, and LLAMA_ARG_N_GPU_LAYERS=all; compose.yaml alone must give none of them a device
-# request, so the override is what adds it. Then both pinned images must carry the same llama.cpp release
+# request, so the override is what adds it. The override must also give web
+# SAFETY_SCREEN_MAX_WAIT_S=100. Then both pinned images must carry the same llama.cpp release
 # label, so a bump of the CPU pin that leaves the CUDA pin behind fails here (needs registry access).
 # Prints one PASS/FAIL line per claim and GPU CONFIG PASS or GPU CONFIG FAIL last; exits 1 on any FAIL.
 # Needs docker compose and jq. Starts nothing.
@@ -21,7 +22,7 @@ if [ ! -f .env ]; then
 fi
 export BETTER_AUTH_SECRET="${BETTER_AUTH_SECRET:-gpu-config-check}"
 # The defaults are what is checked, not whatever this shell or .env overrides them with.
-unset LLAMACPP_IMAGE LLAMA_ARG_N_GPU_LAYERS
+unset LLAMACPP_IMAGE LLAMA_ARG_N_GPU_LAYERS SAFETY_SCREEN_MAX_WAIT_S
 
 fail=0
 pass() { echo "PASS $*"; }
@@ -58,6 +59,15 @@ for svc in llama shieldstral qwen3guard; do
 		bad "$svc: compose.yaml alone already requests $base, so the override proves nothing"
 	fi
 done
+
+# On a GPU the safety screen may take 100 s, so a long paste can finish; without the override, web uses its own limit.
+gpu_wait=$(jq -r '.services.web.environment.SAFETY_SCREEN_MAX_WAIT_S // ""' <<<"$gpu")
+cpu_wait=$(jq -r '.services.web.environment.SAFETY_SCREEN_MAX_WAIT_S // ""' <<<"$cpu")
+if [ "$gpu_wait" = 100 ] && [ -z "$cpu_wait" ]; then
+	pass "web: SAFETY_SCREEN_MAX_WAIT_S=100 with the override and unset without it"
+else
+	bad "web: SAFETY_SCREEN_MAX_WAIT_S is '$gpu_wait' with the override and '$cpu_wait' without it, not 100 and unset"
+fi
 
 # The same llama.cpp release on CPU and on CUDA.
 release() { # image ref -> its org.opencontainers.image.version label, or empty

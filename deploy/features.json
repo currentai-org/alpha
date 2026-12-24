@@ -356,13 +356,13 @@
 					"what": "Qwen3Guard-Gen-0.6B paired with Shieldstral-1.0-3B on CPU (llama.cpp)",
 					"ram_gb": 6,
 					"cpus": 4,
-					"measured_by": "tier1-safety (6 GB box, two Shieldstral slots; everyday prose: a one-line message in 4 to 8 s and 31 s for the first after a start, 250 characters in 17 s, 500 in 33 s, 1,000 not finished at 45 s, none killed for memory)",
+					"measured_by": "tier1-safety (6 GB box, two Shieldstral slots; everyday prose: a one-line message in 4 to 8 s and 31 s for the first after a start, 250 characters in 17 s, 500 in 33 s, which is past the 25 s a turn waits, none killed for memory)",
 					"keys": [],
 					"money": "none",
 					"data": "turns stay on this machine",
 					"open": "open weight (Apache-2.0), a community GGUF",
 					"setup": "setup.sh",
-					"short": "On 2 CPUs the classifier misses its 20 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory."
+					"short": "On 2 CPUs the classifier misses its deadline and the turn goes on unscreened; in 4 GB it is killed for memory."
 				},
 				{
 					"id": "own-endpoint",

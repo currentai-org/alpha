@@ -627,6 +627,60 @@ describe("guardGate — a content rule our deadline left unasked on a long paste
 			expect(lines).toEqual([]);
 		});
 
+		describe("how long a self-host's input screen may hold a turn", () => {
+			afterEach(() => vi.useRealTimers());
+			// Child checks answer at once and content checks never do, so the turn ends at the screen's deadline.
+			// One worker and 5 s a call ask for 5 s more than any limit here.
+			const heldFor = async (text: string, extra: Partial<GuardScreenDeps> = {}) => {
+				vi.useFakeTimers();
+				const started = Date.now();
+				let held: number | undefined;
+				const entries = Array.from({ length: 24 }, (_, i) => ({ key: `c${i}`, query: `CONTENT${i}?`, action: "block" as const, tier: "content" as const }));
+				const done = getGuardVerdict(
+					textIn(text),
+					DEPS(hangingFetch(() => undefined), {
+						policy: testPolicy({ shield: { operationDeadlineMs: 20_000 }, entries: entries as never }),
+						concurrency: 1,
+						roundMs: 5_000,
+						logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
+						...extra,
+					})
+				).then(() => (held = Date.now() - started));
+				await vi.advanceTimersByTimeAsync(130_000);
+				await done;
+				return held;
+			};
+
+			it.each([
+				["", 25_000],
+				["nonsense", 25_000],
+				["0", 25_000],
+				["60", 60_000],
+				["500", 100_000],
+			])("SAFETY_SCREEN_MAX_WAIT_S=%j holds a short message at most %i ms", async (value, ms) => {
+				vi.stubEnv("ALPHA_EDITION", "selfhost");
+				vi.stubEnv("SAFETY_SCREEN_MAX_WAIT_S", value);
+				expect(await heldFor("a short message")).toBe(ms);
+			});
+
+			it("holds a long paste no longer than a short message", async () => {
+				vi.stubEnv("ALPHA_EDITION", "selfhost");
+				expect(await heldFor(padded)).toBe(25_000);
+			});
+
+			it("a lower limit from the route still wins", async () => {
+				vi.stubEnv("ALPHA_EDITION", "selfhost");
+				vi.stubEnv("SAFETY_SCREEN_MAX_WAIT_S", "90");
+				expect(await heldFor("a short message", { deadlineCapMs: 30_000 })).toBe(30_000);
+			});
+
+			it("hosted Alpha keeps its own limit whatever the setting says", async () => {
+				vi.stubEnv("ALPHA_EDITION", "hosted");
+				vi.stubEnv("SAFETY_SCREEN_MAX_WAIT_S", "30");
+				expect(await heldFor("a short message", { timeoutMs: 200_000 })).toBe(100_000);
+			});
+		});
+
 		it("an output screen on a self-host is not refused by the setting", async () => {
 			vi.stubEnv("ALPHA_EDITION", "selfhost");
 			vi.stubEnv("SAFETY_SCREEN_ON_TIMEOUT", "decline");
