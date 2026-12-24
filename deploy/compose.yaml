@@ -555,7 +555,7 @@ services:
     labels: *heal
     profiles: [money-cap]
     # mzdotai/otari release 0.73.0 (2026-12-11), pinned by tag and digest.
-    image: ${OTARI_IMAGE:-docker.io/mzdotai/otari:0.73.0@sha256:ac60ee12998ffa6ae9990248ba3047a70bee71c284fd64acbe4893998c35793e}
+    image: ${OTARI_IMAGE:-docker.io/mzdotai/otari:0.77.0@sha256:aef6f6e94675c5b178f62866e8a23a5910f9eba6ed8435b6fbcad0d51cd570d5}
     # Otari 0.73 refuses an API key under 50 characters without saying which setting holds it, so a short
     # MONEY_CAP_ALPHA_KEY is refused here first, by name, with how to make one.
     command:
