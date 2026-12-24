@@ -2111,10 +2111,10 @@ describe("a sealed preprompt ( stage 4c of )", () => {
 		expect(view.messages[0].content).toBe(PREPROMPT);
 	});
 
-	it("fails the create, writing no row, when the owner's history recipient cannot be read", async () => {
+	it("fails the create in words, writing no row, when the owner's history recipient cannot be read", async () => {
 		sealing.recipients.set(`users:${locals.user!._id.toString()}`, new Error("key store unreachable"));
 
-		await expect(create()).rejects.toThrow(/key store unreachable/);
+		await expect(create()).rejects.toMatchObject({ status: 424, body: { message: expect.stringMatching(/^Your message wasn't sent or saved/) } });
 		expect(await collections.conversations.countDocuments({ userId: locals.user!._id })).toBe(0);
 	});
 
