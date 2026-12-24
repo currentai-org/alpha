@@ -28,7 +28,8 @@ list, edit `sandbox/requirements.in` and run `make lock` in `sandbox/`; `require
 One database migration (0064) adds a table with a copy of each person's public encryption keys. Before Alpha seals a
 file or an encrypted chat, it compares the key in the file store with that copy, and refuses the write if they
 differ. Files and chats already stored open as before. A person who already has a key is recorded at their next upload
-or message. `selfhost/README.md` says what the check covers and what to do after restoring an older database backup.
+or message. Someone whose encrypted chat is refused reads that the message wasn't sent or saved, and gets their text
+back. `selfhost/README.md` says what the check covers and what to do after restoring an older database backup.
 
 ### Workspace memberships
 

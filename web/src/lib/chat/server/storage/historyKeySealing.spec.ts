@@ -49,7 +49,14 @@ describe("the history recipient a chat is sealed to", () => {
 
 	it("is refused when an enrolled owner has none in the store, so the chat is not written unsealed", async () => {
 		objects.delete(RECIPIENT_FILE);
-		await expect(toSealTo()).rejects.toMatchObject({ code: "recipient_mismatch" });
+		await expect(toSealTo()).rejects.toMatchObject({ code: "recipient_missing" });
+		expect(H.security.mock.calls[0][0]).toEqual(expect.objectContaining({ event: "history-seal-refused", reason: "missing" }));
+	});
+
+	it("throws the store's own error, not a missing key, when the store can't be read", async () => {
+		const down: KeyBucket = { ...bucket, read: async () => Promise.reject(new Error("store down")) };
+		await expect(historyRecipientToSealTo(alice, down, lock, records)).rejects.toThrow("store down");
+		expect(H.security).not.toHaveBeenCalled();
 	});
 
 	it("is recorded at the next write for an owner who enrolled before the table", async () => {

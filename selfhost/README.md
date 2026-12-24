@@ -992,8 +992,10 @@ the store does not take goes to Postgres, sealed the same way; if it can't be se
 **Keep write access to the file store to Alpha alone.** Alpha keeps a copy of each person's public keys in
 Postgres (`owner_public_keys`). Before it seals a file or an encrypted chat, it compares the public key in the
 store with that copy, and refuses the write if they differ: nothing is sealed to a key someone else put in the
-store. The log line's `event` is `custodial-seal-refused` for a file and `history-seal-refused` for a chat. The
-check has limits:
+store. The log line's `event` is `custodial-seal-refused` for a file and `history-seal-refused` for a chat. For a
+chat, the person reads that their message wasn't sent or saved, and why: their key is missing, it isn't the one
+they set up, or it couldn't be read just now (`history-seal-unreadable` in the log, so check the file store and
+Postgres). `history_seal_refused_total` in the metrics counts all three by `reason`. The check has limits:
 
 - Someone who can write to the store can still delete or damage files, and someone who can also write to
   Postgres can change both copies.

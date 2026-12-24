@@ -50,6 +50,8 @@ export type HistoryKeyStoreErrorCode =
 	| "recipient_changed"
 	/** The recipient in the store is not the one recorded when the owner enrolled, so nothing is sealed to it. */
 	| "recipient_mismatch"
+	/** The owner enrolled, and the store answers that it holds no recipient for them. */
+	| "recipient_missing"
 	/** The owner's history key was destroyed by a wipe. */
 	| "key_tombstoned"
 	/** A rewrap did not name the wrap it replaces, or named one that is no longer current. */
@@ -288,7 +290,7 @@ export async function readHistoryRecipient(grant: Grant, keys: KeyStore): Promis
  * enrolled, as the database recorded it (publicKeyRecords.ts). An owner recorded as enrolled whose
  * recipient is gone from the store is refused as well, since their chat would otherwise be stored unsealed.
  *
- * @throws HistoryKeyStoreError recipient_mismatch, or what `readHistoryRecipient` throws.
+ * @throws HistoryKeyStoreError recipient_mismatch, recipient_missing, or what `readHistoryRecipient` throws.
  */
 export async function historyRecipientToSealTo(grant: Grant, keys: KeyStore, lock: OwnerLock, records: PublicKeyRecords): Promise<string | null> {
 	const read = () => readHistoryRecipient(grant, keys);
@@ -298,9 +300,10 @@ export async function historyRecipientToSealTo(grant: Grant, keys: KeyStore, loc
 		if (recorded === "same") return recipient;
 		if (recorded === "moved") continue;
 		securityLogger.error(
-			{ event: "history-seal-refused", ownerHash: hash16(`${grant.root}:${grant.id}`), recipientFp: recipient ? hash16(recipient) : null },
-			"[history-key] write refused: the owner's history recipient is not the one recorded for them"
+			{ event: "history-seal-refused", reason: recipient ? "different" : "missing", ownerHash: hash16(`${grant.root}:${grant.id}`), recipientFp: recipient ? hash16(recipient) : null },
+			"[history-key] write refused: the owner's history recipient is missing or not the one recorded for them"
 		);
+		if (!recipient) throw new HistoryKeyStoreError("recipient_missing", "the owner enrolled a history key, and the store holds none");
 		throw new HistoryKeyStoreError("recipient_mismatch", "the owner's history recipient is not the one they enrolled");
 	}
 	throw new Error("the owner's history recipient changed twice while a write was reading it");

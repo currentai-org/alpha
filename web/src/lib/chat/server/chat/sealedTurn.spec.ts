@@ -20,7 +20,8 @@ vi.mock("$lib/chat/server/storage/custodialStorage", () => ({
 	custodialStorageConfigured: () => H.storage,
 	custodialKeyBucket: () => ({ read: async () => null, write: async () => {} }),
 }));
-vi.mock("$lib/chat/server/storage/historyKey", () => ({
+vi.mock("$lib/chat/server/storage/historyKey", async (importOriginal) => ({
+	HistoryKeyStoreError: (await importOriginal<typeof import("$lib/chat/server/storage/historyKey")>()).HistoryKeyStoreError,
 	readHistoryRecipient: async (grant: { root: string; id: string }) => {
 		const r = H.recipients.get(`${grant.root}:${grant.id}`);
 		if (r instanceof Error) throw r;
@@ -46,10 +47,13 @@ vi.mock("$lib/chat/server/database", () => ({
 	},
 }));
 
+import { MetricsServer } from "$lib/chat/server/metrics";
+import { HistoryKeyStoreError } from "$lib/chat/server/storage/historyKey";
 import {
 	canonicalJson,
 	conversationSealWritesOn,
 	conversationSealer,
+	conversationSealerOrHttpError,
 	historySealingReady,
 	parseMacKey,
 	saltedSlotMac,
@@ -222,8 +226,23 @@ describe("sealing a message", () => {
 		H.cfg.CONVERSATION_HISTORY_MAC_KEY = "too-short";
 		await expect(conversationSealer(CONV, { userId: USER })).rejects.toMatchObject({ code: "mac_key_missing" });
 		H.cfg.CONVERSATION_HISTORY_MAC_KEY = MAC_KEY_HEX;
-		H.recipients.set(`users:${USER}`, Object.assign(new Error("destroyed"), { code: "key_tombstoned" }));
+		H.recipients.set(`users:${USER}`, new HistoryKeyStoreError("key_tombstoned", "destroyed"));
 		await expect(conversationSealer(CONV, { userId: USER })).rejects.toMatchObject({ code: "key_tombstoned" });
+	});
+
+	it.each([
+		["missing", new HistoryKeyStoreError("recipient_missing", "none"), 423, /your key is missing from this server/],
+		["different", new HistoryKeyStoreError("recipient_mismatch", "another"), 423, /isn't the one you set up/],
+		["unreadable", new Error("the store did not answer"), 424, /couldn't be checked just now\. Try again/],
+	])("tells the person their message wasn't sent or saved when their key is %s, and counts it", async (reason, thrown, status, words) => {
+		H.recipients.set(`users:${USER}`, thrown);
+		const counted = async () =>
+			(await MetricsServer.getMetrics().history.sealRefusedTotal.get()).values.find((v) => v.labels.reason === reason)?.value ?? 0;
+		const before = await counted();
+		const refusal = await conversationSealerOrHttpError(CONV, { userId: USER }).catch((e) => e);
+		expect(refusal).toMatchObject({ status, body: { reason: `seal_${reason}`, message: expect.stringMatching(words) } });
+		expect(refusal.body.message).toMatch(/^Your message wasn't sent or saved/);
+		expect(await counted()).toBe(before + 1);
 	});
 });
 
@@ -412,7 +431,7 @@ describe("saving a turn with sealing on", () => {
 	});
 
 	it("refuses the save, writing nothing, for an owner whose history key was destroyed", async () => {
-		H.recipients.set(`users:${USER}`, Object.assign(new Error("destroyed"), { code: "key_tombstoned" }));
+		H.recipients.set(`users:${USER}`, new HistoryKeyStoreError("key_tombstoned", "destroyed"));
 		H.doc = { _id: { toString: () => CONV }, userId: USER, title: "", messages: [] };
 		const base = snapshotConversation({ messages: [], title: "" });
 		await expect(saveConversationMessages({ _id: CONV }, base, { messages: turn() })).rejects.toMatchObject({ code: "key_tombstoned" });

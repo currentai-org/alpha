@@ -225,7 +225,7 @@ import {
 } from "$lib/chat/server/generations";
 import { settlePendingAnswers } from "$lib/chat/server/chat/settlePendingAnswers";
 import { restampSealedMacs, saveConversationMessages, snapshotConversation } from "$lib/chat/server/chat/conversationWrites";
-import { hydrateSealedHistory, SealedHistoryError, sealedHistoryHttpError, titleUpdate } from "$lib/chat/server/chat/sealedTurn";
+import { conversationSealerOrHttpError, hydrateSealedHistory, rowHasSealedParts, SealedHistoryError, sealedHistoryHttpError, titleUpdate } from "$lib/chat/server/chat/sealedTurn";
 import { recordTurnOutcome } from "$lib/chat/server/db/turnOutcomes";
 import { runInBackground, keepAlive } from "$lib/chat/server/vercelBackground";
 import {
@@ -580,6 +580,11 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		);
 	}
 
+	// Whether this turn can be encrypted, asked while the body is parsed: a turn that can't be is refused below,
+	// before a model or a search sees the message, rather than when its save fails.
+	const sealable = conversationSealerOrHttpError(id, conv, { sealedRow: rowHasSealedParts(conv) });
+	sealable.catch(() => {}); // awaited below; a body refused first must not leave this unhandled
+
 	// Parse + validate the multipart body into this turn's typed inputs (prompt, tree position,
 	// idempotency id, search grounding, uploaded files), attaching per-turn MCP/timezone context to
 	// locals along the way. See $lib/chat/server/chat/parseRequest (throws 400/413/415).
@@ -602,6 +607,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		leftOutFiles,
 	} = await parseChatRequest({ request, conv, locals, clientAddress: getClientAddress() });
 	const parseMs = Date.now() - parseStart;
+	await sealable;
 	// Sealed messages and preprompt become plaintext from the browser's post, each checked against its
 	// stored MAC, so everything below reads `conv` as it always has. Refused with 409: the
 	// browser fixes it by unlocking or reloading.

@@ -30,10 +30,11 @@ import { config } from "$lib/chat/server/config";
 import { flagEnabledOr } from "$lib/chat/server/flags";
 import { logger } from "$lib/chat/server/logger";
 import { getRequestContext } from "$lib/chat/server/requestContext";
-import { ownerGrant, sealToRecipient } from "$lib/chat/server/storage/custodialCrypto";
+import { type Grant, ownerGrant, sealToRecipient } from "$lib/chat/server/storage/custodialCrypto";
 import { custodialKeyBucket, custodialStorageConfigured } from "$lib/chat/server/storage/custodialStorage";
 import { withAdvisoryLock } from "$lib/chat/server/db/advisoryLock";
-import { historyRecipientToSealTo, readHistoryHolder, readHistoryRecipient } from "$lib/chat/server/storage/historyKey";
+import { HistoryKeyStoreError, historyRecipientToSealTo, readHistoryHolder, readHistoryRecipient } from "$lib/chat/server/storage/historyKey";
+import { MetricsServer } from "$lib/chat/server/metrics";
 import { databasePublicKeys } from "$lib/chat/server/storage/publicKeyRecords";
 import { SKELETON_MESSAGE_FIELDS, type SealedEnvelope, updateSkeleton } from "$lib/chat/crypto/sealedShape";
 import type { Message } from "$lib/chat/types/Message";
@@ -429,6 +430,61 @@ export function sealedHistoryHttpError(e: SealedHistoryError): never {
 	error(e.code === "mac_key_missing" ? 503 : 409, { message: e.message, reason: e.code });
 }
 
+/** Why a chat write could not be encrypted: the store holds no key for an owner who enrolled one, it holds
+ *  another key, or the store or the database did not answer. */
+type SealRefusal = "missing" | "different" | "unreadable";
+
+/** A chat write refused because its owner's key could not be had. The write is never made unencrypted. */
+export class SealRefusedError extends Error {
+	override name = "SealRefusedError";
+	constructor(
+		readonly reason: SealRefusal,
+		cause: unknown
+	) {
+		super(`the chat was not written, because it could not be encrypted (${reason})`, { cause });
+	}
+}
+
+const SEAL_REFUSAL_WORDS: Record<SealRefusal, string> = {
+	missing:
+		"Your message wasn't sent or saved. Your chats are encrypted, and your key is missing from this server. Ask the person who runs it to check its file storage.",
+	different:
+		"Your message wasn't sent or saved. Your chats are encrypted, and the key on this server isn't the one you set up. Ask the person who runs it to check its file storage.",
+	unreadable: "Your message wasn't sent or saved, because the encryption key for your chats couldn't be checked just now. Try again in a moment.",
+};
+
+/** `conversationSealer` for a route that a person is sending a message through, with a refusal as an HTTP error
+ *  they can read. A 4xx for each: the browser shows a 4xx's own words and puts the typed message back, where it
+ *  retries a 5xx and says only that the service is busy. */
+export async function conversationSealerOrHttpError(...args: Parameters<typeof conversationSealer>): Promise<ConversationSealer | null> {
+	try {
+		return await conversationSealer(...args);
+	} catch (e) {
+		if (e instanceof SealRefusedError) {
+			error(e.reason === "unreadable" ? 424 : 423, { message: SEAL_REFUSAL_WORDS[e.reason], reason: `seal_${e.reason}` });
+		}
+		if (e instanceof SealedHistoryError) sealedHistoryHttpError(e);
+		throw e;
+	}
+}
+
+/** The owner's recipient, or a counted `SealRefusedError`. A deleted account's own error passes through. */
+async function recipientOrRefusal(grant: Grant, logContext: Record<string, unknown>): Promise<string | null> {
+	try {
+		return await historyRecipientToSealTo(grant, custodialKeyBucket(), withAdvisoryLock, databasePublicKeys);
+	} catch (e) {
+		const code = e instanceof HistoryKeyStoreError ? e.code : null;
+		if (code === "key_tombstoned") throw e;
+		const reason: SealRefusal = code === "recipient_missing" ? "missing" : code === "recipient_mismatch" ? "different" : "unreadable";
+		MetricsServer.getMetrics().history.sealRefusedTotal.inc({ reason });
+		// A missing or different key is logged where it is found (historyKey.ts).
+		if (reason === "unreadable") {
+			logger.error({ event: "history-seal-unreadable", err: String(e), ...logContext }, "[sealed-turn] write refused: the owner's history key could not be read");
+		}
+		throw new SealRefusedError(reason, e);
+	}
+}
+
 const postedHistorySchema = chatRequestSchema.pick({ history: true, preprompt: true });
 
 /** The opened history and preprompt a request outside the turn posts, in the turn's own shape. Throws
@@ -489,8 +545,9 @@ type SealedPrepromptFields = { sealedPreprompt: string; sealedPrepromptRev: numb
  * is off, so a chat once sealed never drifts back to plaintext one turn at a time.
  *
  * @throws SealedHistoryError mac_key_missing with sealing on and no secret.
- * @throws HistoryKeyStoreError key_tombstoned for a deleted account, and whatever the key store throws:
- * the caller's write fails rather than land in plaintext.
+ * @throws SealRefusedError when the owner's key is missing, not theirs, or could not be read, and
+ * HistoryKeyStoreError key_tombstoned for a deleted account: the caller's write fails rather than land in
+ * plaintext.
  */
 export async function conversationSealer(
 	conversationId: string,
@@ -528,7 +585,7 @@ export async function ownerSealer(
 		logger.error({ event: "history-seal-no-storage", ...logContext }, "[sealed-turn] sealing is on but this deployment has no custodial storage");
 		throw new Error(`${HISTORY_SEAL_WRITES_FLAG} is on but this deployment has no custodial storage for history keys`);
 	}
-	const recipient = await historyRecipientToSealTo(grant, custodialKeyBucket(), withAdvisoryLock, databasePublicKeys);
+	const recipient = await recipientOrRefusal(grant, logContext);
 	if (!recipient) return null;
 	// Asked for only once there is something to seal: an account with no key must not need one to chat.
 	const ring = requireMacKey();
