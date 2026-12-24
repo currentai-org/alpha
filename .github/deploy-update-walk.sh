@@ -13,9 +13,9 @@
 #   deploy-update-walk.sh plan       # prints the release under test and the starting releases, for the matrix
 #   deploy-update-walk.sh prepare    # builds this commit as the release under test, serves it, tags it
 #   deploy-update-walk.sh install    # the starting release, installed as its deploy/README.md says
-#   deploy-update-walk.sh seed       # a guest's and an account's conversation on it
+#   deploy-update-walk.sh seed       # a guest's and an account's conversation on it, and the account's file
 #   deploy-update-walk.sh update     # its deploy/update.sh, which must report serving the new release
-#   deploy-update-walk.sh check      # every migration applied, both conversations unchanged, a first answer
+#   deploy-update-walk.sh check      # every migration applied, both conversations and the file unchanged, a new file, a first answer
 #
 # The release under test is this commit. On a release pull request it is the version
 # .release-please-manifest.json names, whose tag does not exist yet; on any other change, where that version
@@ -81,6 +81,31 @@ case "${UPDATE_STACK:-}" in members | unset) unset AUTOMATIC_LOGIN ;; esac
 # A release commit carries its own tag and the candidate's, and `git describe` names only one of them.
 at_tag() { [ -n "$(git tag --points-at HEAD --list "$1")" ]; }
 serving() { curl -fsS --max-time 10 "$BASE/chat/api/version" 2> /dev/null | jq -r '.version // empty' 2> /dev/null || true; }
+
+
+# upload_file NAME: $state/NAME into the account's My files, as the page sends it.
+upload_file() {
+	local code
+	code=$(curl -s -o "$tmp/upload" -w '%{http_code}' --max-time 60 -c "$state/user.jar" -b "$state/user.jar" -H "origin: $BASE" \
+		-F "file=@$state/$1;type=text/markdown" -F folder=documents "$BASE/api/storage")
+	case "$code" in 200 | 201) ;; *) fail "uploading $1 answered HTTP $code: $(head -c 300 "$tmp/upload")" ;; esac
+}
+# file_opens NAME: My files lists it, and it downloads with the bytes in $state/NAME.
+file_opens() {
+	local path code
+	path=$(curl -sf --max-time 30 -b "$state/user.jar" -H "origin: $BASE" "$BASE/api/storage" |
+		jq -r --arg n "/$1" '[.files[].path | select(endswith($n))][0] // empty') || fail "GET /api/storage failed"
+	[ -n "$path" ] || fail "My files does not list $1"
+	code=$(curl -s -o "$tmp/down" -w '%{http_code}' --max-time 30 -b "$state/user.jar" -H "origin: $BASE" -G \
+		--data-urlencode "path=$path" "$BASE/api/storage/file")
+	[ "$code" = 200 ] || fail "downloading $1 answered HTTP $code: $(head -c 300 "$tmp/down")"
+	cmp -s "$state/$1" "$tmp/down" || fail "$1 downloads different bytes from the ones uploaded"
+}
+# The public keys recorded for people's files; "no table" on a release from before owner_public_keys.
+recorded_keys() {
+	[ "$(sql "select to_regclass('owner_public_keys') is not null")" = t ] || { echo "no table"; return; }
+	sql "select count(*) from owner_public_keys where purpose = 'file'"
+}
 
 case "$mode" in
 plan)
@@ -225,6 +250,14 @@ seed | check)
 	case "${UPDATE_STACK:-}" in members | unset) owners=(user) ;; esac
 	if [ "$mode" = seed ]; then
 		if [ "${UPDATE_STACK:-}" = members ]; then seed_account "$state"; else seed_conversations "$state"; fi
+		# Releases from before keys/master.json do not seal files on their own, so they have none to carry over.
+		if sudo test -f keys/master.json; then
+			printf 'Uploaded to %s\n' "$UPDATE_FROM" > "$state/before-update.md"
+			upload_file before-update.md
+			file_opens before-update.md
+			recorded_keys > "$state/recorded"
+			echo "ok   the account's file is stored on $UPDATE_FROM; public keys recorded there: $(cat "$state/recorded")"
+		fi
 		exit 0
 	fi
 	# Every migration in this build's journal, each once.
@@ -235,6 +268,14 @@ seed | check)
 	[ "$dupes" = 0 ] || fail "$dupes migrations are recorded more than once"
 	echo "ok   all $want migrations applied once"
 	check_conversations "$state" "${owners[@]}"
+	if [ -f "$state/before-update.md" ]; then
+		file_opens before-update.md
+		printf 'Uploaded after the update\n' > "$state/after-update.md"
+		upload_file after-update.md
+		file_opens after-update.md
+		[ "$(recorded_keys)" = 1 ] || fail "after an upload, public keys recorded for files: $(recorded_keys), not the account's one"
+		echo "the account's file from before the update opens, and a new one is stored and opens (public keys recorded: $(cat "$state/recorded") before, 1 after)" | tee -a "$summary"
+	fi
 	if [ "${UPDATE_STACK:-}" = agent ]; then
 		for _ in $(seq 1 60); do
 			health=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q agent)" 2> /dev/null || true)
