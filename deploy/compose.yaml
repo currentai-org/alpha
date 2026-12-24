@@ -38,7 +38,7 @@ services:
     labels: *heal
     # Docker Hub's library image. POSTGRES_IMAGE pulls the same image from another registry
     # (mirror.gcr.io, say) where Docker Hub limits anonymous pulls from a shared address.
-    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}
     # BUNDLED_DB=0 beside a DATABASE_URL naming your own Postgres, and this container never starts.
     deploy:
       replicas: ${BUNDLED_DB:-1}
@@ -62,7 +62,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [local]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe}
     command:
       - --host
       - 0.0.0.0
@@ -127,7 +127,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [rerank]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe}
     command:
       - --host
       - 0.0.0.0
@@ -171,7 +171,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [qwen3guard]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe}
     command:
       - --host
       - 0.0.0.0
@@ -217,7 +217,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [safety]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe}
     command:
       - --host
       - 0.0.0.0
@@ -264,7 +264,7 @@ services:
     labels: *heal
     profiles: [speech]
     # remsky/kokoro-fastapi-cpu v0.10.0, the multi-arch index, pinned by digest.
-    image: ${SPEECH_IMAGE:-ghcr.io/remsky/kokoro-fastapi-cpu@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44}
+    image: ${SPEECH_IMAGE:-ghcr.io/remsky/kokoro-fastapi-cpu@sha256:e4a6c05b7d751236a71c00d14d9345e27e0dcae599d28de557dd6a80d4c5cd49}
     volumes: [speech:/app/api/src/models]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8880/v1/models"]
@@ -381,7 +381,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [sandbox]
-    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d}
+    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.5.8@sha256:0cc8effa40a35942374721d9261512ade3319f8bc55084e723115e016f139579}
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     read_only: true
     cap_drop: [ALL]
@@ -506,7 +506,7 @@ services:
   files:
     logging: *logging
     profiles: [retired]
-    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
     pull_policy: never
     entrypoint: ["true"]
 
@@ -555,7 +555,7 @@ services:
     labels: *heal
     profiles: [money-cap]
     # mzdotai/otari release 0.73.0 (2026-12-11), pinned by tag and digest.
-    image: ${OTARI_IMAGE:-docker.io/mzdotai/otari:0.73.0@sha256:ac60ee12998ffa6ae9990248ba3047a70bee71c284fd64acbe4893998c35793e}
+    image: ${OTARI_IMAGE:-docker.io/mzdotai/otari:0.77.0@sha256:aef6f6e94675c5b178f62866e8a23a5910f9eba6ed8435b6fbcad0d51cd570d5}
     # Otari 0.73 refuses an API key under 50 characters without saying which setting holds it, so a short
     # MONEY_CAP_ALPHA_KEY is refused here first, by name, with how to make one.
     command:
@@ -592,7 +592,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [money-cap]
-    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}
     environment:
       POSTGRES_USER: otari
       POSTGRES_PASSWORD: ${MONEY_CAP_DB_PASSWORD:-otari}
@@ -614,7 +614,7 @@ services:
     labels: *heal
     profiles: [money-cap-litellm]
     # BerriAI/litellm v1.114.2 (2026-12-19), pinned by digest.
-    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3}
+    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:985c86adab944dc7d8dc88ff8a1b8d325c221b196c965ab1747f29eb5a33fc07}
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     configs:
       - source: litellm_config
@@ -636,7 +636,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [money-cap-litellm]
-    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}
     environment:
       POSTGRES_USER: litellm
       POSTGRES_PASSWORD: ${MONEY_CAP_DB_PASSWORD:-litellm}
@@ -652,7 +652,7 @@ services:
   money-cap-litellm-init:
     logging: *logging
     profiles: [money-cap-litellm]
-    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3}
+    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:985c86adab944dc7d8dc88ff8a1b8d325c221b196c965ab1747f29eb5a33fc07}
     entrypoint: ["python", "/app/litellm-init.py"]
     configs:
       - source: litellm_init
@@ -882,7 +882,7 @@ services:
   # group owns it on this host.
   heal-proxy:
     logging: *logging
-    image: docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d
+    image: docker.io/codeswhat/sockguard:3.5.8@sha256:0cc8effa40a35942374721d9261512ade3319f8bc55084e723115e016f139579
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     user: "0:0"
     read_only: true

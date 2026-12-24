@@ -46,7 +46,7 @@ services:
     labels: *heal
     # Docker Hub's library image. POSTGRES_IMAGE pulls the same image from another registry
     # (mirror.gcr.io, say) where Docker Hub limits anonymous pulls from a shared address.
-    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}
     environment:
       POSTGRES_USER: alpha
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-alpha}
@@ -71,7 +71,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [local]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe}
     command:
       - --host
       - 0.0.0.0
@@ -107,7 +107,7 @@ services:
   qwen3guard:
     profiles: [safety, safety-qwen3guard-only]
     logging: *logging
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe}
     command:
       - --host
       - 0.0.0.0
@@ -160,7 +160,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [safety]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe}
     command:
       - --host
       - 0.0.0.0
@@ -215,7 +215,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [rerank]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe}
     command:
       - --host
       - 0.0.0.0
@@ -324,7 +324,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [kiwix]
-    image: ${KIWIX_IMAGE:-ghcr.io/kiwix/kiwix-serve:3.8.2@sha256:e478554a9920412eeb5ce1d73f24e4b28445ebed233187cdd03c623c32be46a5}
+    image: ${KIWIX_IMAGE:-ghcr.io/kiwix/kiwix-serve:4.0.0@sha256:7fb50a2b81e5806c63393c51d5777c71f18611b099ce90695e5cb973447a4ee3}
     # start.sh runs kiwix-serve from /data with its arguments unquoted, so the shell expands the glob there.
     command: ["*.zim"]
     volumes:
@@ -354,7 +354,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [s3]
-    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f}
+    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168}
     environment:
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-${FILES_ACCESS_KEY:-}}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-${FILES_SECRET_KEY:-}}
@@ -401,7 +401,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [sandbox]
-    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d}
+    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.5.8@sha256:0cc8effa40a35942374721d9261512ade3319f8bc55084e723115e016f139579}
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     read_only: true
     cap_drop: [ALL]
@@ -532,7 +532,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [google]
-    image: ${GOOGLE_CONNECTOR_IMAGE:-ghcr.io/taylorwilsdon/google_workspace_mcp:2.7.0@sha256:02d62876993f24de7e2268edd1bae8aef34d1bbd3991eeeca4d32ee8046b3cc6}
+    image: ${GOOGLE_CONNECTOR_IMAGE:-ghcr.io/taylorwilsdon/google_workspace_mcp:2.11.0@sha256:202480443cd21a1e980f490617426cfc8f84825d5bd4bc738271bb5587ec9c8c}
     # The image's entrypoint is `sh -c`, so this is the script it runs.
     # Drive is drive.file (web/src/lib/chat/server/connectors/google.ts): a person reaches only the files
     # they picked in the Google Picker. The connector's Drive read tools ask for drive.readonly, which its
@@ -794,7 +794,7 @@ services:
   # root with every capability dropped so it can open the socket whatever group owns it on this host.
   heal-proxy:
     logging: *logging
-    image: docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d
+    image: docker.io/codeswhat/sockguard:3.5.8@sha256:0cc8effa40a35942374721d9261512ade3319f8bc55084e723115e016f139579
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     user: "0:0"
     read_only: true
