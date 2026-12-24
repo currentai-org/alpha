@@ -148,8 +148,9 @@ Only an image the bot's own CI signed is released. Its `publish` job, on a push 
 that identity, the bot repository's `.github/workflows/ci.yml` on `refs/heads/main`, issued by GitHub Actions. An image
 named by tag, a local image or an `ARCHIVE` already in the bucket is refused before anything is pulled or sent to the host.
 Only after the signature checks does it pull the image, save it, upload it to the bucket, and have the host load it and
-restart on it. The engineer needs `cosign` and `docker` logged in to `ghcr.io` with `read:packages`. The host never builds
-and never pulls from a registry. `release` prints the first health verdict; `release.sh status` prints the newest.
+restart on it. The engineer needs `cosign` and `docker` logged in to `ghcr.io` with `read:packages`. The host never builds,
+and nothing here has it pull from a registry. The adopted production host is the exception: the bot repository's own release
+script (`replay/pin-prd.sh`) has it pull the verified digest from `ghcr.io`, which is what its `GHCR_PULL_TOKEN` is for. `release` prints the first health verdict; `release.sh status` prints the newest.
 
 The bucket keeps each upload 3 days. A release that ends healthy (or, with placeholder tokens, connected to nothing
 but Slack's refusal) also pins its image (`pins.sh`): a copy under `pinned/` tagged `currentbot:keep=current`, its
