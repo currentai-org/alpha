@@ -66,6 +66,8 @@ resource "aws_iam_role" "release" {
       # One workflow file, as it is on main. The branch alone is not enough: other workflows of the repository run on
       # main with a token of their own, the coding agent's among them. The subject carries the owner's and the
       # repository's ids, which a renamed or re-created repository does not get.
+      # AWS lists job_workflow_ref among the claims it checks for GitHub:
+      # https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html#condition-keys-wif
       Condition = {
         StringEquals = {
           "${local.github}:aud"              = "sts.amazonaws.com"
