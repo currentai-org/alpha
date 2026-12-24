@@ -167,6 +167,9 @@ image and then stops with exit 127. `release.sh --env <env> release-script` show
 `INSTALL=1` installs it. That copies one file and restarts nothing. Then run `release` again. `run-script` is a separate
 step, because a newer run script also turns on the log driver, which needs the log group and the host's log permissions.
 
+A dev release can also run from GitHub Actions, with no AWS key and nobody's laptop: [`dev-release/`](dev-release/README.md)
+is the role it uses.
+
 ## A stack from before environments
 
 A stack applied before environments has its resources at the root's top level, and may hold its SSM parameters in
