@@ -225,7 +225,7 @@ import {
 } from "$lib/chat/server/generations";
 import { settlePendingAnswers } from "$lib/chat/server/chat/settlePendingAnswers";
 import { restampSealedMacs, saveConversationMessages, snapshotConversation } from "$lib/chat/server/chat/conversationWrites";
-import { hydrateSealedHistory, SealedHistoryError, sealedHistoryHttpError, titleUpdate } from "$lib/chat/server/chat/sealedTurn";
+import { conversationSealerOrHttpError, hydrateSealedHistory, rowHasSealedParts, SealedHistoryError, sealedHistoryHttpError, titleUpdate } from "$lib/chat/server/chat/sealedTurn";
 import { recordTurnOutcome } from "$lib/chat/server/db/turnOutcomes";
 import { runInBackground, keepAlive } from "$lib/chat/server/vercelBackground";
 import {
@@ -579,6 +579,10 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			"[chat] Conversation names a model the registry no longer has — continuing on another model"
 		);
 	}
+
+	// A turn that can't be encrypted is refused here, before its files are screened and stored below and before a
+	// model or a search sees it, rather than when its save fails.
+	await conversationSealerOrHttpError(id, conv, { sealedRow: rowHasSealedParts(conv) });
 
 	// Parse + validate the multipart body into this turn's typed inputs (prompt, tree position,
 	// idempotency id, search grounding, uploaded files), attaching per-turn MCP/timezone context to

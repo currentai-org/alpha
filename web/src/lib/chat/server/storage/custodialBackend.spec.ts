@@ -17,6 +17,7 @@ const s3 = vi.hoisted(() => ({
 	last: null as Record<string, unknown> | null,
 	objects: new Map<string, { body: Uint8Array; at: Date }>(),
 	pageSize: 2,
+	noBucket: false,
 }));
 vi.mock("@aws-sdk/client-s3", () => {
 	class Command {
@@ -33,6 +34,7 @@ vi.mock("@aws-sdk/client-s3", () => {
 		}
 		async send(cmd: Command) {
 			const { Key = "", Body } = cmd.input;
+			if (s3.noBucket) throw missing("NoSuchBucket");
 			const o = s3.objects.get(Key);
 			if (cmd instanceof PutObjectCommand) return void s3.objects.set(Key, { body: Body!, at: new Date() });
 			if (cmd instanceof DeleteObjectCommand) return void s3.objects.delete(Key);
@@ -252,6 +254,17 @@ describe("custodialBackend — the S3-compatible backend", () => {
 		await store.delete("users/abc/documents/a.txt");
 		expect(await store.get("users/abc/documents/a.txt")).toBeNull();
 		expect(await store.stat("users/abc/documents/a.txt")).toBeNull();
+	});
+
+	it("throws when the bucket itself is missing, rather than answering that the object is", async () => {
+		const { custodialBackend } = await load();
+		const backend = await custodialBackend();
+		s3.noBucket = true;
+		try {
+			await expect(backend.get("_keys/user/u1.age")).rejects.toThrow("NoSuchBucket");
+		} finally {
+			s3.noBucket = false;
+		}
 	});
 
 	it("lists the whole bucket for an empty prefix, which is how the backup job reads it", async () => {

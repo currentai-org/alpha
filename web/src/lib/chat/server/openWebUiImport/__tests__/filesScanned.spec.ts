@@ -26,6 +26,10 @@ vi.mock("@huggingface/hub", async (importOriginal) => ({
 	deleteFile: vi.fn(),
 }));
 
+vi.mock("$lib/chat/server/storage/publicKeyRecords", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$lib/chat/server/storage/publicKeyRecords")>()),
+	databasePublicKeys: (await import("$lib/chat/server/storage/testPublicKeys")).mapPublicKeys(),
+}));
 vi.mock("$lib/chat/server/db/advisoryLock", () => ({ withAdvisoryLock: <T>(_n: string, fn: () => Promise<T>) => fn() }));
 const { recordCsamMatch, reportCsamMatchToCoop } = vi.hoisted(() => ({
 	recordCsamMatch: vi.fn(() => Promise.resolve()),

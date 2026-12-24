@@ -22,6 +22,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { ObjectId } from "bson";
 import { error } from "@sveltejs/kit";
 import { enforceRequestRateLimits } from "$lib/chat/server/chat/rateLimit";
+import { conversationSealerOrHttpError } from "$lib/chat/server/chat/sealedTurn";
 import {
 	MessageUpdateType,
 	MessageUpdateStatus,
@@ -207,6 +208,10 @@ vi.mock("$lib/chat/server/search/runSearch", () => ({
 }));
 
 vi.mock("$lib/chat/server/usageLimits", () => ({ usageLimits: undefined }));
+vi.mock("$lib/chat/server/chat/sealedTurn", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$lib/chat/server/chat/sealedTurn")>()),
+	conversationSealerOrHttpError: vi.fn(async () => null),
+}));
 vi.mock("$lib/chat/server/metrics", () => ({
 	MetricsServer: { isEnabled: () => false, getMetrics: () => undefined },
 }));
@@ -345,6 +350,34 @@ describe("POST /conversation/[id] — pre-stream overlap", () => {
 			expect.objectContaining({ type: MessageUpdateType.Status, statusCode: 429, retryAfterSeconds: 30 })
 		);
 		expect(h.textGeneration).not.toHaveBeenCalled();
+	});
+
+	it("a message that can't be encrypted is refused in words before its files, a model, a search or a save", async () => {
+		vi.mocked(conversationSealerOrHttpError).mockImplementationOnce(async () => {
+			error(423, { message: "Your message wasn't sent or saved.", reason: "seal_missing" });
+		});
+
+		const res = await makePost({ [PRESTREAM_EVENTS_HEADER]: "1" });
+		const reader = res.body!.getReader();
+		const decoder = new TextDecoder();
+		let text = "";
+		for (let r = await reader.read(); !r.done; r = await reader.read()) {
+			text += typeof r.value === "string" ? r.value : decoder.decode(r.value);
+		}
+		const updates = text
+			.split("\n")
+			.filter((l) => l.trim())
+			.map((l) => JSON.parse(l) as Record<string, unknown>);
+
+		expect(updates).toContainEqual(
+			expect.objectContaining({ type: MessageUpdateType.Status, statusCode: 423, message: "Your message wasn't sent or saved." })
+		);
+		expect(h.parseChatRequest).not.toHaveBeenCalled();
+		expect(h.claimGeneration).not.toHaveBeenCalled();
+		expect(h.getGuardVerdict).not.toHaveBeenCalled();
+		expect(h.runWebSearch).not.toHaveBeenCalled();
+		expect(h.textGeneration).not.toHaveBeenCalled();
+		expect(h.conversationsUpdateOne).not.toHaveBeenCalled();
 	});
 
 	it.each(["settings", "question save"])(

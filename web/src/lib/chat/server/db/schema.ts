@@ -1686,6 +1686,23 @@ export const openWebUiImportIds = pgTable(
 
 export type OpenWebUiImportIdRow = typeof openWebUiImportIds.$inferSelect;
 
+// ── owner_public_keys (which public key each person's files and chats are sealed to) ──────────
+// A copy of the public halves of the keys in the file store, compared with it before anything is
+// sealed (storage/publicKeyRecords.ts). Public keys only: nothing here opens a file or a chat.
+export const ownerPublicKeys = pgTable(
+	"owner_public_keys",
+	{
+		// `users:<id>` or `guests:<session id>`, as the file store's folders. No foreign key: a guest has no
+		// users row, and a wipe deletes the row together with the key.
+		owner: text("owner").notNull(),
+		// `file` for the key the server makes, `history` for the one a person's browser makes.
+		purpose: text("purpose").$type<"file" | "history">().notNull(),
+		publicKey: text("public_key").notNull(),
+		recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [primaryKey({ columns: [t.owner, t.purpose] })]
+);
+
 // ── skills, skill_files (a person's skills, Settings → Skills) ───────────────────────────────
 // A skill in the Agent Skills format (shared/skillBundle.ts): SKILL.md kept as uploaded in `source`,
 // with its name and description read out for lookup, and every supporting file beside it. Typing

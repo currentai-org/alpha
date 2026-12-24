@@ -30,6 +30,10 @@ vi.mock("$lib/chat/server/alerting", () => ({
 	recordCsamMatch: vi.fn(() => Promise.resolve()),
 }));
 vi.mock("$lib/chat/server/moderation", () => ({ reportCsamMatchToCoop: vi.fn(), reportHitToCoop: vi.fn() }));
+vi.mock("$lib/chat/server/storage/publicKeyRecords", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$lib/chat/server/storage/publicKeyRecords")>()),
+	databasePublicKeys: (await import("$lib/chat/server/storage/testPublicKeys")).mapPublicKeys(),
+}));
 vi.mock("$lib/chat/server/db/advisoryLock", () => ({ withAdvisoryLock: <T>(_n: string, fn: () => Promise<T>) => fn() }));
 vi.mock("$lib/chat/server/storage/custodialStorageGate", () => ({
 	custodialStorageViewEnabledForUser: async () => H.viewOn,
