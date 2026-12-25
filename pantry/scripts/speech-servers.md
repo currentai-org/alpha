@@ -31,13 +31,19 @@ docker run -d --name speech-b -p 127.0.0.1:9001:8080 \
   ghcr.io/ggml-org/whisper.cpp@sha256:4dfb768b5c2bbdffb327ef4cd9cb49e7e93e15762309c0fdc57c8bf387401deb \
   "whisper-server --host 0.0.0.0 --port 8080 -m models/ggml-base.en.bin -t 4 -bs 5 --convert --inference-path /v1/audio/transcriptions"
 
-node kitchen-sink/scripts/compare-speech.mjs \
+node pantry/scripts/compare-speech.mjs --expect "quick brown fox" --expect "lazy dog" \
   http://localhost:9000/v1 whisper-1 \
   http://localhost:9001/v1 base.en
 ```
 
 On arm64, use the other whisper.cpp digest. Wait until `docker logs` shows each server listening. The
 first start of `speech-a` downloads its model from huggingface.co; `speech-b` downloads nothing.
+
+That model download is not pinned: the image is fixed by its digest, but the server takes whatever
+`Systran/faster-whisper-base.en` holds on the day. The run below used a `model.bin` with sha256
+`2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef`, downloaded first and mounted.
+
+The script fails if a server does not hear the words given with `--expect`. Without it, any words pass.
 
 One difference remains: whisper-asr-webservice runs the model in 8-bit on a CPU and whisper.cpp in 16-bit.
 Those are each server's defaults, so the times compare the servers as people would run them.
@@ -53,8 +59,9 @@ Run on 2026-12-25 with the settings above, on four cores of an Intel Xeon at 2.1
 | whisper-asr-webservice | "The quick brown fox jumps over the lazy dog." | 1.26, 0.61, 0.64         | 0.64   |
 | whisper.cpp            | "A quick brown fox jumps over a lazy dog."     | 1.34, 1.09, 1.14         | 1.14   |
 
-Both gave the same transcripts for the recording as WebM. One short synthesized sentence shows that the
-swap works; it is too little to say which server is more accurate.
+Both gave the same transcripts for the recording as WebM. This is three requests with one short synthesized
+sentence on one machine. It shows that the swap works; it is too little to say which server is faster or
+more accurate.
 
 ## The recording
 

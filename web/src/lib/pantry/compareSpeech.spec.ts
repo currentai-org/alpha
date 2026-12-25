@@ -1,11 +1,11 @@
-// Runs kitchen-sink/scripts/compare-speech.mjs as a person would, against small fake servers.
+// Runs pantry/scripts/compare-speech.mjs as a person would, against small fake servers.
 
 import { execFile } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { KITCHEN_SINK_DIR } from './load';
+import { PANTRY_DIR } from './load';
 
 interface Seen {
 	path?: string;
@@ -40,7 +40,7 @@ function compare(...args: string[]) {
 	return new Promise<{ code: number; out: string; err: string }>((resolve) => {
 		execFile(
 			process.execPath,
-			[join(KITCHEN_SINK_DIR, 'scripts/compare-speech.mjs'), ...args],
+			[join(PANTRY_DIR, 'scripts/compare-speech.mjs'), ...args],
 			(error, out, err) => resolve({ code: error ? Number(error.code) : 0, out, err })
 		);
 	});
@@ -106,6 +106,30 @@ describe('compare-speech', () => {
 		expect(out).toContain('transcript: hello\n');
 	});
 
+	it('passes when every transcript has the expected words, whatever their case and punctuation', async () => {
+		const { url } = await fake({ body: '{"text":"The quick, Brown fox jumps over a lazy dog."}' });
+		const { code, out } = await compare(
+			'--expect',
+			'quick brown fox',
+			'--expect',
+			'Lazy dog!',
+			url,
+			'm'
+		);
+		expect(code).toBe(0);
+		expect(out).not.toContain('failed');
+	});
+
+	it('exits 1 and names the missing words when one server hears something else', async () => {
+		const good = await fake({ body: '{"text":"the quick brown fox"}' });
+		// Right once, then wrong: one bad answer is enough. "foxes" is not "fox".
+		const bad = await fake({ body: '{"text":"a brown fox"}' }, { body: '{"text":"brown foxes"}' });
+		const { code, out } = await compare('--expect', 'brown fox', good.url, 'm', bad.url, 'm');
+		expect(code).toBe(1);
+		expect(out).toContain('transcript: brown foxes\n  failed: did not hear "brown fox"\n');
+		expect(out.match(/did not hear/g)).toHaveLength(1);
+	});
+
 	it('says why when nothing is listening', async () => {
 		const { url } = await fake({ body: '{}' });
 		await new Promise((r) => servers.splice(0)[0].close(r));
@@ -117,6 +141,7 @@ describe('compare-speech', () => {
 	it.each([
 		['no server', []],
 		['an address without a model', ['http://localhost:9000/v1']],
+		['expected words that hold no word', ['--expect', '?!', 'http://localhost:9000/v1', 'm']],
 		['no runs', ['--runs', '0', 'http://localhost:9000/v1', 'm']],
 		['a missing recording', ['--file', '/nowhere.wav', 'http://localhost:9000/v1', 'm']],
 		['an unknown option', ['--url', 'http://localhost:9000/v1']]
