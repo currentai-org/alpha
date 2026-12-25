@@ -76,7 +76,7 @@ describe('ticketBranchAllowlist', () => {
 		);
 	});
 
-	it('keeps Large 3 as the user default on develop and main', () => {
+	it('leaves the first model of the list first on develop and main', () => {
 		expect(ticketBranchAllowlist(SPEC, 'develop', 'mistral-small-2603')).toBe(SPEC);
 		expect(ticketBranchAllowlist(SPEC, 'main', 'mistral-small-2603')).toBe(SPEC);
 	});

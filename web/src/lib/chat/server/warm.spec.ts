@@ -265,7 +265,7 @@ describe("warmModel — shared-model prewarm", () => {
 		expect(body.messages.map((m: { role: string }) => m.role)).toEqual(["user"]);
 	});
 
-	// develop's default is Mistral Large 3 on Mistral's own API, which the gateway does not serve. A
+	// Here the primary is Mistral Large 3 on Mistral's own API, which the gateway does not serve. A
 	// direct lane has no cold start and no substitution to catch, so the leg is skipped, visibly, instead of
 	// spending the provider's rate limit on every page load.
 	it("skips the model leg, with a log line, when the primary is served by a direct lane", async () => {
