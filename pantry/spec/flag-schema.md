@@ -51,7 +51,9 @@ notes: Optional.
 
 ## Profile
 
-A deployment's choice for each block. Unlisted blocks are left to Alpha's own defaults.
+A deployment's choice for each block. An unlisted block is left to Alpha's own defaults, so it may not
+share an Alpha flag with a listed one: setting the flag would decide the unlisted block too, unchecked.
+That is an error whatever the listed block's state. List both.
 
 ```yaml
 pantry: "2027.01"            # quoted: unquoted 2027.10 parses as 2027.1
@@ -75,11 +77,18 @@ Errors (the profile cannot deploy as written):
 - a dark block whose `requires` are not served (dark is not enough)
 - two blocks that want one Alpha flag both on and off
 - a dark block that shares an Alpha flag with any other dark or off block
+- a listed block that shares an Alpha flag with an unlisted one
 - an evicted block that is not off
 
 Together these keep a promise: if a profile resolves with no errors, it still does after any one `dark`
-block is switched on. The cost is that a block and the block it requires cannot both be dark. Serve the
+block is switched on. The result keeps the same promise, so every dark block can be switched on, one at a
+time, in any order. The cost is that a block and the block it requires cannot both be dark. Serve the
 dependency first, then add the dependent block as dark.
+
+Two alternatives behind one Alpha flag, such as two dictation servers, cannot be swapped by turning one on
+and the other off or leaving it out. Both profiles would give the same `ALPHA_FLAGS`, and only the env
+values say which server runs, which `resolveProfile` never reads. Swapping them in a profile needs a way
+to say they are alternatives, which this schema does not have yet.
 
 Warnings: `off` on a flagless block, where only unsetting its env or leaving its model out of the
 allowlist keeps it off.

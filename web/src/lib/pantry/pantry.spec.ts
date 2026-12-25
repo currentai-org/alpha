@@ -138,12 +138,73 @@ describe('resolveProfile', () => {
 		]);
 	});
 
-	it('still resolves after any one dark block is switched on, for every small profile that resolves', () => {
-		// Every three-block profile over two flags: each block's state, flag and requires.
+	it.each(['on', 'off', 'dark'] as const)(
+		'refuses a listed block that is %s when an unlisted block shares its Alpha flag',
+		(state) => {
+			const blocks = [block('a.x', {}, ['shared']), block('a.y', {}, ['shared'], ['Y_URL'])];
+			expect(resolveProfile(profile({ 'a.x': state }), blocks, {}).errors).toEqual([
+				'flag shared: set by a.x, but also held by a.y, which this profile does not list; list a.y so it is checked too'
+			]);
+		}
+	);
+
+	it('accepts a shared flag once the unlisted block is listed and agrees', () => {
+		const blocks = [block('a.x', {}, ['shared']), block('a.y', {}, ['shared'], ['Y_URL'])];
+		const resolve = (flags: Profile['flags'], env = {}) =>
+			resolveProfile(profile(flags), blocks, env).errors;
+		expect(resolve({ 'a.x': 'off', 'a.y': 'off' })).toEqual([]);
+		expect(resolve({ 'a.x': 'on', 'a.y': 'on' })).toEqual(['a.y: on, but Y_URL is unset']);
+		expect(resolve({ 'a.x': 'on', 'a.y': 'on' }, { Y_URL: 'set' })).toEqual([]);
+	});
+
+	it('refuses an unlisted block only when a listed block holds one of its flags', () => {
+		// Every profile of three blocks, each unlisted or in one of the four states, and each holding
+		// neither, either or both of two flags. No env, requires or evicted blocks, so the only other
+		// errors are about flags.
+		const states = [undefined, 'off', 'dark', 'on', 'default'] as const;
+		const options = ['a.x', 'a.y', 'a.z'].map((id) =>
+			states.flatMap((state) =>
+				[[], ['f'], ['g'], ['f', 'g']].map((flags) => ({ id, state, flags }))
+			)
+		);
+		const wrong: string[] = [];
+		let refused = 0;
+		for (const x of options[0])
+			for (const y of options[1])
+				for (const z of options[2]) {
+					const all = [x, y, z];
+					const listed = all.filter((b) => b.state);
+					const { errors } = resolveProfile(
+						profile(Object.fromEntries(listed.map((b) => [b.id, b.state!]))),
+						all.map((b) => block(b.id, {}, b.flags)),
+						{}
+					);
+					for (const f of ['f', 'g']) {
+						const holders = all.filter((b) => b.flags.includes(f));
+						const expected = holders.some((b) => b.state) && holders.some((b) => !b.state);
+						const found = errors.filter((e) => e.startsWith(`flag ${f}: set by`));
+						if (expected) refused++;
+						if (
+							found.length !== (expected ? 1 : 0) ||
+							(expected && !holders.every((b) => found[0].includes(b.id)))
+						)
+							wrong.push(`${JSON.stringify(all)} ${f}: ${errors.join('; ')}`);
+					}
+				}
+		expect(refused).toBeGreaterThan(0);
+		expect(wrong.slice(0, 5)).toEqual([]);
+	});
+
+	it('still resolves after a dark block is switched on, for three blocks over two flags', () => {
+		// Covers every profile of three blocks where each is unlisted, off, dark or on, holds no flag or
+		// one of two, and requires any of the other two. Each dark block is switched on by itself. The
+		// result is another profile in this set, so switching the rest on in any order is covered too.
+		// Not covered: `default`, required env, evicted blocks, a block with two flags, a block that
+		// requires itself, or more than three blocks.
 		const ids = ['a.x', 'a.y', 'a.z'];
 		const options = ids.map((id) => {
 			const [p, q] = ids.filter((other) => other !== id);
-			return (['off', 'dark', 'on'] as const).flatMap((state) =>
+			return ([undefined, 'off', 'dark', 'on'] as const).flatMap((state) =>
 				[[], ['f'], ['g']].flatMap((flags) =>
 					[[], [p], [q], [p, q]].map((requires) => ({
 						state,
@@ -158,7 +219,8 @@ describe('resolveProfile', () => {
 			for (const y of options[1])
 				for (const z of options[2]) {
 					const blocks = [x.block, y.block, z.block];
-					const flags = { 'a.x': x.state, 'a.y': y.state, 'a.z': z.state };
+					const flags: Profile['flags'] = {};
+					for (const b of [x, y, z]) if (b.state) flags[b.block.id] = b.state;
 					if (resolveProfile(profile(flags), blocks, {}).errors.length) continue;
 					for (const [id, state] of Object.entries(flags)) {
 						if (state !== 'dark') continue;
