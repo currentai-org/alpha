@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -96,6 +97,8 @@ IMAGES = {
     },
 }
 
+NO_RECIPE = "No recipe yet: how upstream builds this image has not been worked out, so this script cannot build it on any machine"
+
 # Fixed files, so two runs measure the same download.
 SPEED_FILES = {
     "Docker Hub": ("library/python", "sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e"),
@@ -103,8 +106,55 @@ SPEED_FILES = {
 }
 
 
-def run(*cmd, **kw):
-    return subprocess.run([str(c) for c in cmd], check=True, text=True, capture_output=True, **kw).stdout.strip()
+class CommandFailed(RuntimeError):
+    pass
+
+
+def run(*cmd):
+    """The command's output. A failure reports what it printed, never its arguments: they can hold a proxy login."""
+    result = subprocess.run([str(c) for c in cmd], check=False, text=True, capture_output=True)
+    if result.returncode:
+        raise CommandFailed(f"`{cmd[0]}` exited {result.returncode}: {result.stderr.strip()[-600:]}")
+    return result.stdout.strip()
+
+
+def proxy_secrets():
+    """Every text that would give away the proxy settings, longest first."""
+    found = set()
+    for key, value in os.environ.items():
+        if not value or key.upper() not in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
+            continue
+        found.add(value)
+        if key.upper() != "NO_PROXY":
+            address = value.split("://", 1)[-1].rstrip("/")
+            login, _, host = address.rpartition("@")
+            user, _, password = login.partition(":")
+            found |= {address, host, login, password, urllib.parse.unquote(login), urllib.parse.unquote(password)}
+            # A user name can be an ordinary word, so only one long enough not to blank out other text.
+            found |= {name for name in (user, urllib.parse.unquote(user)) if len(name) > 3}
+    return sorted(found - {""}, key=len, reverse=True)
+
+
+def redact(value):
+    """The value with the proxy settings, and the login in any address, taken out of every text in it."""
+    if isinstance(value, dict):
+        return {k: redact(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact(v) for v in value]
+    if not isinstance(value, str):
+        return value
+    for secret in proxy_secrets():
+        value = value.replace(secret, "[proxy]")
+    return re.sub(r"(\w://)[^\s/@]+@", r"\1[login]@", value)
+
+
+def why_skipped(spec, reason):
+    """Why an image --only leaves out has no time: a recipe nobody has written would stop it anywhere."""
+    if "dockerfile" not in spec:
+        return f"{NO_RECIPE}. Also: {reason}"
+    if spec.get("untried"):
+        return f"{reason}. Its recipe has never run"
+    return reason
 
 
 def fetch(url, headers=None):
@@ -307,8 +357,8 @@ def build(image_id, spec, args):
                 run("git", "init", "-q", context)
                 run("git", "-C", context, "fetch", "-q", "--depth", "1", spec["git"], spec["ref"])
                 run("git", "-C", context, "checkout", "-q", "FETCH_HEAD")
-            except subprocess.CalledProcessError as e:
-                raise RuntimeError(f"could not fetch {spec['git']} at {spec['ref']}: {e.stderr.strip()[-300:]}") from e
+            except CommandFailed as e:
+                raise RuntimeError(f"could not fetch {spec['git']} at {spec['ref']}: {e}") from e
             fetch_s = time.monotonic() - start
             steps.append({"name": "fetch the source", "start": 0, "seconds": round(fetch_s, 2)})
         else:
@@ -442,19 +492,19 @@ def main():
         entry = {"id": image_id, "blocks": spec["blocks"], "source": spec.get("git", "this repository"), "ref": spec.get("ref", data["commit"]), "runs": []}
         data["images"].append(entry)
         if args.only and image_id not in args.only:
-            entry["not_built"] = args.reason
+            entry["not_built"] = why_skipped(spec, args.reason)
         elif "dockerfile" not in spec:
-            entry["not_built"] = "no recipe yet: how upstream builds this image has not been worked out"
+            entry["not_built"] = NO_RECIPE
         else:
             for n in range(args.runs):
                 print(f"{image_id}: build {n + 1} of {args.runs}", file=sys.stderr, flush=True)
                 try:
                     entry["runs"].append(build(image_id, spec, args))
-                except (RuntimeError, subprocess.CalledProcessError) as e:
+                except RuntimeError as e:
                     # One failure voids the image: a median over the runs that happened to work would mislead.
                     failed, entry["runs"] = True, []
                     entry["finished_steps"] = getattr(e, "steps", [])
-                    entry["not_built"] = re.sub(r"\s+", " ", f"{e} {getattr(e, 'stderr', None) or ''}").strip().replace("|", "\\|")
+                    entry["not_built"] = redact(re.sub(r"\s+", " ", str(e)).strip()).replace("|", "\\|")
                     print(f"  {entry['not_built']}", file=sys.stderr)
                     break
                 print(f"  {entry['runs'][-1]['seconds']} s", file=sys.stderr, flush=True)
@@ -463,8 +513,8 @@ def main():
         # null unless every image of the profile was built: a partial sum would read as the answer.
         data["profile_seconds"] = round(sum(statistics.median(r["seconds"] for r in i["runs"]) for i in of_profile), 1) if complete else None
         # Written after every image, so an interrupted run keeps what it measured.
-        args.out.with_name(args.out.name + ".json").write_text(json.dumps(data, indent=1) + "\n")
-    args.out.with_name(args.out.name + ".md").write_text(markdown(data))
+        args.out.with_name(args.out.name + ".json").write_text(json.dumps(redact(data), indent=1) + "\n")
+    args.out.with_name(args.out.name + ".md").write_text(markdown(redact(data)))
     print(f"wrote {args.out}.json and {args.out}.md", file=sys.stderr)
     return 1 if failed else 0
 

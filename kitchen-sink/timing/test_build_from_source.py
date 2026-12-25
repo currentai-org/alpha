@@ -1,9 +1,14 @@
 """python3 -m unittest discover kitchen-sink/timing"""
 import base64
+import contextlib
+import io
 import json
+import os
 import pathlib
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import build_from_source as t
 
@@ -56,6 +61,51 @@ class Proxy(unittest.TestCase):
         self.assertEqual(out.count("--from=proxyca"), 1)
         self.assertLess(out.index("AS build"), out.index("--from=proxyca"))
         self.assertLess(out.index("99proxyca"), out.index("RUN apt-get update"))
+
+
+class ProxyLogin(unittest.TestCase):
+    ENV = {"HTTPS_PROXY": "http://someone:p%40ss-w0rd@proxy.internal:3128", "NO_PROXY": "db.internal,10.0.0.0/8"}
+
+    def assert_clean(self, text):
+        for secret in ("someone", "p%40ss-w0rd", "p@ss-w0rd", "proxy.internal", "db.internal"):
+            self.assertNotIn(secret, text)
+
+    def results_when_docker(self, script):
+        """Both results files and the terminal output of a whole run against a stand-in for docker."""
+        with tempfile.TemporaryDirectory() as d:
+            tmp = pathlib.Path(d)
+            (tmp / "docker").write_text("#!/bin/sh\n" + script)
+            (tmp / "docker").chmod(0o755)
+            env = {**self.ENV, "PATH": f"{tmp}:{os.environ['PATH']}"}
+            said = io.StringIO()
+            with mock.patch.dict(os.environ, env), mock.patch.object(t, "machine", lambda: dict.fromkeys(
+                ("cpu_model", "docker_cpus", "docker_memory_gib", "arch", "os", "kernel", "docker", "buildx"), "x"
+            )), mock.patch.object(t, "network", lambda: {"npm": {"not_measured": f"no route to {self.ENV['HTTPS_PROXY']}"}}), \
+                    mock.patch.object(sys, "argv", ["x", "--only", "agents.sandbox", "--out", f"{tmp}/out"]), contextlib.redirect_stderr(said):
+                self.assertEqual(t.main(), 1)
+            return (tmp / "out.json").read_text() + (tmp / "out.md").read_text() + said.getvalue()
+
+    def test_a_builder_that_cannot_be_made_does_not_record_it(self):
+        text = self.results_when_docker('echo "cannot create" >&2; exit 1\n')
+        self.assertIn("cannot create", text)
+        self.assert_clean(text)
+
+    def test_docker_repeating_its_arguments_does_not_record_it(self):
+        self.assert_clean(self.results_when_docker('echo "bad option $*" >&2; exit 1\n'))
+
+    def test_a_password_quoted_alone_or_decoded_is_removed_too(self):
+        with mock.patch.dict(os.environ, self.ENV):
+            self.assert_clean(json.dumps(t.redact({"a": ["login p@ss-w0rd refused", "user someone"]})))
+
+    def test_a_login_in_any_other_address_is_removed(self):
+        self.assertEqual(t.redact("from https://me:pw@host/x"), "from https://[login]@host/x")
+
+
+class Skipped(unittest.TestCase):
+    def test_a_missing_recipe_is_reported_whatever_the_reason_given(self):
+        for image in ("search.searxng", "knowledge.kiwix"):
+            self.assertTrue(t.why_skipped(t.IMAGES[image], "no network").startswith("No recipe yet"))
+        self.assertIn("never run", t.why_skipped(t.IMAGES["speech.asr"], "no network"))
 
 
 class Report(unittest.TestCase):
