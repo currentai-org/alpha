@@ -16,4 +16,4 @@ alpha:
   selfhost_profile: safety
 requires: [inference.llama-cpp]
 ttl_days: 30
-notes: The URL turns the screen on (guardGate.ts). Kitchen Sink needs a flag here so the block can sit dark.
+notes: The URL turns the screen on (guardGate.ts). Pantry needs a flag here so the block can sit dark.
