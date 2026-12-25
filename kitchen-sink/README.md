@@ -6,6 +6,17 @@ of rebuilding it with a coding agent or renting it from a frontier API.
 This is Phase 0 ("Shape") of the Kitchen Sink PRD (draft, Slack canvas, 2026-12-04): the flag schema, a
 draft adapter spec and a seed set of about ten blocks. Nothing here changes how Alpha runs today.
 
+## What it is for now
+
+A demonstration. It should show whether pre-caching the build is **viable** (a tested stack arrives ready to
+run, faster than building it) and **useful** (people experiment with it, or build on each other's blocks).
+
+Two rules keep it cheap. It asks for no changes to Alpha, and it stays on its own branch, which takes updates
+from `main` now and then.
+
+Alpha is the stack it runs on, not what it is about. A block that speaks a standard interface can move to
+another frontend: only the `alpha:` section of its manifest is specific to this one.
+
 ## What is here
 
 | Path                                 | What it holds                                                   |
@@ -32,8 +43,9 @@ block pointing at nothing.
 
 ## How a block gets in
 
-Proposed, not agreed. The rules are in the [adapter spec](spec/adapter-spec.md#listing-and-shipping),
-with every open assumption numbered.
+Proposed, not agreed, and mostly for after the demonstration, which tries it with one invited submission.
+Version one is what follows if the work continues. The rules are in the
+[adapter spec](spec/adapter-spec.md#listing-and-shipping), with every open assumption numbered.
 
 - **Listing is open.** Anyone's submission is listed as a `candidate` once it passes automated checks:
   format, licence, supply chain, behaviour in a sandbox, and proof of ownership. No person approves it.
@@ -60,8 +72,9 @@ with every open assumption numbered.
 | `knowledge.kiwix`     | Kiwix                      | none               | no          |
 
 Six of ten are switched on by an env var or a model allowlist, not a flag. They can be on or off, never
-dark. That is the first real finding, and the first engineering task: give each one a flag, following
-`one-chat-sandbox` and `SANDBOX_URL` (AGENTS.md, "A flag decides whether a feature is on").
+dark. The fix is a flag for each, following `one-chat-sandbox` and `SANDBOX_URL` (AGENTS.md, "A flag decides
+whether a feature is on"). That is a change to Alpha, so the demonstration does without it and runs those
+six on or off.
 
 ## Plan
 
@@ -76,41 +89,54 @@ dark. That is the first real finding, and the first engineering task: give each 
 - [ ] Settle the name before the split, while renaming is cheap.
 - [ ] Lean experiment: prove "dark means ready" over profile resolution ([notes](notes/lean.md)).
 
-### Phase 1, Q1 2027: first release
+### Phase 1, Q1 2027: demonstration
 
-- [ ] A flag for each of the six flagless blocks, so every seed block can be dark.
-- [ ] A switch in Alpha for each submitted block. Every MCP server shares one flag today, so a candidate
-      cannot be dark, and so cannot ship.
-- [ ] Release files, `releases/<YYYY.MM>.yaml` ([flag schema](spec/flag-schema.md#releases)).
-- [ ] Nightly conformance runs against the reference profile ([adapter spec](spec/adapter-spec.md)).
-- [ ] **Download it pre-built** ([spec](spec/download.md)): one command fetches every block a profile
-      turns on, built, signed and checked, ready to run offline.
-- [ ] **Split into its own repository** before the first release is tagged. See below.
-- [ ] **Open listing** in the four version one slots, after the split (A8): the submission fields in the
-      flag schema, the five listing checks, and a nightly lane for candidates. The first release holds seed
-      blocks only, and does not wait for this.
-- [ ] Hosted deployments: `ALPHA_FLAGS` is read only without PostHog, so the Stack Control Plane writes
-      the same keys to PostHog.
+Is it viable?
+
+- [ ] **Download it pre-built** ([spec](spec/download.md)), for the reference profile only: one command
+      fetches every block it turns on, checked and ready to run offline.
+- [ ] One release file for that profile ([flag schema](spec/flag-schema.md#releases)), after the On and Off
+      tests pass ([adapter spec](spec/adapter-spec.md#conformance-tests-draft)).
+- [ ] Time it: from the download to a first answer, against building the same profile from source and
+      against the from-scratch builds in PRD section 9.
+
+Is it useful?
+
+- [ ] **Experimentation.** Someone swaps a block in a profile, for example one speech server for another, and
+      has it running without a build.
+- [ ] **Collaboration.** One person outside the team submits a block under the listing rules, and someone
+      else runs it. A script and a person run the checks. The automated service comes later.
+- [ ] Write down any other use people ask for.
 
 ### Gate, end of Q1
 
-Continue, narrow or stop on the numbers from the three reference builds (PRD section 9).
+Continue, narrow or stop, on two things: the times above, and whether anyone outside the team used it
+without our help.
 
-### Phase 2, Q2 2027: open up
+### If it continues
 
-The first candidates through the release gate. More slots opened, starting with `search`, once each has a
-standard interface. Credit reporting, the builder entry point.
+Nothing here starts before the gate.
 
-The PRD puts partner adapters here. This plan moves listing forward to Phase 1 and keeps shipping here.
+- Version one of [open listing](spec/adapter-spec.md#listing-and-shipping): the submission fields in the flag
+  schema, the five automated checks, and a nightly lane for candidates.
+- Its own repository, before strangers submit. See below.
+- The full release gate, which needs every block to be able to go dark: a flag for each of the six flagless
+  seed blocks, and a switch for each submitted one. Whichever frontend is the reference stack by then should
+  get these, so they are not worth adding to Alpha now.
+- Nightly conformance runs, and regular releases.
+- Hosted deployments: `ALPHA_FLAGS` is read only without PostHog, so the Stack Control Plane would write the
+  same keys to PostHog.
+- More slots, starting with `search`, once each has a standard interface. Credit reporting, the builder
+  entry point.
 
 ## Where this lives
 
-Here for Phase 0, in its own repository from the first release.
+On its own branch of Alpha for the demonstration. In its own repository if it continues.
 
 It starts in Alpha because every seed block is an Alpha feature, and the one real check (a block names
 only flags and env vars Alpha has) needs Alpha's source beside it.
 
-It moves out because the download makes it a distribution, not a feature:
+It would move out because the download makes it a distribution, not a feature:
 
 - **Its own release train.** Alpha tags semver releases with one image each. A Sink release is `YYYY.MM`:
   other projects' images, model weights and archives that passed together, gigabytes per profile.

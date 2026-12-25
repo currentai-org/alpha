@@ -4,6 +4,10 @@ Status: draft for discussion, Phase 0. Nothing here is enforced yet beyond what 
 `web/src/lib/kitchenSink/` check. The contribution model below is proposed, not agreed. Points marked
 **A1** to **A9** are assumptions, listed together under [Open assumptions](#open-assumptions).
 
+The Sink is a demonstration first ([plan](../README.md#plan)). "Version one" below means what follows if
+it continues. The demonstration tries the listing rules with one invited submission, checked by a script and a
+person, and asks for no changes to Alpha.
+
 An adapter is the work that makes an upstream project a block: the code that wires it into the reference
 stack, the manifest that describes it, and the tests that prove it still works. The upstream project is
 not forked. Fixes go upstream.
@@ -32,7 +36,8 @@ gate's tests and licence check, but not its usage test.
 ## What version one opens
 
 Only slots Alpha already reads through a standard interface, so a submission is an image and a manifest,
-with no Alpha code. Listing opens in Phase 1, once the Sink has its own repository (A8).
+with no Alpha code. The same block can then serve another frontend that speaks the interface. Listing opens to
+anyone after the demonstration, once the Sink has its own repository (A8).
 
 | Slot        | Interface               | How Alpha reads it today                                                        |
 | ----------- | ----------------------- | ------------------------------------------------------------------------------- |
@@ -110,10 +115,11 @@ A candidate enters a release when all of these hold:
 Candidates run in their own nightly lane, each one alone on top of the reference profile, so a failing
 candidate never holds up a release. Leaving Pairwise to last keeps the test matrix small.
 
-**No candidate can ship yet, for a reason in Alpha.** The gate includes the Dark test, and a submitted
+**No candidate can pass this gate on Alpha today.** The gate includes the Dark test, and a submitted
 block cannot be dark. Alpha has one flag, `mcp-servers`, for every MCP server together, and none for a
-single extra model endpoint. Alpha needs a switch per submitted block first. This is the same gap as the
-six flagless seed blocks.
+single extra model endpoint. The six flagless seed blocks have the same gap. The reference stack needs a
+switch per block before the gate can run in full. That work waits until after the demonstration, whose one
+release holds seed blocks only and does not go through this gate.
 
 ## What an adapter provides
 
@@ -153,23 +159,24 @@ profile. These are separate from the listing checks above, which run without Alp
 | Rollback | Switching on to off mid-session leaves no broken state                      |
 | Licence  | `license_checked` is set and the licence is OSI-approved                    |
 
-Only Schema exists today. The rest need the nightly runner (PRD P0, Phase 1).
+Only Schema exists today. The demonstration adds On and Off, run by hand or by a script on the reference
+profile. The rest wait for a nightly runner, if the work continues.
 
 ## Open assumptions
 
 Each is a default so the rest can be written down. None is settled.
 
-| Id  | Assumption                                                                                      | If it is wrong                                                      |
-| --- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| A1  | `status` says how a block came in (`seed` or `candidate`); release files say whether it shipped | Add a `released` status to the schema                               |
-| A2  | `tools` opens without a seed block as its example                                               | Build one reference MCP server by hand first                        |
-| A3  | Anyone may wrap a project they do not own, if the listing says so                               | Only upstream may submit, which is safer and lists far less         |
-| A4  | A submission must be something we can run; hosted-only services wait                            | Hosted endpoints get a separate, weaker label                       |
-| A5  | One maintainer of the Sink may evict on a report, before review                                 | Name who decides, and how fast                                      |
-| A6  | 14 nights in a row is enough                                                                    | Change the number after the first month of nightly runs             |
-| A7  | Three outside deployments, by opt-in report, count as real usage                                | Find another signal; self-hosted installs report nothing by default |
-| A8  | Listing opens in Phase 1, after the repository split, instead of Phase 2                        | Phase 1 ships seed blocks only                                      |
-| A9  | Models too large for the check machines wait, and are hand built if we want them                | Pay for larger machines, or accept a weaker check                   |
+| Id  | Assumption                                                                                      | If it is wrong                                                               |
+| --- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| A1  | `status` says how a block came in (`seed` or `candidate`); release files say whether it shipped | Add a `released` status to the schema                                        |
+| A2  | `tools` opens without a seed block as its example                                               | Build one reference MCP server by hand first                                 |
+| A3  | Anyone may wrap a project they do not own, if the listing says so                               | Only upstream may submit, which is safer and lists far less                  |
+| A4  | A submission must be something we can run; hosted-only services wait                            | Hosted endpoints get a separate, weaker label                                |
+| A5  | One maintainer of the Sink may evict on a report, before review                                 | Name who decides, and how fast                                               |
+| A6  | 14 nights in a row is enough                                                                    | Change the number after the first month of nightly runs                      |
+| A7  | Three outside deployments, by opt-in report, count as real usage                                | Find another signal; self-hosted installs report nothing by default          |
+| A8  | Listing opens to anyone only after the demonstration, and after the repository split            | Open it during the demonstration, which means building all five checks first |
+| A9  | Models too large for the check machines wait, and are hand built if we want them                | Pay for larger machines, or accept a weaker check                            |
 
 ## Open questions
 
