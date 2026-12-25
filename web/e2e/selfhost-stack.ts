@@ -1,4 +1,4 @@
-// What the specs that run against the composed self-host stack share (selfhost-files.spec.ts,
+// What the specs that run against the composed self-host stack share (owui-migrate.spec.ts, selfhost-files.spec.ts,
 // selfhost-imports.spec.ts, selfhost-flags.spec.ts, selfhost-signin.spec.ts): `docker compose` in
 // selfhost/, a psql on the stack's database, and sign-in by email code read from that database.
 //

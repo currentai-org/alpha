@@ -1,4 +1,9 @@
 {
+  "e2e/owui-migrate.spec.ts": {
+    "e2e/no-model-wording-assertion": {
+      "count": 1
+    }
+  },
   "e2e/scenarios/answer-footer-ran-on.spec.ts": {
     "e2e/no-model-wording-assertion": {
       "count": 2
