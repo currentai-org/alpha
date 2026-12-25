@@ -1,0 +1,144 @@
+# DRAFT. checkRelease (web/src/lib/kitchenSink/release.ts) refuses this file until every gap is filled.
+# What a machine downloads for profiles/local-inference-demo.yaml, beyond Alpha itself and its Postgres.
+# Read on 2026-12-25: image digests from the pins in selfhost/compose.yaml and deploy/compose.yaml, image
+# sizes from each registry's manifests, file hashes and sizes from Hugging Face. Nothing is guessed: what is
+# not known is left out, or named under `unknown`. No licence has a `checked` date, because nobody has read one.
+release: "2027.01"
+status: draft
+
+# Known sizes only: the true totals are larger by the Kiwix archive and the Kokoro tuner weights below.
+download_bytes:
+  local-inference-demo:
+    linux/amd64: 7550221624
+    linux/arm64: 7167783653
+
+blocks:
+  inference.llama-cpp:
+    version: b13409
+    license: { id: MIT }
+    images:
+      - image: ghcr.io/ggml-org/llama.cpp
+        version: b13409
+        digest: sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1
+        bytes: { linux/amd64: 316130989, linux/arm64: 308635874 }
+    files:
+      # The model selfhost/.env.example starts with.
+      - name: qwen2.5-1.5b-instruct-q4_k_m.gguf
+        url: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf
+        version: 91cad51170dc346986eccefdc2dd33a9da36ead9
+        sha256: 6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e
+        bytes: 1117320736
+        license: { id: Apache-2.0 }
+
+  safety.shieldstral:
+    version: "1.0-3B Q4_K_M"
+    license: { id: Apache-2.0 }
+    images:
+      - image: ghcr.io/ggml-org/llama.cpp
+        version: b13409
+        digest: sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1
+        bytes: { linux/amd64: 316130989, linux/arm64: 308635874 }
+        license: { id: MIT }
+    files:
+      - name: Shieldstral-1.0-3B-Q4_K_M.gguf
+        url: https://huggingface.co/Abiray/Shieldstral-1.0-3B-GGUF/resolve/45dfb4247226b53cbcfeaa43b735bd0beb9a07c8/Shieldstral-1.0-3B-Q4_K_M.gguf
+        version: 45dfb4247226b53cbcfeaa43b735bd0beb9a07c8
+        sha256: c76cb8e102bc9fc78d7568d7ff95db679058022af455000aedd0c9541e9233b3
+        bytes: 2146497312
+      # The block's `safety` compose profile starts Qwen3Guard beside Shieldstral.
+      - name: Qwen3Guard-Gen-0.6B.Q8_0.gguf
+        url: https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/be4e562404e1bd6d6e01bed9c5fcf1ddb4a6c6aa/Qwen3Guard-Gen-0.6B.Q8_0.gguf
+        version: be4e562404e1bd6d6e01bed9c5fcf1ddb4a6c6aa
+        sha256: a5108bc29824fbe805d4674cf8af438bb7221186c2fa940175a8dfdda4a8d2cc
+        bytes: 804753408
+
+  search.searxng:
+    version: 2026.11.20-cd6d28091
+    license: { id: AGPL-3.0-or-later }
+    images:
+      - image: docker.io/searxng/searxng
+        version: 2026.11.20-cd6d28091
+        digest: sha256:b513f1ad02c1b0a985d801190eafc3cbcacdf661de8b1fe7b54fa67bafe97a7e
+        bytes: { linux/amd64: 103043458, linux/arm64: 100399523 }
+    files: []
+
+  knowledge.kiwix:
+    version: 3.8.2
+    license: { id: GPL-3.0-or-later }
+    images:
+      - image: ghcr.io/kiwix/kiwix-serve
+        version: 3.8.2
+        digest: sha256:e478554a9920412eeb5ce1d73f24e4b28445ebed233187cdd03c623c32be46a5
+        bytes: { linux/amd64: 26300443, linux/arm64: 25573285 }
+    files:
+      # This address follows the newest archive. A release needs a dated one, with its hash and size.
+      - name: wikipedia_en_top_mini.zim
+        url: https://download.kiwix.org/zim/wikipedia_en_top_mini.zim
+    unknown:
+      - the dated name and the licence of wikipedia_en_top_mini.zim
+
+  agents.sandbox:
+    version: 0.3.0-preview.51
+    license: { id: MIT }
+    images:
+      - image: ghcr.io/currentai-org/alpha-workspace
+        version: 0.3.0-preview.51
+        digest: sha256:b95bc49cbee4650d8144bf72489c1bf680dba616f5ff892af46f806d4fb1736a
+        bytes: { linux/amd64: 185695459, linux/arm64: 184420769 }
+      # The Docker socket proxy the sandbox creates its containers through.
+      - image: docker.io/codeswhat/sockguard
+        version: 3.5.0
+        digest: sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d
+        bytes: { linux/amd64: 11204391, linux/arm64: 10221773 }
+        license: { id: Apache-2.0 }
+    files: []
+
+  speech.tts:
+    version: v0.10.0
+    license: { id: Apache-2.0 }
+    images:
+      - image: ghcr.io/remsky/kokoro-fastapi-cpu
+        version: v0.10.0
+        digest: sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44
+        bytes: { linux/amd64: 1511528535, linux/arm64: 1410747017 }
+    files:
+      - name: kokoro-v1_0.pth
+        url: https://huggingface.co/hexgrad/Kokoro-82M/resolve/41e5892b9d8b43e56fc560f892312a328a410973/kokoro-v1_0.pth
+        version: 41e5892b9d8b43e56fc560f892312a328a410973
+        sha256: 496dba118d1a58f5f3db2efc88dbdc216e0483fc89fe6e47ee1f2c53f18ad1e4
+        bytes: 327212226
+      - name: config.json
+        url: https://huggingface.co/hexgrad/Kokoro-82M/resolve/41e5892b9d8b43e56fc560f892312a328a410973/config.json
+        version: 41e5892b9d8b43e56fc560f892312a328a410973
+        sha256: 5abb01e2403b072bf03d04fde160443e209d7a0dad49a423be15196b9b43c17f
+        bytes: 2351
+    unknown:
+      - the address, hash, size and licence of inno_tuner/model.safetensors, which the server also fetches on its first start
+
+  speech.asr:
+    version: v2.0.0
+    license: { id: MIT }
+    images:
+      - image: docker.io/onerahmet/openai-whisper-asr-webservice
+        version: v2.0.0
+        digest: sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b
+        bytes: { linux/amd64: 852649375, linux/arm64: 584116438 }
+    files:
+      # Whisper base, converted for faster-whisper. Hugging Face publishes a sha256 only for model.bin.
+      - name: model.bin
+        url: https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/model.bin
+        version: ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66
+        sha256: d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9
+        bytes: 145217532
+      - name: config.json
+        url: https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/config.json
+        version: ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66
+        bytes: 2309
+      - name: tokenizer.json
+        url: https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/tokenizer.json
+        version: ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66
+        bytes: 2203239
+      - name: vocabulary.txt
+        url: https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/vocabulary.txt
+        version: ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66
+        bytes: 459861
