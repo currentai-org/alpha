@@ -1,4 +1,4 @@
-# Kitchen Sink
+# Pantry
 
 Pre-integrated open source AI, behind feature flags. Builders switch a block on in configuration instead
 of rebuilding it with a coding agent or renting it from a frontier API.
@@ -26,7 +26,7 @@ another frontend: only the `alpha:` section of its manifest is specific to this 
 | `blocks/`                            | One manifest per block. Ten seed blocks                         |
 | `queue/requests.yaml`                | Cache misses: blocks partners asked for that are not built yet  |
 | `profiles/local-inference-demo.yaml` | The reference profile behind the local inference demo           |
-| `web/src/lib/kitchenSink/`           | The schema (zod), the loader and the resolver, with tests       |
+| `web/src/lib/pantry/`                | The schema (zod), the loader and the resolver, with tests       |
 
 ## How a block reaches Alpha
 
@@ -35,7 +35,7 @@ and env vars Alpha already declares (`web/config/env-manifest.mjs`). The resolve
 `ALPHA_FLAGS` value, which a self-hosted Alpha already reads, and lists what stops the profile from running.
 
 ```sh
-cd web && CI_HERMETIC=true npx vitest run --project=server-fast src/lib/kitchenSink
+cd web && CI_HERMETIC=true npx vitest run --project=server-fast src/lib/pantry
 ```
 
 The tests fail if a block names a flag or env var Alpha does not have, so a renamed flag cannot leave a
@@ -85,7 +85,7 @@ so the demonstration does without it and runs those six on or off.
       licence is not recorded yet.
 - [ ] Agree the open contribution model, and its assumptions A1 to A10
       ([adapter spec](spec/adapter-spec.md#open-assumptions)).
-- [ ] Settle the name before the split, while renaming is cheap.
+- [x] Settle the name before the split, while renaming is cheap: Pantry (was Kitchen Sink).
 - [ ] Lean experiment: prove "dark means ready" over profile resolution ([notes](notes/lean.md)).
 
 ### Phase 1, Q1 2027: demonstration
@@ -139,7 +139,7 @@ only flags and env vars Alpha has) needs Alpha's source beside it.
 
 It would move out because the download makes it a distribution, not a feature:
 
-- **Its own release train.** Alpha tags semver releases with one image each. A Sink release is `YYYY.MM`:
+- **Its own release train.** Alpha tags semver releases with one image each. A Pantry release is `YYYY.MM`:
   other projects' images, model weights and archives that passed together, gigabytes per profile.
 - **Not only Alpha.** Another gateway stack can use blocks without Alpha's code, CI or merge
   queue, and a separate repository answers the PRD's neutrality risk.
@@ -148,11 +148,11 @@ It would move out because the download makes it a distribution, not a feature:
 
 After the split:
 
-| Stays in Alpha                                         | Moves to the Sink repository                          |
+| Stays in Alpha                                         | Moves to the Pantry repository                        |
 | ------------------------------------------------------ | ----------------------------------------------------- |
-| `web/src/lib/kitchenSink/` (schema copy, resolver)     | `spec/`, `blocks/`, `queue/`, `profiles/`             |
+| `web/src/lib/pantry/` (schema copy, resolver)          | `spec/`, `blocks/`, `queue/`, `profiles/`             |
 | The test that Alpha's bindings name real flags and env | `releases/`, listing checks, nightly conformance runs |
 | `selfhost/bundle.sh`, which the download builds on     | The download tool and the CI that builds bundles      |
 
-Alpha's test then reads a pinned Sink release instead of this folder, the way self-hosters pin an
+Alpha's test then reads a pinned Pantry release instead of this folder, the way self-hosters pin an
 Alpha tag.

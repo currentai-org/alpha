@@ -6,8 +6,8 @@ A builder picks the blocks they want and gets all of them, built and tested toge
 No build step, no hunting for model files, and it runs with no internet once it lands.
 
 ```sh
-kitchen-sink pull profiles/local-inference-demo.yaml --release 2027.01 ./bundle
-kitchen-sink load ./bundle        # on the target machine, online or not
+pantry pull profiles/local-inference-demo.yaml --release 2027.01 ./bundle
+pantry load ./bundle        # on the target machine, online or not
 ```
 
 ## What `pull` fetches
@@ -30,7 +30,7 @@ Plus a `SHA256SUMS` and the release's signature, which `load` checks before it t
 profiles runs, the models and the embedder, with checksums. Today it needs `docker compose up --build`
 on that machine first.
 
-The Sink version moves that into release CI:
+The Pantry version moves that into release CI:
 
 1. The release job builds each reference profile once and runs the conformance tests on it.
 2. It saves the bundle as an OCI artifact per profile and signs it with cosign, as Alpha's images are.

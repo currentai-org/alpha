@@ -1,10 +1,10 @@
 # Adapter spec
 
 Status: draft for discussion, Phase 0. Nothing here is enforced yet beyond what the tests in
-`web/src/lib/kitchenSink/` check. The contribution model below is proposed, not agreed. Points marked
+`web/src/lib/pantry/` check. The contribution model below is proposed, not agreed. Points marked
 **A1** to **A10** are assumptions, listed together under [Open assumptions](#open-assumptions).
 
-The Sink is a demonstration first ([plan](../README.md#plan)). "Version one" below means what follows if
+The Pantry is a demonstration first ([plan](../README.md#plan)). "Version one" below means what follows if
 it continues. The demonstration tries the listing rules with one invited submission, checked by a script and a
 person, and asks for no changes to Alpha.
 
@@ -38,7 +38,7 @@ gate's tests and licence check, but not its usage test. The one exception is
 
 Only slots Alpha already reads through a standard interface, so a submission is an image and a manifest,
 with no Alpha code. A `tools` block also needs an https address, below. The same block can then serve
-another frontend that speaks the interface. Listing opens to anyone after the demonstration, once the Sink
+another frontend that speaks the interface. Listing opens to anyone after the demonstration, once the Pantry
 has its own repository (A8).
 
 | Slot        | Interface               | How Alpha reads it today                                                        |
@@ -195,7 +195,7 @@ Each is a default so the rest can be written down. None is settled.
 | A2  | `tools` opens without a seed block as its example                                               | Build one reference MCP server by hand first                                 |
 | A3  | Anyone may wrap a project they do not own, if the listing says so                               | Only upstream may submit, which is safer and lists far less                  |
 | A4  | A submission must be something we can run; hosted-only services wait                            | Hosted endpoints get a separate, weaker label                                |
-| A5  | One maintainer of the Sink may evict on a report, before review                                 | Name who decides, and how fast                                               |
+| A5  | One maintainer of the Pantry may evict on a report, before review                               | Name who decides, and how fast                                               |
 | A6  | 14 nights in a row is enough                                                                    | Change the number after the first month of nightly runs                      |
 | A7  | Three outside deployments, by opt-in report, count as real usage                                | Find another signal; self-hosted installs report nothing by default          |
 | A8  | Listing opens to anyone only after the demonstration, and after the repository split            | Open it during the demonstration, which means building all five checks first |

@@ -1,6 +1,6 @@
 # Flag schema
 
-Status: draft, Phase 0. The code version is `web/src/lib/kitchenSink/schema.ts`; change both together.
+Status: draft, Phase 0. The code version is `web/src/lib/pantry/schema.ts`; change both together.
 
 ## Flag states
 
@@ -54,7 +54,7 @@ notes: Optional.
 A deployment's choice for each block. Unlisted blocks are left to Alpha's own defaults.
 
 ```yaml
-kitchen_sink: "2027.01"      # quoted: unquoted 2027.10 parses as 2027.1
+pantry: "2027.01"            # quoted: unquoted 2027.10 parses as 2027.1
 base: potluck-alpha
 flags:
   inference.llama-cpp: default
