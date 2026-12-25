@@ -72,9 +72,8 @@ Version one is what follows if the work continues. The rules are in the
 | `knowledge.kiwix`     | Kiwix                      | none               | no          |
 
 Six of ten are switched on by an env var or a model allowlist, not a flag. They can be on or off, never
-dark. The fix is a flag for each, following `one-chat-sandbox` and `SANDBOX_URL` (AGENTS.md, "A flag decides
-whether a feature is on"). That is a change to Alpha, so the demonstration does without it and runs those
-six on or off.
+dark. The fix is a flag for each, following `one-chat-sandbox` and `SANDBOX_URL`. That is a change to Alpha,
+so the demonstration does without it and runs those six on or off.
 
 ## Plan
 
