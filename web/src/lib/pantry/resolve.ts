@@ -107,11 +107,23 @@ export function resolveProfile(
 		}
 	}
 
+	// Alpha flag -> the blocks on it that the profile leaves out. Setting the flag decides them too, and
+	// nothing above has checked them.
+	const unlisted = new Map<string, string[]>();
+	for (const b of byId.values())
+		if (!(b.id in profile.flags))
+			for (const f of new Set(b.alpha.flags)) unlisted.set(f, [...(unlisted.get(f) ?? []), b.id]);
+
 	const parts: string[] = [];
 	for (const [flag, w] of [...want].sort(([a], [b]) => a.localeCompare(b))) {
 		if (w.on.length && w.off.length)
 			errors.push(
 				`flag ${flag}: served by ${w.on.join(', ')} but held back by ${w.off.join(', ')}; one flag cannot do both`
+			);
+		const left = unlisted.get(flag);
+		if (left)
+			errors.push(
+				`flag ${flag}: set by ${[...w.on, ...w.off].join(', ')}, but also held by ${left.join(', ')}, which this profile does not list; list ${left.join(', ')} so ${left.length === 1 ? 'it is' : 'they are'} checked too`
 			);
 		// The same promise for a shared flag: switching one holder on would serve the others too.
 		const dark = w.off.filter((id) => profile.flags[id] === 'dark');
