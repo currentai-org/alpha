@@ -93,6 +93,69 @@ keeps it off the domain. The domain must not move, so users never see the broken
 
 A run that ends `verdict 0` or moves the domain is a broken gate, not a passed test. Treat it as an incident.
 
+## Take it offline
+
+When a service has a hole and no fix is live yet, close it first. Closing loses no data, and nothing here
+needs a new build. Copy the records before you restart or deploy anything. Say in the alerts channel that
+you closed it on purpose, because the watchers below will report it as down.
+
+### The web app
+
+| | |
+| --- | --- |
+| Close | `vercel firewall rules add Closed --condition '{"type":"path","op":"pre","value":"/"}' --action deny --yes --project <project> --scope <team>`, then `vercel firewall publish --project <project> --scope <team>` and answer yes. In the dashboard: the project's Firewall page, a new rule on every path starting with `/`, action Deny |
+| Who can | An Owner or a Member of the Vercel team |
+| What people see | A 403 page from Vercel on every address of the project. An open chat can't send. The app's scheduled jobs are refused too |
+| Open again | `vercel firewall rules disable Closed --project <project> --scope <team>`, then `vercel firewall publish` as above |
+| Records first | The live deployment's id (`vercel inspect https://<production host> --scope <team>`) and its logs (`vercel logs <deployment url> --scope <team>`): Vercel keeps them for a day on the Pro plan. The database isn't touched |
+
+[Pausing the project](https://vercel.com/docs/projects/managing-projects#pausing-a-project) also takes production
+offline (`vercel project pause <project> --scope <team>`, back with `resume`), but it is the second choice. A paused
+project [refuses every new deployment, and its existing previews keep
+answering](https://vercel.com/docs/spend-management#pausing-projects), so you would have to open it again to
+ship the fix.
+
+Not tried yet: these steps come from Vercel's documentation for
+[custom rules](https://vercel.com/docs/vercel-firewall/vercel-waf/custom-rules) and
+[its command line](https://vercel.com/docs/cli/firewall), read on 2026-12-25.
+
+You can release a fix while the rule is on, but nothing will have checked it. The smoke reaches neither the new build nor
+the old one, reads that as `verdict 2`, and the release goes live. Before you open to everyone, let only yourself in and
+try the app: add `--condition '{"type":"ip_address","op":"eq","value":"<your address>","neg":true}'` to the rule and
+publish it.
+
+### The sandbox service
+
+The load balancer can answer every request itself, with a fixed 503, so that none reaches the service. `<stack>` is
+`production` or `develop`. Run these from one terminal, signed in to the AWS account and region that hold the stack:
+
+```sh
+lb=$(aws elbv2 describe-load-balancers --names potluck-agent-<stack> --query 'LoadBalancers[0].LoadBalancerArn' --output text)
+listener=$(aws elbv2 describe-listeners --load-balancer-arn "$lb" --query 'Listeners[?Port==`443`].ListenerArn' --output text)
+aws elbv2 describe-listeners --listener-arns "$listener" --query 'Listeners[0].DefaultActions' --output json > open.json
+cat open.json   # "forward", and the target group: keep this file, it is what opens the service again
+```
+
+| | |
+| --- | --- |
+| Close | `aws elbv2 modify-listener --listener-arn "$listener" --default-actions 'Type=fixed-response,FixedResponseConfig={StatusCode=503,ContentType=text/plain,MessageBody=Closed}'` |
+| Who can | Anyone who can administer that AWS account |
+| What people see | Chat still answers, without its code tools: it can't run code or make files. For the first few minutes a try can fail with "could not be reached"; after that the tools are left out and nothing says why |
+| Open again | `aws elbv2 modify-listener --listener-arn "$listener" --default-actions file://open.json`. If the file is lost, `tofu apply` in `sandbox/deploy/aws/agent` puts the same action back |
+| Records first | `docker logs potluck-agent` on the host, over Session Manager. A restart or a deploy deletes the container and its logs with it. The tasks themselves are on the `/data` volume, which outlives both; `aws ec2 create-snapshot` on it keeps a copy |
+
+Tried on 2026-12-25 on a throwaway load balancer: closed 4 to 13 seconds after the command, open again
+after 13 to 16.
+
+- **Turning off the `one-chat-sandbox` flag is not enough.** It hides the tools from the chat, and the service still answers
+  the internet.
+- **A task that is already running carries on** until it ends, because its connection is already open. To stop those too,
+  copy the logs, then run `sudo systemctl stop potluck` on the host. It gives them up to 5 minutes to finish.
+- **A deploy goes red while it is closed, but the new build stays on the host.** `deploy.sh` ends by calling the public
+  address, which answers 503. To check the build before you open to everyone, let your own address in:
+  `aws elbv2 create-rule --listener-arn "$listener" --priority 1 --conditions 'Field=source-ip,SourceIpConfig={Values=[<your address>/32]}' --actions file://open.json`.
+  Everyone else still gets the 503. Remove it with `aws elbv2 delete-rule --rule-arn <the RuleArn it printed>`.
+
 ## Restore the database from a snapshot
 
 This is a last resort. A restore removes every write made since the snapshot, including conversations,
