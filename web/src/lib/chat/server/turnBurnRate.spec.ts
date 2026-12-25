@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { classifyFailureLayer } from "$lib/chat/utils/failureLayer";
 import type { TurnOutcome } from "$lib/chat/utils/outcomeLadder";
-import { FIRE_THRESHOLD } from "./alerting";
+import { FIRE_THRESHOLD } from "./alertIncident";
 import { failureCauseOfError } from "./textGeneration/failureCause";
 import {
 	BURN_RULES,
@@ -17,9 +17,6 @@ import {
 	type WindowKey,
 	type Windows,
 } from "./turnBurnRate";
-
-// alerting.ts is imported for its fire threshold only; nothing here touches the database.
-vi.mock("$lib/chat/server/db/client", () => ({ getDb: () => ({}) }));
 
 const fast = BURN_RULES[0];
 const w = (total: number, bad: number) => ({ total, bad });
@@ -46,6 +43,15 @@ describe("ruleVerdict, multi-window burn rate", () => {
 
 	it("holds when the long window is over and the short window saw no turn at all: silence is not recovery", () => {
 		expect(ruleVerdict(windows([0, 0], [30, 6]), OURS_SLO, fast).kind).toBe("hold");
+	});
+});
+
+describe("probeHealth", () => {
+	it("records nothing while one rule holds: the other rule's ok, over a window with no new turn, is not recovery", () => {
+		const hold = ruleVerdict(windows([0, 0], [30, 6]), OURS_SLO, fast);
+		const ok = ruleVerdict(windows([5, 0], [30, 6]), OURS_SLO, fast);
+		expect(probeHealth([hold, ok])).toBeNull();
+		expect(probeHealth([ok, ok])).toBe(true);
 	});
 });
 
@@ -143,10 +149,23 @@ describe("turn:outcome-rate pages on our pipeline, not on a partner host", () =>
 
 	const end = Date.parse("2026-11-03T22:30:00Z");
 
-	it("MUST page on six of our own HTTP 402 failures in 35 minutes at ~8 turns an hour (a production burst on one model)", () => {
-		const glm402 = burst(402);
-		expect(glm402.every((x) => x.layer === "ours")).toBe(true);
-		expect(pages([...background(end), ...glm402])).toBe(true);
+	it("MUST page on six failures in our own code in 35 minutes at ~8 turns an hour (a request the host calls malformed)", () => {
+		const glm400 = burst(400);
+		expect(glm400.every((x) => x.layer === "ours")).toBe(true);
+		expect(pages([...background(end), ...glm400])).toBe(true);
+	});
+
+	it("MUST still page on our own failures while a gateway refuses our key on every other turn", () => {
+		const refused = burst(401).flatMap((x) => [x, { ...x, t: x.t + MIN }]);
+		expect(refused.every((x) => x.layer === "upstream")).toBe(true);
+		expect(pages([...background(end), ...refused])).toBe(false);
+		expect(pages([...background(end), ...refused, ...burst(400)])).toBe(true);
+	});
+
+	it("reports a spent budget (402) on turn:upstream-rate, naming the model, and not as a failure in our code", () => {
+		const turns = [...background(end), ...burst(402)];
+		expect(pages(turns)).toBe(false);
+		expect(upstreamModelsOver(aggAt(turns, Date.parse("2026-11-03T21:50:00Z"))).over).toEqual(["zai-org/GLM-5.2"]);
 	});
 
 	it("MUST NOT page on the same burst as HTTP 429s from a partner host: those are the host's, on turn:upstream-rate", () => {

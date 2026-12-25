@@ -51,6 +51,11 @@ describe("classifyFailureLayer", () => {
 		expect(classifyFailureLayer(turn({ cause: "message-too-long" }))).toBe("client");
 	});
 
+	it("puts a refusal of the key we hold, or of its budget, on the host's side and not in our code", () => {
+		expect(classifyFailureLayer(turn({ cause: "upstream-key-refused" }))).toBe("upstream");
+		expect(classifyFailureLayer(turn({ cause: "upstream-budget-spent" }))).toBe("upstream");
+	});
+
 	it("keeps an exception in our code `ours` on a local model too: the visitor's machine did not throw it", () => {
 		expect(classifyFailureLayer(turn({ cause: "exception", isLocalModel: true }))).toBe("ours");
 	});

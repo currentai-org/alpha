@@ -5,8 +5,9 @@
  *   ours      our code or our timing: an exception we threw, a stall in one of our own steps (retrieval,
  *             a tool, the output screen), a stream we received and then lost, a guard that emptied the
  *             answer, or a failure nobody recorded a cause for
- *   upstream  the model host: a 429 or 5xx, no first chunk before our deadline, a stream it dropped, a
- *             connection it refused, or a model call that stalled with none of our steps running
+ *   upstream  the model host: a 429 or 5xx, a refusal of our key or its budget, no first chunk before our
+ *             deadline, a stream it dropped, a connection it refused, or a model call that stalled with none
+ *             of our steps running
  *   client    the visitor's side: they stopped the turn, their message was too long for the model, or
  *             the model is their own local endpoint and it did not answer
  *
@@ -23,6 +24,10 @@ export type FailureLayer = "ours" | "upstream" | "client";
 export type FailureCause =
 	/** The host answered 429 (failover.ts and the generation catch read it with isRateLimited). */
 	| "upstream-rate-limited"
+	/** The host refused the key we hold (401 or 403). */
+	| "upstream-key-refused"
+	/** The host refused because the key's budget is spent (402, or a refusal named budget_exceeded). */
+	| "upstream-budget-spent"
 	/** The host answered 5xx. */
 	| "upstream-http-5xx"
 	/** No lane sent a first chunk by its deadline (NoFirstChunkError). */
@@ -41,7 +46,7 @@ export type FailureCause =
 	| "output-screen-timeout"
 	/** The stream ended and nothing was written ("No output generated after streaming"). */
 	| "no-output"
-	/** Any other thrown error: a 4xx other than 429 (a request we built wrong, a key we hold), or a bug. */
+	/** Any other thrown error: a 4xx none of the above names (a request we built wrong), or a bug. */
 	| "exception";
 
 export interface FailureLayerInputs {
@@ -57,6 +62,8 @@ export interface FailureLayerInputs {
 /** Causes that mean the model's host did not deliver. On a local model that host is the visitor's. */
 const HOST_CAUSES: ReadonlySet<FailureCause> = new Set<FailureCause>([
 	"upstream-rate-limited",
+	"upstream-key-refused",
+	"upstream-budget-spent",
 	"upstream-http-5xx",
 	"upstream-no-first-chunk",
 	"upstream-dropped",

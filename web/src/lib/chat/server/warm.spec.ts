@@ -336,6 +336,25 @@ describe("warmModel — shared-model prewarm", () => {
 		expect(call?.[2].runbook).toContain("MISTRAL_CHAT_BASE_URL");
 	});
 
+	it.each([
+		[401, { error: { message: "secret-detail" } }, "our key refused", "Check that the key"],
+		[422, { error: { type: "budget_exceeded", message: "secret-detail" } }, "budget spent", "raise it"],
+	])(
+		"on HTTP %i the alert names the refusal and what to do, and never the gateway's own text",
+		async (status, body, label, action) => {
+			onRouter();
+			fetchMock.mockResolvedValue(new Response(JSON.stringify(body), { status }));
+			const { warmModel } = await import("./warm");
+			await warmModel();
+			const call = recordProbeMock.mock.calls.find(([key]) => key === "model:warm");
+			expect(call?.[1]).toBe(false);
+			expect(call?.[2].label).toContain(label);
+			expect(call?.[2].runbook).toContain(`HTTP ${status}`);
+			expect(call?.[2].runbook).toContain(action);
+			expect(JSON.stringify([call, loggerWarnMock.mock.calls])).not.toContain("secret-detail");
+		}
+	);
+
 	// The router's 30/min Large limit is shared with visitors' turns, so a busy minute answers the probe
 	// 429. That must not count toward the 3-in-a-row down alert, and must not clear it either.
 	it("records no model:warm verdict on a 429 (busy), and logs the leg as busy", async () => {
@@ -1219,6 +1238,20 @@ describe("warmTurnOutcomeRate — burn rate split by the layer each failed turn 
 		await run([row("complete", null, now(5)), row("error", "upstream", now(20))]);
 		expect(call("turn:harm-rate")?.[1]).toBe(false);
 		expect(call("turn:harm-rate")?.[2]).toMatchObject({ severity: "degraded" });
+	});
+
+	it("pages on our own failures while the gateway fails other turns, and does not raise visitor harm for them too", async () => {
+		await run([row("error", "upstream", now(20)), row("error", "ours", now(5))]);
+		expect(call("turn:outcome-rate")?.[1]).toBe(false);
+		expect(call("turn:harm-rate")).toBeUndefined();
+	});
+
+	it("each turn alert's query names the dataset this deployment logs to", async () => {
+		cfg.AXIOM_DATASET = "logs-of-this-deployment";
+		await run([row("complete", null, now(20))]);
+		for (const key of ["turn:outcome-rate", "turn:outcome-burn-slow", "turn:harm-rate", "turn:upstream-rate"])
+			expect(call(key)?.[2].runbook).toContain("['logs-of-this-deployment'] | where message == '[turn] outcome'");
+		delete cfg.AXIOM_DATASET;
 	});
 
 	it("counts a failure with NO layer (a row written before the column) as ours, so nothing unattributed drops out", async () => {

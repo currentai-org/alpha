@@ -57,6 +57,7 @@ import { embeddingModel, syftEnabled, syftRouter } from "$lib/chat/server/rag/en
 import { getDb } from "$lib/chat/server/db/client";
 import { logger } from "$lib/chat/server/logger";
 import { postChatCompletion } from "$lib/chat/server/chatRequest";
+import { gatewayRefusal } from "$lib/chat/server/endpoints/retryPolicy";
 
 /**
  * Every leg below throttles on real `Date.now()`, and the per-leg windows are short — 15s for db,
@@ -146,6 +147,19 @@ async function timedWarm(
 // Cost is ~1 generated token per throttle window.
 
 const MODEL_WARM_THROTTLE_MS = 30_000;
+/** What a refused key or a spent budget means for model:warm, and what to do about it. */
+const REFUSED = {
+	key: {
+		label: "our key refused",
+		runbook:
+			"Every turn through this gateway fails until it takes our key again. The gateway is up and the model is not at fault. Check that the key this deployment holds is the one the gateway issued and has not been revoked, expired or rotated; put the current one in the deployment's secrets and restart it.",
+	},
+	budget: {
+		label: "our key's budget spent",
+		runbook:
+			"Every turn through this gateway fails until the budget resets or is raised. The gateway is up and the model is not at fault. See what spent the budget, then ask whoever runs the gateway to raise it.",
+	},
+} as const;
 let lastModelWarmAt = 0;
 
 /** The lane a REAL default turn would use right now. `wireId` is the id sent on the wire, which is
@@ -233,7 +247,12 @@ export async function warmModel(): Promise<void> {
 	// A holder object, not a bare `let`: TS's control-flow analysis does not track assignment inside the
 	// callback below, so a plain `let served` reads as `never` at every use site after it.
 	type Served = { model?: string; provider?: string; backend?: string; cached?: boolean };
-	const cap: { served: Served | null; busy: boolean } = { served: null, busy: false };
+	type Refused = { reason: keyof typeof REFUSED; status: number };
+	const cap: { served: Served | null; busy: boolean; refused: Refused | null } = {
+		served: null,
+		busy: false,
+		refused: null,
+	};
 	const ok = await timedWarm(
 		"model",
 		async () => {
@@ -280,7 +299,13 @@ export async function warmModel(): Promise<void> {
 			// busy minute. It says the lane is up and says nothing about the model, so it is no verdict:
 			// logged as busy, kept out of model:warm's failure count below.
 			cap.busy = res.status === 429;
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			if (!res.ok) {
+				// Only the refusal's name is kept: the body can carry the key's alias and its spend.
+				const body = (await res.json().catch(() => null)) as { error?: { type?: unknown } } | null;
+				const reason = gatewayRefusal({ status: res.status, headers: res.headers, type: body?.error?.type });
+				if (reason) cap.refused = { reason, status: res.status };
+				throw new Error(`HTTP ${res.status}`);
+			}
 			// Read WHICH model answered, not just that something did. Same provenance the turn path uses
 			// (endpointOai.ts:96-98): the router's own header wins, the completion body's `model` is the
 			// fallback for hosts that send no header.
@@ -312,6 +337,7 @@ export async function warmModel(): Promise<void> {
 			backend: cap.served?.backend,
 			cached: cap.served?.cached,
 			...(cap.busy ? { busy: true } : {}),
+			...(cap.refused ? { refused: cap.refused.reason } : {}),
 		})
 	);
 	// Recording nothing leaves the failure count where it was, so three real failures still fire across
@@ -324,9 +350,10 @@ export async function warmModel(): Promise<void> {
 	// Coop probe: 3 consecutive failures before firing, which at the 30s throttle under the 60s cron is
 	// ~3 min for a sustained failure and never for an isolated blip (timeouts spread hours apart do not fire).
 	await recordProbe("model:warm", ok, {
-		label: "Served model endpoint",
-		runbook:
-			lane.name === "mistral"
+		label: cap.refused ? `Served model endpoint, ${REFUSED[cap.refused.reason].label},` : "Served model endpoint",
+		runbook: cap.refused
+			? `The gateway answered HTTP ${cap.refused.status}. ${REFUSED[cap.refused.reason].runbook}`
+			: lane.name === "mistral"
 				? `No model ⇒ no answer: every turn on the default model fails, since no picked model fails over to another (CUR-3936). The primary (${id}) is served through MISTRAL_CHAT_BASE_URL, the staging router (CUR-2928), not OPENAI_BASE_URL. Read the [warm] leg line's err and backend, then send one unique-prompt completion to that host with MISTRAL_CHAT_API_KEY and read the status: a 401/403 is the key, a 429 is the router's per-minute limit, a 5xx or timeout is the router or Mistral behind it. That host is the router operator's; La Plateforme's own key was retired on 2026-10-11, so pointing back at it is no rollback. MODEL_ALLOWLIST no longer chooses the picker on Vercel. The rollback is a code change: add the default to WITHDRAWN in web/config/picker.ts, which makes the next model in the list the default, and ship it to main as a hotfix. Auto already skips a model the busy mark has caught, with no deploy (modelBusy.ts).`
 				: `No model ⇒ no answer: every turn fails. Check OPENAI_BASE_URL/OPENAI_PROVIDER and that MODEL_ALLOWLIST still names a served checkpoint — a CSCS rotation is the failure we have actually seen (CUR-73), and it presents as this leg going red with the gateway itself healthy. Confirm against the gateway's own catalog (\`GET $OPENAI_BASE_URL/models\`) before changing anything: an allowlist naming nothing in the live catalog fails loud by design and does NOT widen to the full catalog. There is one lane now (CUR-243 collapsed the Apertus 1.5 substitution), so \`lane=${lane.name}\` is informational — if it ever reads anything else, a substitution came back and this probe needs to follow it.`,
 	});
@@ -905,14 +932,20 @@ export async function warmErrorRate(): Promise<void> {
 //   turn:outcome-burn-slow  ours, slow burn          DEGRADED
 //   turn:harm-rate          everything but client    DEGRADED — visitors got no answer, whoever's fault
 //   turn:upstream-rate      upstream, per model      DEGRADED — names the partner hosts not answering
+// The last two and model:warm share one incident (alertIncident.ts), so one gateway fault posts once.
 const TURN_OUTCOME_PROBE_THROTTLE_MS = 60_000; // every cron tick: the fast rule's short window is 5 minutes
 const TURN_OUTCOME_RETENTION_MS = 48 * 60 * 60_000;
-const TURN_OUTCOME_RUNBOOK =
-	"A sustained share of real turns failed in OUR pipeline (failureLayer=ours: an exception in our code, a stall in one of our steps, a guard that emptied the answer, or a failure with no recorded cause) — not a model host, those are on turn:upstream-rate. In Axiom: ['aipotluck'] | where message == '[turn] outcome' and failureLayer == 'ours' | summarize count() by failureCause, model. `exception` → join 'Error in conversation stream' by request_id; `empty` → compare answerChars against modelChars (the honesty guard's sources pointer standing in for a blank answer); `watchdog-our-step` → the retrieval, search or tool step that stalled. Then PostHog error tracking.";
-const TURN_HARM_RUNBOOK =
-	"A sustained share of visitors got no answer after our own lane failover, in any layer but their own. Read turn:upstream-rate and turn:outcome-rate first: this one fires when neither alone explains it, or both together do. In Axiom, `fallback` on the [turn] outcome line says whether a backup lane was tried (tried), existed but could not act (available), or was never configured (none).";
-const TURN_UPSTREAM_RUNBOOK =
-	"These model hosts are failing their turns (failureLayer=upstream: 429, 5xx, no first chunk, a dropped stream, or a stall with only the model call running). Not our code. Check the model's status page and the router's (`pnpm models:matrix` for which host serves it); a partner benchmark saturating a pool shows as 429s and silent turns on that model alone. Auto already steers around a busy model (modelBusy.ts).";
+/** A query over the turns, naming the dataset this deployment's own logs go to. */
+const turnsQuery = (rest: string): string => {
+	const dataset = firstKey(["AXIOM_DATASET"], "axiomDataset", { allowEmpty: true }) || "your-dataset";
+	return `In Axiom: ['${dataset}'] | where message == '[turn] outcome' and ${rest}.`;
+};
+const turnOutcomeRunbook = () =>
+	`A sustained share of real turns failed in OUR pipeline (failureLayer=ours: an exception in our code, a stall in one of our steps, a guard that emptied the answer, or a failure with no recorded cause) — not a model host, those are on turn:upstream-rate. ${turnsQuery("failureLayer == 'ours' | summarize count() by failureCause, model")} \`exception\` → join 'Error in conversation stream' by request_id; \`empty\` → compare answerChars against modelChars (the honesty guard's sources pointer standing in for a blank answer); \`watchdog-our-step\` → the retrieval, search or tool step that stalled. Then PostHog error tracking.`;
+const turnHarmRunbook = () =>
+	`A sustained share of visitors got no answer after our own lane failover, and neither our pipeline nor the model probe explains it. ${turnsQuery("isnotempty(failureLayer) and failureLayer != 'client' | summarize count() by failureLayer, failureCause, fallback, model")} \`fallback\` says whether a backup lane was tried (tried), existed but could not act (available), or was never configured (none).`;
+const turnUpstreamRunbook = () =>
+	`These model hosts are failing their turns (failureLayer=upstream). Not our code. ${turnsQuery("failureLayer == 'upstream' | summarize count() by failureCause, model")} \`upstream-key-refused\` → the gateway refuses our key: check the key this deployment holds. \`upstream-budget-spent\` → the key's budget is used up: ask whoever runs the gateway to raise it. Anything else (429, 5xx, no first chunk, a dropped stream, a stall) → the model's status page and the router's (\`pnpm models:matrix\` for which host serves it); a partner benchmark saturating a pool shows as 429s and silent turns on that model alone. Auto already steers around a busy model (modelBusy.ts).`;
 let lastTurnOutcomeProbeAt = 0;
 
 /** Record one burn-rate probe, or nothing when its verdict is no-verdict/hold — a healthy zero would
@@ -969,24 +1002,27 @@ export async function warmTurnOutcomeRate(): Promise<void> {
 	);
 	await recordBurnProbe("turn:outcome-rate", [ours.fast], {
 		label: "Turn failure rate (our pipeline)",
-		runbook: TURN_OUTCOME_RUNBOOK,
+		runbook: turnOutcomeRunbook(),
 	});
 	await recordBurnProbe("turn:outcome-burn-slow", [ours.slow], {
 		label: "Turn failure rate over 6h (our pipeline)",
-		runbook: TURN_OUTCOME_RUNBOOK,
+		runbook: turnOutcomeRunbook(),
 		severity: "degraded",
 	});
-	await recordBurnProbe("turn:harm-rate", [harm.fast, harm.slow], {
-		label: "Visitors left without an answer",
-		runbook: TURN_HARM_RUNBOOK,
-		severity: "degraded",
-	});
+	// Failures in our own code already have their own alert above, so they don't raise this one too.
+	if (ours.fast.kind !== "over") {
+		await recordBurnProbe("turn:harm-rate", [harm.fast, harm.slow], {
+			label: "Visitors left without an answer",
+			runbook: turnHarmRunbook(),
+			severity: "degraded",
+		});
+	}
 	if (upstream.health !== null) {
 		await recordProbe("turn:upstream-rate", upstream.health, {
 			label: upstream.over.length
 				? `Model hosts failing turns (${upstream.over.join(", ")})`
 				: "Model hosts failing turns",
-			runbook: TURN_UPSTREAM_RUNBOOK,
+			runbook: turnUpstreamRunbook(),
 			severity: "degraded",
 		});
 	}
