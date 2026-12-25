@@ -87,6 +87,17 @@ export function isBodyBudgetRefusal(err: unknown): boolean {
 	return gatewayErrorCode(err) === undefined && type === "budget_exceeded";
 }
 
+/**
+ * The host refused the call for the key we hold, not for the model or the request: the key itself (401,
+ * 403), or its budget (402, or a refusal named `budget_exceeded` whatever its status). Every turn on that
+ * key fails until someone fixes the key or the budget. Null for any other failure.
+ */
+export function gatewayRefusal(err: unknown): "key" | "budget" | null {
+	const status = statusOf(err);
+	if (status === 402 || isGatewayBudgetSpent(err)) return "budget";
+	return status === 401 || status === 403 ? "key" : null;
+}
+
 /** The whole seconds the host asked us to wait, or undefined when it named no wait. */
 export function retryAfterSeconds(err: unknown): number | undefined {
 	const ms = retryAfterMs(err);

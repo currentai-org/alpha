@@ -1,15 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // alerting.recordProbe reads/writes the alert_state row through getDb() (drizzle) and POSTs via fetch.
-// Mock the DB with an in-memory single-row store, stub fetch, and stub firstKey to a fixed webhook so we
+// Mock the DB with an in-memory store, stub fetch, and stub firstKey to a fixed webhook so we
 // can assert the fire/debounce/recover transitions without a real Postgres or a real Slack call. The real
 // schema (a pure table def, no connection) is used so drizzle's eq() works; only the db CLIENT is mocked.
 const rows = new Map<string, Record<string, unknown>>();
+/** The key values a drizzle `eq` or `inArray` condition carries. */
+const keysIn = (node: unknown): string[] => {
+	if (Array.isArray(node)) return node.flatMap(keysIn);
+	if (typeof node !== "object" || node === null) return [];
+	if ("queryChunks" in node) return keysIn(node.queryChunks);
+	return "encoder" in node && "value" in node ? [String(node.value)] : [];
+};
 vi.mock("$lib/chat/server/db/client", () => ({
 	getDb: () => ({
 		select: () => {
-			const all = () => Promise.resolve([...rows.values()]);
-			return { from: () => Object.assign(all(), { where: all }) };
+			const where = (condition: unknown) =>
+				Promise.resolve(keysIn(condition).flatMap((k) => (rows.has(k) ? [rows.get(k)] : [])));
+			return { from: () => ({ where }) };
 		},
 		insert: () => ({
 			values: (v: { key: string }) => ({
@@ -24,6 +32,10 @@ vi.mock("$lib/chat/server/db/client", () => ({
 			}),
 		}),
 	}),
+}));
+
+vi.mock("$lib/chat/server/db/advisoryLock", () => ({
+	withAdvisoryLock: <T>(_name: string, fn: () => Promise<T>) => fn(),
 }));
 
 const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
@@ -174,6 +186,45 @@ describe("recordProbe", () => {
 
 		await recordProbe(KEY, true, opts); // already healthy → silent
 		expect(slackCalls()).toHaveLength(1);
+	});
+});
+
+describe("probes that share the answers incident", () => {
+	const model = { label: "Served model endpoint", runbook: "check the key." };
+	const harm = { label: "Visitors left without an answer", runbook: "look.", severity: "degraded" as const };
+
+	it("three failing probes post one message, from the first to fire", async () => {
+		for (let i = 0; i < 5; i++) {
+			await recordProbe("model:warm", false, model);
+			await recordProbe("turn:upstream-rate", false, harm);
+			await recordProbe("turn:harm-rate", false, harm);
+		}
+		expect(slackCalls()).toHaveLength(1);
+		expect(bodyOf(0)).toContain("Served model endpoint DOWN (3 consecutive failed health probes). check the key.");
+	});
+
+	it("a probe of our own code still posts while the incident is open", async () => {
+		for (let i = 0; i < 3; i++) await recordProbe("model:warm", false, model);
+		for (let i = 0; i < 3; i++) await recordProbe("turn:outcome-rate", false, opts);
+		expect(slackCalls()).toHaveLength(2);
+	});
+
+	it("posts one recovery once 15 minutes pass with no failure, and keeps the model heartbeat to healthy probes", async () => {
+		vi.useFakeTimers();
+		try {
+			for (let i = 0; i < 3; i++) await recordProbe("model:warm", false, model);
+			expect(heartbeatCalls()).toHaveLength(0);
+			await recordProbe("model:warm", true, model);
+			expect(slackCalls()).toHaveLength(1);
+			vi.setSystemTime(Date.now() + 15 * 60_000);
+			await recordProbe("model:warm", true, model);
+			await recordProbe("model:warm", true, model);
+			expect(slackCalls()).toHaveLength(2);
+			expect(bodyOf(1)).toContain("Model answers recovered");
+			expect(heartbeatCalls()).toHaveLength(3);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 
