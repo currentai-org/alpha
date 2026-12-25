@@ -24,10 +24,10 @@ web="$here/../../web"
 	echo "pull: run 'pnpm install --frozen-lockfile' in web/ first" >&2
 	exit 1
 }
-export INIT_CWD=$PWD
+caller=$PWD
 # Node's fetch ignores HTTPS_PROXY unless this is set.
 if [ -n "${HTTPS_PROXY:-${https_proxy:-}}" ]; then
 	export NODE_USE_ENV_PROXY=1 NODE_OPTIONS="${NODE_OPTIONS:-} --disable-warning=UNDICI-EHPA"
 fi
 cd "$web"
-exec node_modules/.bin/vite-node --config "$here/vite.config.mjs" --options.transformMode.ssr='/.*/' src/lib/kitchenSink/pullMain.ts -- "$@"
+exec node_modules/.bin/vite-node --config "$here/vite.config.mjs" --options.transformMode.ssr='/.*/' src/lib/kitchenSink/pullMain.ts -- "$caller" "$@"
