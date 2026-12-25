@@ -82,7 +82,7 @@ so the demonstration does without it and runs those six on or off.
 - [x] Flag schema, draft adapter spec, ten seed blocks, demo profile, request queue.
 - [ ] Read and date every upstream licence (`license_checked`). SEA-LION v4.8 sits on a Nemotron base
       whose licence is not OSI-approved, which the PRD's "OSI-approved only" rule would exclude. Coop's
-      licence is not recorded yet.
+      is Apache-2.0, though no person has dated it yet.
 - [ ] Agree the open contribution model, and its assumptions A1 to A10
       ([adapter spec](spec/adapter-spec.md#open-assumptions)).
 - [x] Settle the name before the split, while renaming is cheap: Pantry (was Kitchen Sink).

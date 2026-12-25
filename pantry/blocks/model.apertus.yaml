@@ -16,4 +16,4 @@ alpha:
   models: [swiss-ai/apertus-v1.5-70b]
 requires: []
 ttl_days: 30
-notes: Enabled today by web/config/picker.ts and MODEL_ALLOWLIST, not by a flag, so it cannot be dark yet.
+notes: Enabled today by web/config/picker.ts and MODEL_ALLOWLIST, not by a flag, so it cannot be dark yet. Licence unsettled, so profiles keep this off. The weights are tagged Apache-2.0, but downloading them also requires accepting an Acceptable Use Policy with an indemnity and terms to pass on when redistributing. Settle this before a release includes it.

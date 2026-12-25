@@ -5,8 +5,8 @@ summary: ROOST's Coop review and moderation service, the default content and chi
 status: seed
 upstream:
   project: roostorg/coop
-  url: https://github.com/roostorg
-  license: NOASSERTION
+  url: https://github.com/roostorg/coop
+  license: Apache-2.0
   license_checked: null
 alpha:
   flags: []
