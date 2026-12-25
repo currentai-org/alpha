@@ -53,7 +53,7 @@ export const Block = z.strictObject({
 		/** The selfhost/compose.yaml profile that runs the upstream service. */
 		selfhost_profile: z.string().optional()
 	}),
-	/** Blocks that must be served whenever this one is. */
+	/** Blocks that must be served whenever this one is dark or served. */
 	requires: z.array(z.string().regex(BLOCK_ID)),
 	/** How often, in days, the block is re-tested against a new upstream version. */
 	ttl_days: z.number().int().positive(),
