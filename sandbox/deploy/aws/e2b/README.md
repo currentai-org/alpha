@@ -89,17 +89,18 @@ stack's parameter. Then:
 
 ## Template builds from CI
 
-`.github/workflows/agent-service-deploy.yml` rebuilds the template when run with `build_template`, assuming a role
+`.github/workflows/agent-service-deploy.yml` rebuilds the template on every production run and on a preview run with
+`build_template`; a host already on that image builds nothing. It assumes a role
 from `ci-role/`: `<prefix>-ci-develop` for the develop host and `<prefix>-ci-production` for production's (`alpha-e2b` unless `e2b_name_prefix` says otherwise).
 `ci-role/` has its own state in the same bucket, so a cutover's `tofu destroy` never takes the roles, and it finds
 hosts by tag, so a new host needs no change there. `deploy/aws/standup/step1-ci-roles.sh` applies it.
 
-A change to the template's build inputs needs such a run after its merge: for preview from `main`, then for production
-on the first `v*` tag that has the change, since the job builds the tag it runs on. The job only warns when it rebuilds
-nothing, and nothing flags a host that wasn't rebuilt, so read "ready in" and "smoke: ok" in each run's log.
+After a change to the template's build inputs merges, preview needs such a run from `main`. That job only warns when it
+fails, so read "ready in" and "smoke: ok" in its log.
 
 On a stack that sets `sandbox_image`, the host-config association rebuilds the template from that image within 30
-minutes, undoing the CI build. There, apply the stack with the new image as well.
+minutes, undoing the CI build. There, apply the stack with the new image as well. A production run stays red (the
+"Production's sandbox template is this release's" job) until the host has the release's image before the run starts.
 
 ## Changing the hugepage count
 

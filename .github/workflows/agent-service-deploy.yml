@@ -17,7 +17,8 @@ name: the sandbox service deploy
 #
 # A push to main that changes sandbox/ deploys the develop stack, so a web change that calls a new sandbox tool
 # never meets a develop the sandbox service without it. This workflow is the stack's one deploy source: the private
-# repository's copy runs by hand only and is being deleted. production still deploys only by hand, on a v* tag.
+# repository's copy runs by hand only and is being deleted. deploy.yml starts a production run on each release tag,
+# once the web app serves that release.
 on:
   push:
     branches: [main]
@@ -39,7 +40,7 @@ on:
         options: [preview, production]
         default: preview
       build_template:
-        description: "Also rebuild and smoke the E2B sandbox template on the target's host first"
+        description: "Also rebuild and smoke the E2B sandbox template on the target's host first (production always checks it)"
         type: boolean
         default: false
 
@@ -57,9 +58,12 @@ env:
 jobs:
   # build-on-host.sh reaches the host over `aws ssm send-command`, so the E2B team key never leaves the host. Each
   # environment's host is an Auto Scaling group of one (E2B_HOST_GROUP_*), and the job looks up its InService
-  # instance at run time. Warn-only: a failed build is a ::warning and the deploy still runs.
+  # instance at run time. Warn-only: a failed build is a ::warning and the deploy still runs. A host already on this
+  # tree's image builds nothing, so a production run always asks, and template-check reads the answer.
   template:
-    if: inputs.build_template
+    if: inputs.build_template || inputs.target == 'production'
+    outputs:
+      state: ${{ steps.build.outputs.state }} # current, rebuilt, or empty when the host did not take the image
     environment: ${{ inputs.target == 'production' && 'production' || 'agent-develop' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75 # build-on-host.sh's SSM command has an hour's executionTimeout
@@ -104,6 +108,7 @@ jobs:
           mask-aws-account-id: true
 
       - name: Build and smoke the template on the host
+        id: build
         if: steps.want.outputs.build == 'true'
         env:
           GROUP: ${{ steps.want.outputs.group }}
@@ -120,9 +125,14 @@ jobs:
             *) echo "::warning::No InService instance in $GROUP ($TARGET), so the template was not rebuilt."; exit 0 ;;
           esac
           rc=0
-          sandbox/deploy/e2b-template/build-on-host.sh "$INSTANCE" '' || rc=$?
+          sandbox/deploy/e2b-template/build-on-host.sh "$INSTANCE" '' > "$RUNNER_TEMP/build.log" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/build.log"
           if [ "$rc" != 0 ]; then
             echo "::warning::The E2B template build or smoke failed on $INSTANCE ($TARGET), exit $rc; the deploy runs anyway."
+          elif grep -q 'building template' "$RUNNER_TEMP/build.log"; then # host-template.sh prints it before a build
+            echo "state=rebuilt" >> "$GITHUB_OUTPUT"
+          else
+            echo "state=current" >> "$GITHUB_OUTPUT"
           fi
           exit 0
 
@@ -309,6 +319,30 @@ jobs:
           fi
           jq -n --arg t "🔴 agent-service AWS $STACK stack (alpha) — $what"$'\n\n'"$RUN_URL" '{text: $t}' \
             | curl -sS --fail -X POST "$SLACK_ALERT_WEBHOOK" -H "content-type: application/json" -d @-
+
+  # A production host builds its template from the image its stack was last applied with (sandbox_image), every 30
+  # minutes. When this release's image is another one, the build above lasts only until that next run, so the run goes
+  # red until a person applies the stack. The service is deployed either way.
+  template-check:
+    name: Production's sandbox template is this release's
+    needs: [template, deploy]
+    if: ${{ !cancelled() && inputs.target == 'production' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          STATE: ${{ needs.template.outputs.state }}
+        run: |
+          case "$STATE" in
+            current) echo "The production host already had this release's template." ;;
+            rebuilt)
+              echo "::error::The production host was on another template, and will go back to it within 30 minutes if its stack is pinned to that image. Apply the stack from this tag (deploy/aws/standup/step2-e2b-host.sh), then re-run all jobs."
+              exit 1 ;;
+            *)
+              echo "::error::The production host did not take this release's template: read the template job's warning."
+              exit 1 ;;
+          esac
 
   # The sandbox contract suite (sandbox/api/test_sandbox_backend_contract.py) on the develop E2B host, over SSM
   # like the template build, after every develop deploy and nightly. Never on production: the suite creates and kills sandboxes.
