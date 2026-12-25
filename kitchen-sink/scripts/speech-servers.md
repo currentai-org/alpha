@@ -44,6 +44,18 @@ Those are each server's defaults, so the times compare the servers as people wou
 
 `--convert` matters for whisper.cpp: browsers record WebM or MP4, and without it the server reads neither.
 
+## What it printed
+
+Run on 2026-12-25 with the settings above, on four cores of an Intel Xeon at 2.10 GHz:
+
+| Server                 | Transcript                                     | Seconds (three requests) | Median |
+| ---------------------- | ---------------------------------------------- | ------------------------ | ------ |
+| whisper-asr-webservice | "The quick brown fox jumps over the lazy dog." | 1.26, 0.61, 0.64         | 0.64   |
+| whisper.cpp            | "A quick brown fox jumps over a lazy dog."     | 1.34, 1.09, 1.14         | 1.14   |
+
+Both gave the same transcripts for the recording as WebM. One short synthesized sentence shows that the
+swap works; it is too little to say which server is more accurate.
+
 ## The recording
 
 `web/e2e/scenarios/fixtures/dictation-phrase.wav`, 3.5 seconds: espeak-ng, a speech synthesizer, reading
