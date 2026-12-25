@@ -99,6 +99,20 @@ IMAGES = {
 
 NO_RECIPE = "No recipe yet: how upstream builds this image has not been worked out, so this script cannot build it on any machine"
 
+# The only texts the results give for an image that was tried and not built. What the tools themselves said goes
+# to the terminal and never into the results, which are published: an error can quote a proxy's address or login.
+REASONS = {
+    "builder": "an empty BuildKit builder could not be created",
+    "not empty": "the new builder's cache was not empty",
+    "source": "its source could not be fetched",
+    "dockerfile": "the Dockerfile its recipe names is not in the source",
+    "network": "a step could not download something it needs",
+    "step": "a step failed",
+    "build": "the build stopped outside any step",
+    "cached": "a step came from a cache, so the time would not count",
+    "docker": "a docker command failed",
+}
+
 # Fixed files, so two runs measure the same download.
 SPEED_FILES = {
     "Docker Hub": ("library/python", "sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e"),
@@ -106,45 +120,61 @@ SPEED_FILES = {
 }
 
 
+class NotBuilt(RuntimeError):
+    """An image that was not built: a key of REASONS for the results, and the tools' own words for the terminal."""
+
+    def __init__(self, why, detail="", step="", steps=()):
+        super().__init__(detail)
+        self.recorded = REASONS[why] + (f": `{step}`" if step else "")
+        self.steps = list(steps)
+
+
 class CommandFailed(RuntimeError):
     pass
 
 
 def run(*cmd):
-    """The command's output. A failure reports what it printed, never its arguments: they can hold a proxy login."""
+    """The command's output. A failure holds what it printed, cleaned whole, never its arguments."""
     result = subprocess.run([str(c) for c in cmd], check=False, text=True, capture_output=True)
     if result.returncode:
-        raise CommandFailed(f"`{cmd[0]}` exited {result.returncode}: {result.stderr.strip()[-600:]}")
+        raise CommandFailed(redact(f"`{cmd[0]}` exited {result.returncode}: {result.stderr.strip()}"))
     return result.stdout.strip()
 
 
 def proxy_secrets():
-    """Every text that would give away the proxy settings, longest first."""
-    found = set()
+    """What would give away the proxy settings: texts to remove anywhere, and names to remove as whole words."""
+    anywhere, names = set(), set()
     for key, value in os.environ.items():
         if not value or key.upper() not in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
             continue
-        found.add(value)
-        if key.upper() != "NO_PROXY":
-            address = value.split("://", 1)[-1].rstrip("/")
-            login, _, host = address.rpartition("@")
-            user, _, password = login.partition(":")
-            found |= {address, host, login, password, urllib.parse.unquote(login), urllib.parse.unquote(password)}
-            # A user name can be an ordinary word, so only one long enough not to blank out other text.
-            found |= {name for name in (user, urllib.parse.unquote(user)) if len(name) > 3}
-    return sorted(found - {""}, key=len, reverse=True)
+        anywhere.add(value)
+        if key.upper() == "NO_PROXY":
+            names |= {entry.strip().lstrip("*.") for entry in value.split(",")}
+            continue
+        address = value.split("://", 1)[-1].rstrip("/")
+        login, _, host = address.rpartition("@")
+        user, _, password = login.partition(":")
+        anywhere |= {address, host, login, password, urllib.parse.unquote(login), urllib.parse.unquote(password)}
+        names |= {user, urllib.parse.unquote(user), re.sub(r":\d+$", "", host).strip("[]")}
+    return anywhere - {""}, {n for n in names if re.search(r"\w", n)}
 
 
 def redact(value):
-    """The value with the proxy settings, and the login in any address, taken out of every text in it."""
+    """The value with the proxy settings, and the login in any address, taken out of every text in it.
+
+    Give it whole texts and cut them afterwards: half a password matches nothing.
+    """
     if isinstance(value, dict):
         return {k: redact(v) for k, v in value.items()}
     if isinstance(value, list):
         return [redact(v) for v in value]
     if not isinstance(value, str):
         return value
-    for secret in proxy_secrets():
+    anywhere, names = proxy_secrets()
+    for secret in sorted(anywhere, key=len, reverse=True):
         value = value.replace(secret, "[proxy]")
+    for name in sorted(names, key=len, reverse=True):
+        value = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "[proxy]", value, flags=re.I)
     return re.sub(r"(\w://)[^\s/@]+@", r"\1[login]@", value)
 
 
@@ -186,7 +216,8 @@ def network():
         try:
             out[name] = download_speed(source)
         except (OSError, KeyError, StopIteration, ValueError) as e:
-            out[name] = {"not_measured": str(e)}
+            print(redact(f"download from {name}: {e}"), file=sys.stderr)
+            out[name] = {"not_measured": "the download failed"}
     return out
 
 
@@ -204,14 +235,6 @@ def machine():
     info["buildx"] = run("docker", "buildx", "version").split()[1]
     info["disk_free_gb"] = round(shutil.disk_usage(ROOT).free / 1e9)
     return info
-
-
-class BuildFailed(RuntimeError):
-    """A build that stopped, with the steps that did finish."""
-
-    def __init__(self, reason, steps):
-        super().__init__(reason)
-        self.steps = steps
 
 
 class Builder:
@@ -238,15 +261,17 @@ class Builder:
             try:
                 run(*cmd)
                 inspect = run("docker", "buildx", "inspect", self.name, "--bootstrap")
-            except BaseException:
+            except BaseException as e:
                 self.__exit__()
+                if isinstance(e, CommandFailed):
+                    raise NotBuilt("builder", str(e)) from e
                 raise
         self.version = re.search(r"BuildKit version:\s*(\S+)", inspect).group(1)
         # The claim the whole measurement rests on, so check it rather than assume it.
         used = run("docker", "buildx", "du", "--builder", self.name, "--format", "{{.ID}}")
         if used:
             self.__exit__()
-            raise RuntimeError(f"the new builder's cache is not empty: {used}")
+            raise NotBuilt("not empty", used)
         return self
 
     def __exit__(self, *_):
@@ -298,7 +323,7 @@ def events(lines):
 
 
 def why_failed(lines):
-    """The step that failed first, with the first and last error it printed."""
+    """The build's failure as NotBuilt's arguments: the reason, everything the first step to fail printed, and the step."""
     output, failed = {}, None
     for event in events(lines):
         for entry in event.get("logs") or []:
@@ -308,10 +333,12 @@ def why_failed(lines):
             if v.get("error") and "context canceled" not in v["error"] and failed is None:
                 failed = v
     if failed is None:
-        return "the build failed: " + " ".join(lines[-3:])[-400:]
-    printed = "".join(output.get(failed["digest"], [])).splitlines() or [failed["error"]]
-    errors = [l for l in printed if re.search(r"error|failed|^E:|denied|forbidden", l, re.I)] or printed
-    return f"step `{failed['name'][:120]}` failed: " + " / ".join(dict.fromkeys(l.strip()[:200] for l in (errors[0], errors[-1])))
+        return "build", "\n".join(lines[-20:]), ""
+    printed = "".join(output.get(failed["digest"], [])) + failed["error"]
+    refused = r"403 Forbidden|Could not resolve|Could not connect|Unable to connect|Temporary failure|no such host|dial tcp|connection refused"
+    # Its place in the Dockerfile and its instruction, which say which step it was without quoting any of it.
+    place = re.match(r"\[(?:[\w.-]+ )?\d+/\d+\] [A-Z]+\b", failed["name"])
+    return "network" if re.search(refused, printed, re.I) else "step", f"{failed['name']}\n{printed}", place.group() if place else ""
 
 
 def parse_steps(lines):
@@ -326,7 +353,7 @@ def parse_steps(lines):
             if v.get("error"):
                 failed.add(v["digest"])
             if v.get("cached"):
-                raise RuntimeError(f"a step came from a cache: {v['name']}")
+                raise NotBuilt("cached", v["name"])
             if v.get("started") and v.get("completed"):
                 spans.setdefault(v["digest"], {})[v["started"]] = v["completed"]
 
@@ -345,7 +372,7 @@ def parse_steps(lines):
 
 
 def build(image_id, spec, args):
-    """One build from nothing: {seconds, image_bytes, steps, ...}. Raises RuntimeError with the reason it failed."""
+    """One build from nothing: {seconds, image_bytes, steps, ...}. Raises NotBuilt or CommandFailed when it fails."""
     tag = f"build-timing/{image_id.replace('/', '-')}:{uuid.uuid4().hex[:8]}"
     with tempfile.TemporaryDirectory() as t, Builder(args.ca_bundle) as builder:
         tmp = pathlib.Path(t)
@@ -358,14 +385,14 @@ def build(image_id, spec, args):
                 run("git", "-C", context, "fetch", "-q", "--depth", "1", spec["git"], spec["ref"])
                 run("git", "-C", context, "checkout", "-q", "FETCH_HEAD")
             except CommandFailed as e:
-                raise RuntimeError(f"could not fetch {spec['git']} at {spec['ref']}: {e}") from e
+                raise NotBuilt("source", str(e)) from e
             fetch_s = time.monotonic() - start
             steps.append({"name": "fetch the source", "start": 0, "seconds": round(fetch_s, 2)})
         else:
             context, fetch_s = ROOT / spec["local"], 0
         dockerfile = context / spec["dockerfile"]
         if not dockerfile.exists():
-            raise RuntimeError(f"no {spec['dockerfile']} in {spec.get('git', context)}")
+            raise NotBuilt("dockerfile", spec["dockerfile"])
         cmd = ["docker", "buildx", "build", "--builder", builder.name, "--progress", "rawjson", "--provenance=false", "--load", "-t", tag]
         for key, value in spec.get("args", {}).items():
             cmd += ["--build-arg", f"{key}={value}"]
@@ -386,7 +413,7 @@ def build(image_id, spec, args):
             seconds = time.monotonic() - start
             log = result.stderr.splitlines()
             if result.returncode:
-                raise BuildFailed(why_failed(log), steps + parse_steps(log))
+                raise NotBuilt(*why_failed(log), steps + parse_steps(log))
             size = int(run("docker", "image", "inspect", tag, "--format", "{{.Size}}"))
             for step in parse_steps(log):
                 steps.append({**step, "start": round(step["start"] + fetch_s, 2)})
@@ -500,12 +527,12 @@ def main():
                 print(f"{image_id}: build {n + 1} of {args.runs}", file=sys.stderr, flush=True)
                 try:
                     entry["runs"].append(build(image_id, spec, args))
-                except RuntimeError as e:
+                except (NotBuilt, CommandFailed) as e:
                     # One failure voids the image: a median over the runs that happened to work would mislead.
                     failed, entry["runs"] = True, []
                     entry["finished_steps"] = getattr(e, "steps", [])
-                    entry["not_built"] = redact(re.sub(r"\s+", " ", str(e)).strip()).replace("|", "\\|")
-                    print(f"  {entry['not_built']}", file=sys.stderr)
+                    entry["not_built"] = getattr(e, "recorded", REASONS["docker"])
+                    print(f"  {entry['not_built']}\n{redact(str(e))[-4000:]}", file=sys.stderr)
                     break
                 print(f"  {entry['runs'][-1]['seconds']} s", file=sys.stderr, flush=True)
         of_profile = [i for i in data["images"] if i["blocks"]]
