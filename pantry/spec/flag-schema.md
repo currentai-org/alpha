@@ -44,7 +44,7 @@ alpha:
     optional: [READ_ALOUD_BASE_URL]
   models: []                 # model ids, for model blocks
   # selfhost_profile: <name> # optional: a selfhost/compose.yaml profile
-requires: []                 # blocks that must be served with this one
+requires: []                 # blocks that must be served before this one is dark or on
 ttl_days: 30                 # re-test interval against new upstream versions
 notes: Optional.
 ```
@@ -72,8 +72,14 @@ Errors (the profile cannot deploy as written):
 - `dark` on a block with no Alpha flag
 - a deployed block with required env unset
 - a served block whose `requires` are not served
+- a dark block whose `requires` are not served (dark is not enough)
 - two blocks that want one Alpha flag both on and off
+- a dark block that shares an Alpha flag with any other dark or off block
 - an evicted block that is not off
+
+Together these keep a promise: if a profile resolves with no errors, it still does after any one `dark`
+block is switched on. The cost is that a block and the block it requires cannot both be dark. Serve the
+dependency first, then add the dependent block as dark.
 
 Warnings: `off` on a flagless block, where only unsetting its env or leaving its model out of the
 allowlist keeps it off.

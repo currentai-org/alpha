@@ -109,6 +109,68 @@ describe('resolveProfile', () => {
 		]);
 	});
 
+	it('refuses a dark block whose dependency is off, because switching it on would fail', () => {
+		const blocks = [block('a.x', { requires: ['a.y'] }, ['f-x']), block('a.y', {}, ['f-y'])];
+		expect(resolveProfile(profile({ 'a.x': 'dark', 'a.y': 'off' }), blocks, {}).errors).toEqual([
+			'a.x: dark, but switching it on needs a.y served, and it is off'
+		]);
+	});
+
+	it('refuses a dark block that shares an Alpha flag with an off block', () => {
+		const blocks = [block('a.x', {}, ['shared']), block('a.y', {}, ['shared'])];
+		expect(resolveProfile(profile({ 'a.x': 'dark', 'a.y': 'off' }), blocks, {}).errors).toEqual([
+			'flag shared: held back by a.x, a.y, so a.x is dark but cannot be switched on alone'
+		]);
+	});
+
+	it('refuses a dark block whose dependency is only dark and accepts it once the dependency is on', () => {
+		const blocks = [block('a.x', { requires: ['a.y'] }, ['f-x']), block('a.y', {}, ['f-y'])];
+		expect(resolveProfile(profile({ 'a.x': 'dark', 'a.y': 'dark' }), blocks, {}).errors).toEqual([
+			'a.x: dark, but switching it on needs a.y served, and it is dark'
+		]);
+		expect(resolveProfile(profile({ 'a.x': 'dark', 'a.y': 'on' }), blocks, {}).errors).toEqual([]);
+	});
+
+	it('refuses two dark blocks that share an Alpha flag, because neither can be switched on alone', () => {
+		const blocks = [block('a.x', {}, ['shared']), block('a.y', {}, ['shared'])];
+		expect(resolveProfile(profile({ 'a.x': 'dark', 'a.y': 'dark' }), blocks, {}).errors).toEqual([
+			'flag shared: held back by a.x, a.y, so a.x, a.y are dark but cannot be switched on alone'
+		]);
+	});
+
+	it('still resolves after any one dark block is switched on, for every small profile that resolves', () => {
+		// Every three-block profile over two flags: each block's state, flag and requires.
+		const ids = ['a.x', 'a.y', 'a.z'];
+		const options = ids.map((id) => {
+			const [p, q] = ids.filter((other) => other !== id);
+			return (['off', 'dark', 'on'] as const).flatMap((state) =>
+				[[], ['f'], ['g']].flatMap((flags) =>
+					[[], [p], [q], [p, q]].map((requires) => ({
+						state,
+						block: block(id, { requires }, flags)
+					}))
+				)
+			);
+		});
+		const broken: string[] = [];
+		let switched = 0;
+		for (const x of options[0])
+			for (const y of options[1])
+				for (const z of options[2]) {
+					const blocks = [x.block, y.block, z.block];
+					const flags = { 'a.x': x.state, 'a.y': y.state, 'a.z': z.state };
+					if (resolveProfile(profile(flags), blocks, {}).errors.length) continue;
+					for (const [id, state] of Object.entries(flags)) {
+						if (state !== 'dark') continue;
+						switched++;
+						const { errors } = resolveProfile(profile({ ...flags, [id]: 'on' }), blocks, {});
+						if (errors.length) broken.push(`${JSON.stringify(flags)} ${id}: ${errors.join('; ')}`);
+					}
+				}
+		expect(switched).toBeGreaterThan(0);
+		expect(broken.slice(0, 5)).toEqual([]);
+	});
+
 	it('reports an unknown block as a cache miss', () => {
 		expect(resolveProfile(profile({ 'a.nope': 'on' }), [], {}).errors).toEqual([
 			'a.nope: no such block (a cache miss: add it to pantry/queue/)'
