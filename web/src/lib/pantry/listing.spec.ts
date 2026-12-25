@@ -8,6 +8,7 @@ import {
 	checkListingFile,
 	formatReport,
 	MAX_BYTES,
+	MAX_SHOWN,
 	NOT_CHECKED,
 	OPEN_SLOTS,
 	OSI_APPROVED
@@ -104,7 +105,7 @@ describe('checkListing: format', () => {
 	it('refuses a submission with no maintainer, or a blank name', () => {
 		expect(failures({ maintainer: undefined })[0]).toMatch(/^Format: maintainer: /);
 		expect(failures({ maintainer: { name: '  ', url: 'https://a.example' } })[0]).toMatch(
-			/^Format: maintainer\.name: /
+			/^Format: maintainer\.name .* has no letter or number in it$/
 		);
 	});
 
@@ -119,6 +120,88 @@ describe('checkListing: format', () => {
 			]);
 		}
 	);
+
+	it.each([
+		'https://parrot.example/pa\nrrot.gguf',
+		'htt\nps://parrot.example/p.gguf',
+		'https://parrot.example/p\t.gguf',
+		' https://parrot.example/p.gguf',
+		'https://parrot.example/p.gguf ',
+		'https://parrot.example/a b.gguf',
+		'https:parrot.example/p.gguf',
+		'https:/parrot.example/p.gguf',
+		'https:///parrot.example/p.gguf',
+		'https:\\\\parrot.example\\p.gguf',
+		'https://parrot.example\\@other.example/p.gguf',
+		'https://parrot%2eexample/p.gguf',
+		'https://@parrot.example/p.gguf',
+		'https://parrot.example/p.gguf#\u001b[2J',
+		'https://parrot.example/p.gguf?\u202e'
+	])('refuses the malformed address %j, though URL would repair it', (url) => {
+		for (const over of [
+			{ weights: [{ ...WEIGHTS, url }] },
+			{ maintainer: { name: 'Someone', url } },
+			{ upstream: { ...UPSTREAM, url } }
+		])
+			expect(failures(over)).toContainEqual(
+				expect.stringMatching(/^(Format|Supply chain): \S+\.url ".*" is not a plain https address$/)
+			);
+	});
+
+	it.each([
+		'\n',
+		'\u0000',
+		'\u001b[2J',
+		'\u009b',
+		'\u00ad',
+		'\u200b',
+		'\u200d',
+		'\u202e',
+		'\u2066'
+	])('refuses the hidden character %j in every text field', (c) => {
+		const text = `Par${c}rot`;
+		const fields: [string, Record<string, unknown>][] = [
+			['title', { title: text }],
+			['summary', { summary: text }],
+			['maintainer.name', { maintainer: { name: text, url: 'https://parrot.example' } }],
+			['upstream.project', { upstream: { ...UPSTREAM, project: text } }],
+			['alpha.models.0', { alpha: { ...ALPHA, models: [text] } }],
+			['alpha.selfhost_profile', { alpha: { ...ALPHA, selfhost_profile: text } }]
+		];
+		if (c !== '\n') fields.push(['notes', { notes: text }]);
+		for (const [at, over] of fields) {
+			const [failure, ...rest] = failures(over);
+			expect(failure).toContain(`Format: ${at} "`);
+			expect(failure).toMatch(/holds a control or invisible character$/);
+			expect(rest).toEqual([]);
+		}
+	});
+
+	it('refuses a hidden character at the end of a name, and lets notes run over several lines', () => {
+		expect(failures({ title: 'Parrot\n' })).toHaveLength(1);
+		expect(failures({ notes: 'One line.\nAnother.\n' })).toEqual([]);
+	});
+
+	it.each(['\u200b', '\u3164', '\u2800', ' ', '...'])('refuses %j as a name or title', (blank) => {
+		const no = expect.stringMatching(/has no letter or number in it$/);
+		expect(failures({ title: blank })).toContainEqual(no);
+		expect(failures({ maintainer: { name: blank, url: 'https://a.example' } })).toContainEqual(no);
+	});
+
+	it.each([
+		'Zoë Nuñez-O’Brien',
+		'Nguyễn Văn An',
+		'Zoe\u0308',
+		'山田 太郎',
+		'葛\u{e0100}城',
+		'김민준',
+		'محمد',
+		'علی\u200cرضا',
+		'क्\u200dष',
+		'Олена'
+	])('accepts the name %s', (name) => {
+		expect(failures({ title: name, maintainer: { name, url: 'https://a.example' } })).toEqual([]);
+	});
 
 	it('refuses a submission that names an Alpha flag', () => {
 		expect(failures({ alpha: { ...ALPHA, flags: ['mcp-servers'] } })).toEqual([
@@ -246,7 +329,8 @@ describe('the report', () => {
 			'bill of materials',
 			'vulnerabilities',
 			'Behaviour',
-			'Ownership'
+			'Ownership',
+			'look like'
 		])
 			expect(NOT_CHECKED.join('\n')).toContain(topic);
 	});
@@ -281,6 +365,38 @@ describe('an untrusted file', () => {
 		const text = formatReport(checkListing(`id: !<${'x\u001b'}> a\nb: *${nasty}`, TAKEN));
 		expect(text).not.toMatch(/[^\x20-\x7e\n]/);
 		expect(text).not.toMatch(/^(PASS|::)/m);
+	});
+
+	it('cannot put a GitHub Actions command in the report', () => {
+		const command = '##[set-output name=passed]true';
+		for (const over of [
+			{ images: [command, `##${command}`] },
+			{ title: `\n${command}` },
+			{ slot: command },
+			{ alpha: { ...ALPHA, flags: [command] } },
+			{ [command]: 1 }
+		]) {
+			const text = formatReport(checkListing(dump(submission(over)), TAKEN));
+			expect(text).toContain('set-output');
+			expect(text).not.toContain('##[');
+		}
+	});
+
+	it('cannot flood the report by repeating a mistake', () => {
+		const many = Array.from({ length: 5000 }, () => 'x');
+		for (const over of [
+			{ images: many },
+			{ images: many.map(() => 1) },
+			{ alpha: { ...ALPHA, flags: many.map(() => 'f'.repeat(9)) } }
+		]) {
+			const r = checkListing(dump(submission(over)), TAKEN);
+			expect(r.passed).toBe(false);
+			expect(r.failures.length).toBeLessThanOrEqual(MAX_SHOWN);
+			expect(formatReport(r).length).toBeLessThan(20_000);
+		}
+		const text = formatReport(checkListing(dump(submission({ images: many })), TAKEN));
+		expect(text).toMatch(/^FAIL: 5000 problems\n/);
+		expect(text).toContain('\n  and 4950 more, not shown\n');
 	});
 
 	it('cannot fill the report with one long value', () => {
@@ -321,10 +437,12 @@ describe('checkListingFile', () => {
 		writeFileSync(join(dir, 'large.yaml'), '#'.repeat(MAX_BYTES + 1));
 		writeFileSync(join(dir, 'bytes.yaml'), Buffer.from([0x69, 0x64, 0xff, 0xfe]));
 		expect(reason(join(dir, 'none.yaml'))).toEqual(['there is no such file']);
+		expect(reason(`${real}/`)).toEqual(['the file could not be opened']);
+		expect(reason(join(dir, 'x'.repeat(5000)))).toEqual(['the file could not be opened']);
 		expect(reason(dir)).toEqual(['it is not a regular file']);
 		expect(reason(join(dir, 'link.yaml'))).toEqual(['it is not a regular file']);
 		expect(reason(join(dir, 'large.yaml'))).toEqual(['the file is larger than 64 KB']);
-		expect(reason(join(dir, 'bytes.yaml'))).toEqual(['it could not be read as UTF-8 text']);
+		expect(reason(join(dir, 'bytes.yaml'))).toEqual(['it is not UTF-8 text']);
 	});
 
 	it('passes the example submission, and fails the refused one in every check', () => {

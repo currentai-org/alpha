@@ -20,7 +20,7 @@ export const MAX_BYTES = 64 * 1024;
 /** A block manifest, plus the fields only a submission needs. */
 export const Submission = Block.extend({
 	/** Who answers for the adapter. `url` is a public page, such as a profile or a project. */
-	maintainer: z.strictObject({ name: z.string().trim().min(1), url: z.string() }),
+	maintainer: z.strictObject({ name: z.string(), url: z.string() }),
 	/** Every container image the block runs, each `name@sha256:<digest>`. */
 	images: z
 		.array(z.string())
@@ -32,10 +32,20 @@ export type Submission = z.infer<typeof Submission>;
 
 export type Check = 'Format' | 'Licence' | 'Supply chain';
 export type Failure = { check: Check; reason: string };
-export type Report = { passed: boolean; failures: Failure[]; notChecked: string[] };
+export type Report = {
+	passed: boolean;
+	/** The first `MAX_SHOWN` problems. `more` counts the rest. */
+	failures: Failure[];
+	more: number;
+	notChecked: string[];
+};
+
+/** A small file can repeat one mistake thousands of times, so a report lists only this many problems. */
+export const MAX_SHOWN = 50;
 
 /** What a pass does not cover. Part of every report. */
 export const NOT_CHECKED: readonly string[] = [
+	'Format: whether the id, title or names look like those of another block, project or person',
 	'Licence: whether the declared licences match the licence files upstream',
 	'Supply chain: whether the images are public, or exist at all',
 	'Supply chain: whether each weights file matches its hash and really is the format its name says',
@@ -78,18 +88,47 @@ const IMAGE_BY_DIGEST =
 	/^[a-z0-9][a-z0-9._-]*(?::\d+)?(?:\/[a-z0-9][a-z0-9._-]*)*(?::\w[\w.-]*)?@sha256:[0-9a-f]{64}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 
-/** Printable ASCII only, and short, so submitted text cannot forge report lines or drive a terminal. */
+/**
+ * Printable ASCII only, and short, so submitted text cannot forge report lines or drive a terminal. `##[`
+ * starts a command for GitHub's runner anywhere in a line, so it is broken up too.
+ */
 const clean = (s: string, max: number) => {
 	const cut = s.length > max ? `${s.slice(0, max)}...` : s;
-	return cut.replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+	return cut
+		.replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+		.replace(/##\[/g, '#\\u0023[');
 };
 const quote = (s: string) => `"${clean(s, 120)}"`;
 
-/** The parsed URL if it is https with no user name or password in it, else null. */
+/**
+ * The parsed URL if it is plain https, else null. `URL` repairs what it is given (it drops tabs, newlines
+ * and outer spaces, and adds missing slashes), and another reader may not. So the text has to be right as
+ * written: printable, no spaces or backslashes, and naming exactly the host that `URL` sees. That last part
+ * also refuses a user name or password.
+ */
 function httpsUrl(s: string): URL | null {
-	if (!URL.canParse(s)) return null;
+	if (!/^https:\/\/[\x21-\x5b\x5d-\x7e]+$/.test(s) || !URL.canParse(s)) return null;
 	const url = new URL(s);
-	return url.protocol === 'https:' && !url.username && !url.password ? url : null;
+	const host = s.slice('https://'.length).split(/[/?#]/, 1)[0];
+	return host.toLowerCase() === url.host ? url : null;
+}
+
+/** Control, bidirectional, unassigned and other characters that show as nothing, and line separators. */
+const HIDDEN = /[\p{C}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]/u;
+/**
+ * Hidden characters that ordinary writing needs: a joiner inside a word, as in Persian or Hindi, and the
+ * selector that picks a form of a Chinese character, as in some Japanese names.
+ */
+const NEEDED =
+	/(?<=(?![\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}])[\p{L}\p{M}])(?<!\p{Default_Ignorable_Code_Point})[\u200c\u200d](?=(?![\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}])\p{L})|(?<=\p{Script=Han})[\ufe00-\ufe02\u{e0100}-\u{e01ef}]/gu;
+
+const hasHidden = (s: string) => HIDDEN.test(s) && HIDDEN.test(s.replace(NEEDED, ''));
+
+/** Every string in a parsed submission, with where it is. */
+function* strings(value: unknown, at = ''): Generator<[at: string, text: string]> {
+	if (typeof value === 'string') yield [at, value];
+	else if (value && typeof value === 'object')
+		for (const [key, v] of Object.entries(value)) yield* strings(v, at ? `${at}.${key}` : key);
 }
 
 /** Which check a schema problem belongs to, from where in the manifest it is. */
@@ -102,10 +141,15 @@ function checkFor(path: PropertyKey[]): Check {
 /** Checks the text of a submission. `takenIds` are the ids of every block already in the Pantry. */
 export function checkListing(text: string, takenIds: ReadonlySet<string>): Report {
 	const failures: Failure[] = [];
-	const fail = (check: Check, reason: string) => failures.push({ check, reason });
+	let more = 0;
+	const fail = (check: Check, reason: string) => {
+		if (failures.length < MAX_SHOWN) failures.push({ check, reason });
+		else more++;
+	};
 	const stopped = (): Report => ({
 		passed: false,
 		failures,
+		more,
 		notChecked: [
 			'Everything else in the three checks below: the manifest has to parse first, so there may be more to fix',
 			...NOT_CHECKED
@@ -132,7 +176,9 @@ export function checkListing(text: string, takenIds: ReadonlySet<string>): Repor
 		}
 		return stopped();
 	}
-	const s = parsed.data;
+	// The data as submitted, not `parsed.data`: Block's `z.url()` tidies an address, and the check has to see
+	// what the file really says. The schema has just confirmed the shape.
+	const s = data as Submission;
 
 	if (takenIds.has(s.id)) fail('Format', `the id ${quote(s.id)} is already taken`);
 	if (s.id.split('.')[0] !== s.slot)
@@ -141,14 +187,27 @@ export function checkListing(text: string, takenIds: ReadonlySet<string>): Repor
 		fail('Format', `the slot ${quote(s.slot)} is not open; use one of ${OPEN_SLOTS.join(', ')}`);
 	if (s.status !== 'candidate')
 		fail('Format', `status is ${quote(s.status)}; a submission is always "candidate"`);
+	for (const [at, text] of strings(s))
+		// Notes may run over several lines. Nothing else may.
+		if (hasHidden(at === 'notes' ? text.replace(/\n/g, '') : text))
+			fail('Format', `${at} ${quote(text)} holds a control or invisible character`);
+	for (const [at, text] of [
+		['title', s.title],
+		['summary', s.summary],
+		['maintainer.name', s.maintainer.name],
+		['upstream.project', s.upstream.project]
+	])
+		if (!/[\p{L}\p{N}]/u.test(text.replace(/\p{Default_Ignorable_Code_Point}/gu, '')))
+			fail('Format', `${at} ${quote(text)} has no letter or number in it`);
 	if (!httpsUrl(s.maintainer.url))
 		fail('Format', `maintainer.url ${quote(s.maintainer.url)} is not a plain https address`);
 	if (!httpsUrl(s.upstream.url))
 		fail('Format', `upstream.url ${quote(s.upstream.url)} is not a plain https address`);
-	if (s.alpha.flags.length)
+	const flags = s.alpha.flags;
+	if (flags.length)
 		fail(
 			'Format',
-			`alpha.flags names ${s.alpha.flags.map(quote).join(', ')}; leave it empty, because a submission cannot use Alpha's flags`
+			`alpha.flags names ${flags.slice(0, 5).map(quote).join(', ')}${flags.length > 5 ? ` and ${flags.length - 5} more` : ''}; leave it empty, because a submission cannot use Alpha's flags`
 		);
 
 	const licence = (where: string, id: string) => {
@@ -184,7 +243,7 @@ export function checkListing(text: string, takenIds: ReadonlySet<string>): Repor
 			);
 	});
 
-	return { passed: failures.length === 0, failures, notChecked: [...NOT_CHECKED] };
+	return { passed: failures.length === 0, failures, more, notChecked: [...NOT_CHECKED] };
 }
 
 /** Reads and checks a submission file. A link is refused, so it cannot point the check at another file. */
@@ -192,27 +251,36 @@ export function checkListingFile(file: string, takenIds: ReadonlySet<string>): R
 	const refuse = (reason: string): Report => ({
 		passed: false,
 		failures: [{ check: 'Format', reason }],
+		more: 0,
 		notChecked: ['Everything else: the file was not read', ...NOT_CHECKED]
 	});
-	const stat = lstatSync(file, { throwIfNoEntry: false });
-	if (!stat) return refuse('there is no such file');
-	if (!stat.isFile()) return refuse('it is not a regular file');
-	if (stat.size > MAX_BYTES) return refuse(`the file is larger than ${MAX_BYTES / 1024} KB`);
+	let bytes: Buffer;
+	try {
+		const stat = lstatSync(file, { throwIfNoEntry: false });
+		if (!stat) return refuse('there is no such file');
+		if (!stat.isFile()) return refuse('it is not a regular file');
+		if (stat.size > MAX_BYTES) return refuse(`the file is larger than ${MAX_BYTES / 1024} KB`);
+		bytes = readFileSync(file);
+	} catch {
+		return refuse('the file could not be opened');
+	}
 	let text: string;
 	try {
-		text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file));
+		text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 	} catch {
-		return refuse('it could not be read as UTF-8 text');
+		return refuse('it is not UTF-8 text');
 	}
 	return checkListing(text, takenIds);
 }
 
-export function formatReport({ passed, failures, notChecked }: Report): string {
+export function formatReport({ passed, failures, more, notChecked }: Report): string {
+	const total = failures.length + more;
 	return [
 		passed
 			? 'PASS: the offline part of the listing checks. This is not an approval, and not a finding that the block is safe.'
-			: `FAIL: ${failures.length} ${failures.length === 1 ? 'problem' : 'problems'}`,
+			: `FAIL: ${total} ${total === 1 ? 'problem' : 'problems'}`,
 		...failures.map((f) => `  ${f.check}: ${f.reason}`),
+		...(more ? [`  and ${more} more, not shown`] : []),
 		'',
 		'Not checked:',
 		...notChecked.map((n) => `  ${n}`)
