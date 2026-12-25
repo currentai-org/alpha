@@ -48,6 +48,12 @@ export function readCompletion(body) {
 	return { text, model };
 }
 
+const searxngSources = (turn) =>
+	turn.events
+		.filter((e) => e.type === 'webSearch')
+		.flatMap((e) => e.sources ?? [])
+		.filter((s) => s.engine === 'SearXNG');
+
 /** Each `used` returns the evidence, or a string saying what was missing. */
 export const TESTS = {
 	'inference.llama-cpp': {
@@ -55,8 +61,8 @@ export const TESTS = {
 			`Reply with one short sentence: what is the capital of France? (test ${marker})`,
 		webSearchMode: 'off',
 		used(turn, requests) {
-			// The marker ties a request to this turn, and the text ties the answer to the service. Without the
-			// second, a side call such as the chat's title would pass for the answer.
+			// The marker ties a request to this turn, `lane` ties the answer to the service, and the text ties it to
+			// one request. Without the last two, a side call such as the chat's title would pass for the answer.
 			const mine = requests.filter(
 				(r) =>
 					r.method === 'POST' &&
@@ -64,14 +70,18 @@ export const TESTS = {
 					r.requestBody.includes(turn.marker)
 			);
 			if (!mine.length) return 'no chat request for this turn reached the service';
+			const recorded = turn.events.findLast((e) => e.type === 'routerMetadata' && e.model);
+			if (!recorded) return 'Alpha recorded no provenance for the answer';
+			// `lane` is the host and port Alpha got the answer from. Another server can serve the same model name.
+			const here = mine.filter((r) => r.host && r.host === recorded.lane);
+			if (!here.length)
+				return `Alpha recorded the answer as coming from ${recorded.lane ?? 'nowhere'}, but it reached the service as ${mine[0].host}`;
 			const answer = squash(turn.answer).slice(0, 60);
-			const source = mine
+			const source = here
 				.filter((r) => r.status === 200)
 				.map((r) => ({ seq: r.seq, ...readCompletion(r.responseBody) }))
 				.find((c) => squash(withoutReasoning(c.text)).includes(answer));
 			if (!source) return 'the service was called, but the answer shown is not one it gave';
-			const recorded = turn.events.findLast((e) => e.type === 'routerMetadata' && e.model);
-			if (!recorded) return 'Alpha recorded no provenance for the answer';
 			if (!source.model || !recorded.model.includes(source.model))
 				return `Alpha recorded the model as ${recorded.model}, but the service answered as ${source.model || 'no name'}`;
 			const { model, provider, backend, lane } = recorded;
@@ -82,6 +92,8 @@ export const TESTS = {
 		prompt: () =>
 			'Search the web and cite your source: what is the latest stable Linux kernel version?',
 		webSearchMode: 'always',
+		/** Off fails on this whatever the recorder saw: the search went to the service some other way. */
+		cited: (turn) => searxngSources(turn)[0]?.url,
 		/** Off means little if Alpha never tried to search. */
 		attempted: (turn) =>
 			turn.events.some((e) => e.type === 'webSearch' || (e.type === 'searchAttempt' && e.searched)),
@@ -97,10 +109,7 @@ export const TESTS = {
 				}
 			}
 			if (!found.size) return 'the service was asked but returned no results';
-			const cited = turn.events
-				.filter((e) => e.type === 'webSearch')
-				.flatMap((e) => e.sources ?? [])
-				.find((s) => s.engine === 'SearXNG' && found.has(s.url));
+			const cited = searxngSources(turn).find((s) => found.has(s.url));
 			if (!cited)
 				return 'the service returned results, but the answer records none of them as a SearXNG source';
 			return {
@@ -225,7 +234,10 @@ async function readRecorder(address) {
 			throw new Error('not a recorder');
 		return body;
 	} catch (err) {
-		throw new NotRun(`the recorder at ${address} could not be read: ${err.message}`);
+		// The origin only: the rest of an address can hold a secret.
+		throw new NotRun(
+			`the recorder at ${new URL(address).origin} could not be read: ${err.message}`
+		);
 	}
 }
 
@@ -286,8 +298,9 @@ export async function testOn({ alpha, test, recorder, models }) {
 }
 
 /**
- * Off: turns are sent and nothing at all reaches the service. Silence alone proves nothing, so a pass also
- * needs an On pass through this same recorder, and an answered turn while the block is off.
+ * Off: turns are sent, nothing at all reaches the service, and no answer cites it. Silence alone proves
+ * nothing, so a pass also needs an On pass through this same recorder, and an answered turn while the block
+ * is off.
  */
 export async function testOff({ alpha, test, recorder, on, otherModel, settleMs }) {
 	const before = await readRecorder(recorder);
@@ -299,10 +312,23 @@ export async function testOff({ alpha, test, recorder, on, otherModel, settleMs 
 		throw new NotRun('the recorder restarted since On passed, so run On again first');
 
 	const evidence = { recorder: before.recorder, turns: [] };
+	let cited;
+	const sendOff = async (rest) => {
+		const turn = await send(alpha, test, rest);
+		evidence.turns.push(brief(turn));
+		cited ??= test.cited?.(turn);
+		return turn;
+	};
 	const verdict = async () => {
 		const { count, requests } = await requestsSince(recorder, before);
 		evidence.requests = count;
-		if (!count) return null;
+		if (!count && !cited) return null;
+		if (!count)
+			return {
+				outcome: 'fail',
+				reason: `an answer cites ${cited} from the service while the block was off, though the recorder saw no request`,
+				evidence
+			};
 		evidence.reached = requests
 			.slice(0, 10)
 			.map(({ at, method, path }) => ({ at, method, path: path.split('?')[0] }));
@@ -319,15 +345,13 @@ export async function testOff({ alpha, test, recorder, on, otherModel, settleMs 
 	const model = otherModel ?? listed.find((id) => !tested.has(id)) ?? listed[0];
 	let proof = 'Alpha offers no model, so no turn could be sent';
 	if (model) {
-		const turn = await send(alpha, test, { model });
-		evidence.turns.push(brief(turn));
+		const turn = await sendOff({ model });
 		proof = turn.refused ?? turn.problem;
 		if (!proof && test.attempted && !test.attempted(turn))
 			proof = 'Alpha did not try to use this kind of block';
 	}
 	// The chats that used the service while it was on. Someone will go back to one, so go on with each.
-	for (const earlier of on.evidence.turns)
-		evidence.turns.push(brief(await send(alpha, test, { model: earlier.model, after: earlier })));
+	for (const earlier of on.evidence.turns) await sendOff({ model: earlier.model, after: earlier });
 
 	// Alpha finishes some work, such as a chat's title, after the answer.
 	await sleep(settleMs);
@@ -379,6 +403,24 @@ export function emptyResults(profile, blocks, now = new Date()) {
 	};
 }
 
+/** The results to add to: those in `path`, or a new set. Throws if the file is not one this script wrote. */
+function open(path, profile, block) {
+	const yaml = readFileSync(new URL(`../profiles/${profile}.yaml`, import.meta.url), 'utf8');
+	if (!existsSync(path)) return emptyResults(profile, profileBlocks(yaml));
+	let results;
+	try {
+		results = JSON.parse(readFileSync(path, 'utf8'));
+	} catch (err) {
+		throw new Error(`${path} could not be read: ${err.message}`);
+	}
+	const has = (name) => results.tests.some((t) => t?.block === block && t.test === name);
+	if (!Array.isArray(results?.notes) || !Array.isArray(results.tests) || !has('on') || !has('off'))
+		throw new Error(`${path} is not a result file with this block's tests in it`);
+	if (results.profile !== profile)
+		throw new Error(`${path} holds results for profile ${results.profile}, not ${profile}`);
+	return results;
+}
+
 function save(path, results) {
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(`${path}.tmp`, `${JSON.stringify(results, null, 2)}\n`);
@@ -420,6 +462,10 @@ export async function main(argv, env = process.env, log = console.log) {
 		if (!Object.hasOwn(TESTS, o.block ?? '')) throw new Error(`no test for block ${o.block}`);
 		for (const name of ['alpha', 'recorder', 'out'])
 			if (!o[name]) throw new Error(`--${name} is missing`);
+		// Refused before anything is printed or saved, and without repeating the address.
+		const { protocol, username, password } = new URL(o.recorder);
+		if (!/^https?:$/.test(protocol) || username || password)
+			throw new Error('--recorder takes an http address with no user name or password in it');
 		for (const name of ['turn-timeout', 'settle'])
 			if (!(Number(o[name]) >= 0)) throw new Error(`--${name} takes a number of seconds`);
 	} catch (err) {
@@ -427,12 +473,11 @@ export async function main(argv, env = process.env, log = console.log) {
 		return 2;
 	}
 
-	const profile = readFileSync(new URL(`../profiles/${o.profile}.yaml`, import.meta.url), 'utf8');
-	const results = existsSync(o.out)
-		? JSON.parse(readFileSync(o.out, 'utf8'))
-		: emptyResults(o.profile, profileBlocks(profile));
-	if (results.profile !== o.profile) {
-		log(`${o.out} holds results for profile ${results.profile}, not ${o.profile}`);
+	let results;
+	try {
+		results = open(o.out, o.profile, o.block);
+	} catch (err) {
+		log(err.message);
 		return 2;
 	}
 	results.notes = [...new Set([...results.notes, ...o.note])];
@@ -477,4 +522,8 @@ export async function main(argv, env = process.env, log = console.log) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-	process.exitCode = await main(process.argv.slice(2));
+	// Node's own exit code for a crash is 1, which here would read as a failed test.
+	process.exitCode = await main(process.argv.slice(2)).catch((err) => {
+		console.error(err);
+		return 2;
+	});
