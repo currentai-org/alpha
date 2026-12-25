@@ -13,15 +13,15 @@
       "outcome": "pass",
       "reason": "every turn used the service, and Alpha recorded it",
       "evidence": {
-        "recorder": "7a306b90-0456-4e92-a596-0d418c48161a",
+        "recorder": "89487c55-ea3f-4ee1-953a-1133d8ae3875",
         "turns": [
           {
             "model": "qwen2.5-1.5b-instruct",
-            "conversation": "6b2e0c9a7fc731cd587c2aa9",
-            "message": "0b964980-8dba-4c25-98a6-096a3d9eb2ab",
-            "prompt": "Reply with one short sentence: what is the capital of France? (test 8ccf3ba1)",
+            "conversation": "6b2e14ddade2ca8ff17a5f55",
+            "message": "7e8bf3ae-f1dd-44bf-92d3-6bdf7d93f7fc",
+            "prompt": "Reply with one short sentence: what is the capital of France? (test 7dec29e1)",
             "answer": "The capital of France is Paris.",
-            "request": 42,
+            "request": 15,
             "provenance": {
               "model": "qwen2.5-1.5b-instruct",
               "backend": "http://recorder-llama:8080/v1",
@@ -29,12 +29,12 @@
             }
           },
           {
-            "model": "local:d5deac69332e3ba27a302310:qwen2.5-1.5b-instruct",
-            "conversation": "6b2e0ca47fc731cd587c2aaa",
-            "message": "a70aeb85-0be3-43b9-8341-3b85546d2e09",
-            "prompt": "Reply with one short sentence: what is the capital of France? (test 1e9e8808)",
+            "model": "local:a357395b3adc0295c20a9cd7:qwen2.5-1.5b-instruct",
+            "conversation": "6b2e14f0ade2ca8ff17a5f56",
+            "message": "892f6995-ae8b-478e-bb08-bcf74a17b6bb",
+            "prompt": "Reply with one short sentence: what is the capital of France? (test f0fea366)",
             "answer": "Paris.",
-            "request": 48,
+            "request": 20,
             "provenance": {
               "model": "block:qwen2.5-1.5b-instruct",
               "provider": "local",
@@ -43,7 +43,7 @@
           }
         ]
       },
-      "ran_at": "2026-12-25T06:26:34.107Z"
+      "ran_at": "2026-12-25T07:01:49.469Z"
     },
     {
       "block": "inference.llama-cpp",
@@ -51,33 +51,33 @@
       "outcome": "pass",
       "reason": "turns were sent and no request reached the service",
       "evidence": {
-        "recorder": "7a306b90-0456-4e92-a596-0d418c48161a",
+        "recorder": "89487c55-ea3f-4ee1-953a-1133d8ae3875",
         "turns": [
           {
             "model": "other-model",
-            "conversation": "6b2e0d0251e408dd0ec17837",
-            "message": "1ceef0ce-9d45-40c5-8be5-774f1db58fb4",
-            "prompt": "Reply with one short sentence: what is the capital of France? (test e73af395)",
-            "answer": "what is the capital of France? (test e73af395)"
+            "conversation": "6b2e16a9508dba92ac2ef354",
+            "message": "47cc388d-335e-4e4e-9b78-919b85f04e4a",
+            "prompt": "Reply with one short sentence: what is the capital of France? (test 65439c33)",
+            "answer": "What is the capital of France?"
           },
           {
             "model": "qwen2.5-1.5b-instruct",
-            "conversation": "6b2e0c9a7fc731cd587c2aa9",
-            "message": "36701d36-38ce-4114-a7ac-cfe1bb38b5fd",
-            "prompt": "Reply with one short sentence: what is the capital of France? (test 5bb1fdfc)",
+            "conversation": "6b2e14ddade2ca8ff17a5f55",
+            "message": "df3bf3cc-6aba-4a0c-af5e-4146b7fd717e",
+            "prompt": "Reply with one short sentence: what is the capital of France? (test 857d9840)",
             "answer": "The capital of France is Paris."
           },
           {
-            "model": "local:d5deac69332e3ba27a302310:qwen2.5-1.5b-instruct",
-            "conversation": "6b2e0ca47fc731cd587c2aaa",
-            "message": "0d6f6ded-c5a9-4249-8555-2339fc07b8fd",
-            "prompt": "Reply with one short sentence: what is the capital of France? (test c5d1d957)",
+            "model": "local:a357395b3adc0295c20a9cd7:qwen2.5-1.5b-instruct",
+            "conversation": "6b2e14f0ade2ca8ff17a5f56",
+            "message": "f1087598-59c6-4709-9717-271f446902cf",
+            "prompt": "Reply with one short sentence: what is the capital of France? (test 4d24af9a)",
             "answer": "Paris."
           }
         ],
         "requests": 0
       },
-      "ran_at": "2026-12-25T06:28:17.904Z"
+      "ran_at": "2026-12-25T07:09:29.441Z"
     },
     {
       "block": "search.searxng",
@@ -85,15 +85,15 @@
       "outcome": "pass",
       "reason": "every turn used the service, and Alpha recorded it",
       "evidence": {
-        "recorder": "7bc0c265-7152-4347-8a0e-0935aef0302f",
+        "recorder": "682fda65-9f6d-4d64-8177-7c64c296ed51",
         "turns": [
           {
             "model": "qwen2.5-1.5b-instruct",
-            "conversation": "6b2e0c7f7fc731cd587c2aa8",
-            "message": "d179e3c6-b0b4-4791-b125-0b0bf3f92528",
+            "conversation": "6b2e14abade2ca8ff17a5f54",
+            "message": "3b6d313d-2751-43b7-855c-9c17fca8e8eb",
             "prompt": "Search the web and cite your source: what is the latest stable Linux kernel version?",
-            "answer": "The latest stable Linux kernel version is 6.12, listed on kernel.org as the current stable release.",
-            "request": 6,
+            "answer": "The latest stable Linux kernel version is 6.12, listed on kernel.org as the current stable release. [1]",
+            "request": 1,
             "provenance": {
               "engine": "SearXNG",
               "url": "https://example.org/pantry-stand-in"
@@ -101,7 +101,7 @@
           }
         ]
       },
-      "ran_at": "2026-12-25T06:26:07.250Z"
+      "ran_at": "2026-12-25T07:00:59.491Z"
     },
     {
       "block": "search.searxng",
@@ -109,26 +109,26 @@
       "outcome": "pass",
       "reason": "turns were sent and no request reached the service",
       "evidence": {
-        "recorder": "7bc0c265-7152-4347-8a0e-0935aef0302f",
+        "recorder": "682fda65-9f6d-4d64-8177-7c64c296ed51",
         "turns": [
           {
             "model": "other-model",
-            "conversation": "6b2e0cc851e408dd0ec17836",
-            "message": "03dd86df-6826-4693-be11-5099b046c48a",
+            "conversation": "6b2e1625508dba92ac2ef353",
+            "message": "f80ea92d-a099-4ff0-9c2f-d865474a25ac",
             "prompt": "Search the web and cite your source: what is the latest stable Linux kernel version?",
-            "answer": "The latest stable Linux kernel version is 5.10.10."
+            "answer": "The latest stable Linux kernel version is 5.10."
           },
           {
             "model": "qwen2.5-1.5b-instruct",
-            "conversation": "6b2e0c7f7fc731cd587c2aa8",
-            "message": "001ed3fd-1f5c-4e1d-936a-f8e7893045e6",
+            "conversation": "6b2e14abade2ca8ff17a5f54",
+            "message": "ff668448-a8f5-4a6c-a78c-497787218dd7",
             "prompt": "Search the web and cite your source: what is the latest stable Linux kernel version?",
             "answer": "The latest stable Linux kernel version is 6.12, listed on kernel.org as the current stable release."
           }
         ],
         "requests": 0
       },
-      "ran_at": "2026-12-25T06:27:20.421Z"
+      "ran_at": "2026-12-25T07:07:17.166Z"
     }
   ],
   "not_covered": [
