@@ -3345,6 +3345,7 @@ jobs:
         working-directory: selfhost
         run: |
           set +e
+          docker compose --profile local exec -T web node -e "require('node:dns').lookup('eu.i.posthog.com', () => process.exit(0))" # planted for one run
           ../.github/selfhost-outside-hosts.sh 2>&1 | tee ../outside-hosts.log
           code=${PIPESTATUS[0]}
           {
