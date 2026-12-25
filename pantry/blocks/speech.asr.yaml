@@ -15,4 +15,4 @@ alpha:
     optional: [TRANSCRIPTION_API, TRANSCRIPTION_API_KEY]
 requires: []
 ttl_days: 30
-notes: The upstream is whichever server TRANSCRIPTION_BASE_URL names. Pin one for the reference profile.
+notes: Alpha's Compose file has no transcription server, so run one and name it in TRANSCRIPTION_BASE_URL and TRANSCRIPTION_MODEL, with TRANSCRIPTION_API=openai for an OpenAI-compatible one. The upstream is whichever server that is. Pin one for the reference profile.

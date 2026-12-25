@@ -15,4 +15,4 @@ alpha:
     optional: [READ_ALOUD_BASE_URL, READ_ALOUD_API_KEY, READ_ALOUD_MODEL, READ_ALOUD_VOICE]
 requires: []
 ttl_days: 30
-notes: Apache-2.0 covers the Kokoro weights and the Kokoro-FastAPI server. That server's optional voice tuner, off by default, includes a speaker encoder under CC BY-SA 3.0, which is not OSI-approved, so leave the tuner weights out of a release.
+notes: Alpha's Compose file has no speech server, so run one and name it in READ_ALOUD_BASE_URL. Apache-2.0 covers the Kokoro weights and the Kokoro-FastAPI server. That server's optional voice tuner, off by default, includes a speaker encoder under CC BY-SA 3.0, which is not OSI-approved, so leave the tuner weights out of a release.
