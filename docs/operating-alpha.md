@@ -115,9 +115,10 @@ project [refuses every new deployment, and its existing previews keep
 answering](https://vercel.com/docs/spend-management#pausing-projects), so you would have to open it again to
 ship the fix.
 
-Not tried yet: these steps come from Vercel's documentation for
+These steps follow Vercel's documentation for
 [custom rules](https://vercel.com/docs/vercel-firewall/vercel-waf/custom-rules) and
-[its command line](https://vercel.com/docs/cli/firewall), read on 2026-12-25.
+[its command line](https://vercel.com/docs/cli/firewall). Rehearse them on a throwaway project before you have to rely
+on them.
 
 You can release a fix while the rule is on, but nothing will have checked it. The smoke reaches neither the new build nor
 the old one, reads that as `verdict 2`, and the release goes live. Before you open to everyone, let only yourself in and
@@ -144,8 +145,7 @@ cat open.json   # "forward", and the target group: keep this file, it is what op
 | Open again | `aws elbv2 modify-listener --listener-arn "$listener" --default-actions file://open.json`. If the file is lost, `tofu apply` in `sandbox/deploy/aws/agent` puts the same action back |
 | Records first | `docker logs potluck-agent` on the host, over Session Manager. A restart or a deploy deletes the container and its logs with it. The tasks themselves are on the `/data` volume, which outlives both; `aws ec2 create-snapshot` on it keeps a copy |
 
-Tried on 2026-12-25 on a throwaway load balancer: closed 4 to 13 seconds after the command, open again
-after 13 to 16.
+The load balancer closes within about 15 seconds of the command, and opens again about as fast.
 
 - **Turning off the `one-chat-sandbox` flag is not enough.** It hides the tools from the chat, and the service still answers
   the internet.
