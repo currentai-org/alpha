@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Does production serve the newest release? Compares the commit of the newest vX.Y.Z tag (a
-# -preview.N or -rc.N tag counts) with the commit production reports at /api/version.
+# -preview.N or -rc.N tag counts) with the commit production reports at /api/version, or with the build the sandbox
+# service reports when VERSION_URL is its /healthz.
 #
 # Exit 0 and state:
 #   in-sync     production serves the release's commit.
@@ -44,7 +45,7 @@ if [ "$code" = 404 ]; then
 	echo "$url answers 404: production's build predates the route, so its commit cannot be read"
 	finish no-route 0
 fi
-served_sha=$(jq -r '.commit // empty' "$body" 2>/dev/null)
+served_sha=$(jq -r '.commit // .build // empty' "$body" 2>/dev/null)
 if [ "$code" != 200 ] || [ -z "$served_sha" ] || [ "$served_sha" = unknown ]; then
 	echo "the release $release is ${release_sha:0:10}, but $url gave $code and no commit"
 	finish unread 2
