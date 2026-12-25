@@ -23,7 +23,8 @@ if ! grep -qxF "$probe" <<< "$names"; then
   echo "OUTSIDE HOSTS FAIL: the resolver never saw $probe, so its log does not cover web"
   exit 1
 fi
-names=$(grep -vxF "$probe" <<< "$names" || true)
+# With the resolver's search domains the probe is asked for as <probe>.<domain> too.
+names=$(grep -v "^${probe//./\\.}" <<< "$names" || true)
 echo "outside hosts web asked for: $(grep -c . <<< "$names" || true)"
 [ -z "$names" ] || printf '%s\n' "$names"
 if found=$(grep -E "$hosted" <<< "$names"); then
