@@ -30,6 +30,19 @@ describe('the committed Pantry data', () => {
 		expect(r.errors).toEqual([]);
 		expect(r.alphaFlags).toBe('-dictation,+local-inference,+one-chat-sandbox,-read-aloud');
 	});
+
+	it.each(['off', 'dark'] as const)(
+		'llama.cpp %s names the variables that can keep it as the main model',
+		(state) => {
+			const r = resolveProfile(profile({ 'inference.llama-cpp': state }), blocks, {});
+			expect(r.errors).toEqual([]);
+			expect(r.warnings).toEqual([
+				expect.stringMatching(
+					/^inference\.llama-cpp: .*OPENAI_BASE_URL or OPENAI_API_BASE_URLS or ALPHA_MODELS_FILE$/
+				)
+			]);
+		}
+	);
 });
 
 const block = (
@@ -94,6 +107,39 @@ describe('resolveProfile', () => {
 		});
 		expect(r.warnings).toEqual(['a.x: off has no flag to enforce it; leave X_URL unset']);
 	});
+
+	it.each([
+		['off', true],
+		['dark', true],
+		['on', false],
+		['default', false]
+	] as const)(
+		'for a block that is %s, warns that env can serve it past its flag: %s',
+		(state, warned) => {
+			const b = block('a.x', {}, ['f']);
+			b.alpha.env.bypass = ['MAIN_URL', 'OTHER_URL'];
+			// The same for any value: whose address it is cannot be told, so it is never an error either.
+			for (const env of [{}, { MAIN_URL: 'http://somewhere' }]) {
+				const r = resolveProfile(profile({ 'a.x': state }), [b], env);
+				expect(r.errors).toEqual([]);
+				expect(r.warnings).toEqual(
+					warned
+						? [
+								`a.x: ${state}, but ALPHA_FLAGS alone does not stop Alpha using it; check that it is not reached through MAIN_URL or OTHER_URL`
+							]
+						: []
+				);
+			}
+		}
+	);
+
+	it.each(['off', 'dark'] as const)(
+		'gives no such warning for a block that is %s and has a flag and no such variable',
+		(state) => {
+			const r = resolveProfile(profile({ 'a.x': state }), [block('a.x', {}, ['f'])], {});
+			expect(r).toEqual({ alphaFlags: '-f', errors: [], warnings: [] });
+		}
+	);
 
 	it('refuses a served block whose dependency is not served', () => {
 		const blocks = [block('a.x', { requires: ['a.y'] }), block('a.y')];
@@ -258,6 +304,14 @@ describe('checkBlocks', () => {
 		);
 		expect(errors).toEqual([
 			'a.x: Alpha has no flag "no-such-flag" (flagKeys.ts)',
+			'a.x: Alpha declares no env var "NO_SUCH_VAR" (env-manifest.mjs)'
+		]);
+	});
+
+	it('rejects a bypass variable Alpha does not declare', () => {
+		const b = block('a.x');
+		b.alpha.env.bypass = ['NO_SUCH_VAR'];
+		expect(checkBlocks([b], new Set(), new Set())).toEqual([
 			'a.x: Alpha declares no env var "NO_SUCH_VAR" (env-manifest.mjs)'
 		]);
 	});
