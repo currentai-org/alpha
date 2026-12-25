@@ -47,7 +47,7 @@ block pointing at nothing.
 
 Six of ten are switched on by an env var or a model allowlist, not a flag. They can be on or off, never
 dark. That is the first real finding, and the first engineering task: give each one a flag, following
-`one-chat-sandbox` and `SANDBOX_URL` (AGENTS.md, "A flag decides whether a feature is on").
+`one-chat-sandbox` and `SANDBOX_URL`, where a flag decides whether the feature is on.
 
 ## Plan
 
