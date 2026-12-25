@@ -11,7 +11,9 @@ upstream:
 alpha:
   flags: [one-chat-sandbox]
   env:
-    required: [SANDBOX_URL]
-    optional: []
+    required: []
+    optional: [SANDBOX_URL, AGENT_SERVICE_TOKEN]
+  selfhost_profile: sandbox
 requires: []
 ttl_days: 30
+notes: Compose's sandbox profile starts the service and Alpha finds it, so leave both variables unset. To use a sandbox service of your own, set both and take sandbox out of COMPOSE_PROFILES. Set DOCKER_SOCK_GID when the Docker socket's group is not 999.
