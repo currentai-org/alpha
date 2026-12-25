@@ -2,7 +2,7 @@
 
 Status: draft for discussion, Phase 0. Nothing here is enforced yet beyond what the tests in
 `web/src/lib/kitchenSink/` check. The contribution model below is proposed, not agreed. Points marked
-**A1** to **A9** are assumptions, listed together under [Open assumptions](#open-assumptions).
+**A1** to **A10** are assumptions, listed together under [Open assumptions](#open-assumptions).
 
 The Sink is a demonstration first ([plan](../README.md#plan)). "Version one" below means what follows if
 it continues. The demonstration tries the listing rules with one invited submission, checked by a script and a
@@ -30,24 +30,35 @@ same day as `tools.weather`, a candidate. Builders can find it and add it to the
 reaches a release only after it has passed the nightly tests for long enough and people are running it.
 
 The ten seed blocks do not take this route. They stay hand built, as the reference set: the worked
-examples a submitter copies and the baseline a candidate is tested against. They still pass the release
-gate's tests and licence check, but not its usage test.
+examples a submitter copies and the baseline a candidate is tested against. For a release they need the
+gate's tests and licence check, but not its usage test. The one exception is
+[the demonstration release](#the-demonstration-release).
 
 ## What version one opens
 
 Only slots Alpha already reads through a standard interface, so a submission is an image and a manifest,
-with no Alpha code. The same block can then serve another frontend that speaks the interface. Listing opens to
-anyone after the demonstration, once the Sink has its own repository (A8).
+with no Alpha code. A `tools` block also needs an https address, below. The same block can then serve
+another frontend that speaks the interface. Listing opens to anyone after the demonstration, once the Sink
+has its own repository (A8).
 
 | Slot        | Interface               | How Alpha reads it today                                                        |
 | ----------- | ----------------------- | ------------------------------------------------------------------------------- |
-| `tools`     | MCP over HTTP           | The operator's list at `/admin`, seeded from `MCP_SERVERS`                      |
+| `tools`     | MCP over https          | The operator's list at `/admin`, seeded from `MCP_SERVERS`                      |
 | `model`     | OpenAI-compatible chat  | `OPENAI_BASE_URL`, or several endpoints in `OPENAI_API_BASE_URLS`               |
 | `inference` | OpenAI-compatible chat  | The same, or an endpoint a signed-in person adds (`local-inference`)            |
 | `speech`    | OpenAI-compatible audio | `READ_ALOUD_BASE_URL`; `TRANSCRIPTION_BASE_URL` with `TRANSCRIPTION_API=openai` |
 
 `tools` is a new slot. No seed block is a plain MCP server, so the reference set has no example for it yet
 (A2).
+
+**A `tools` block needs https, and the operator provides it.** Alpha drops an MCP server whose address is
+plain http, so a container that serves http is not enough by itself. The operator puts a proxy in front that
+ends TLS, with a certificate Alpha's server trusts. The submitter ships no certificate, because it belongs
+to the operator's own hostname. The address matters too:
+
+- `/admin` takes only public addresses.
+- `MCP_SERVERS` also takes the deployment's own `10.0.0.0/8` network, but not `172.16.0.0/12` or
+  `192.168.0.0/16`, the ranges Docker uses by default.
 
 Closed in version one, and hand built as now:
 
@@ -71,8 +82,9 @@ can try again. None of this is built.
 
 **Behaviour, by interface.** For MCP: list the tools, call each one marked read-only with sample input,
 and record a SHA-256 per tool. Alpha can already pin tools by that hash, so a tool that changes after
-listing is left out. Alpha asks the person before running a tool not marked `readOnlyHint`, so a tool
-that claims to be read-only and writes is a failure. For OpenAI-compatible endpoints: list the models
+listing is left out. By default, Alpha skips its approval question only for a tool marked both
+`readOnlyHint: true` and `openWorldHint: false`. So a tool that claims the first and writes is a failure, and so is one that claims
+the second and reaches any outside host. For OpenAI-compatible endpoints: list the models
 and complete one scripted request of the slot's kind, chat or audio. A model too large for the check
 machines cannot be listed yet (A9).
 
@@ -118,8 +130,18 @@ candidate never holds up a release. Leaving Pairwise to last keeps the test matr
 **No candidate can pass this gate on Alpha today.** The gate includes the Dark test, and a submitted
 block cannot be dark. Alpha has one flag, `mcp-servers`, for every MCP server together, and none for a
 single extra model endpoint. The six flagless seed blocks have the same gap. The reference stack needs a
-switch per block before the gate can run in full. That work waits until after the demonstration, whose one
-release holds seed blocks only and does not go through this gate.
+switch per block before the gate can run in full. That work waits until after the demonstration.
+
+### The demonstration release
+
+The demonstration makes one release, of seed blocks only, under lighter rules. This is the only exception to
+the gate above, to the [conformance tests](#conformance-tests-draft) and to the
+[release rules](flag-schema.md#releases) in the flag schema.
+
+- **Tests.** Schema, Off and On must pass once, on the reference profile. There is no Dark, Pairwise or
+  Rollback test and no nightly run. The release file records the date of that one run instead.
+- **Licences.** No exception. A person reads the licence of every block in the release and sets
+  `license_checked` first, because the download hands out other people's work (A10).
 
 ## What an adapter provides
 
@@ -147,7 +169,8 @@ listing opens.
 ## Conformance tests (draft)
 
 A block, seed or candidate, enters a release only when all of these pass against the release's reference
-profile. These are separate from the listing checks above, which run without Alpha.
+profile. [The demonstration release](#the-demonstration-release) is the one exception. These
+are separate from the listing checks above, which run without Alpha.
 
 | Test     | What it checks                                                              |
 | -------- | --------------------------------------------------------------------------- |
@@ -159,8 +182,8 @@ profile. These are separate from the listing checks above, which run without Alp
 | Rollback | Switching on to off mid-session leaves no broken state                      |
 | Licence  | `license_checked` is set and the licence is OSI-approved                    |
 
-Only Schema exists today. The demonstration adds On and Off, run by hand or by a script on the reference
-profile. The rest wait for a nightly runner, if the work continues.
+Only Schema exists today. The demonstration adds Off and On, run by hand or by a script. The rest wait for a
+nightly runner, if the work continues.
 
 ## Open assumptions
 
@@ -177,6 +200,7 @@ Each is a default so the rest can be written down. None is settled.
 | A7  | Three outside deployments, by opt-in report, count as real usage                                | Find another signal; self-hosted installs report nothing by default          |
 | A8  | Listing opens to anyone only after the demonstration, and after the repository split            | Open it during the demonstration, which means building all five checks first |
 | A9  | Models too large for the check machines wait, and are hand built if we want them                | Pay for larger machines, or accept a weaker check                            |
+| A10 | The demonstration release waits until a person has read every licence in it                     | Fetch each file from upstream at `pull` time, so that we hand out nothing    |
 
 ## Open questions
 

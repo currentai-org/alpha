@@ -83,7 +83,7 @@ so the demonstration does without it and runs those six on or off.
 - [ ] Read and date every upstream licence (`license_checked`). SEA-LION v4.8 sits on a Nemotron base
       whose licence is not OSI-approved, which the PRD's "OSI-approved only" rule would exclude. Coop's
       licence is not recorded yet.
-- [ ] Agree the open contribution model, and its assumptions A1 to A9
+- [ ] Agree the open contribution model, and its assumptions A1 to A10
       ([adapter spec](spec/adapter-spec.md#open-assumptions)).
 - [ ] Settle the name before the split, while renaming is cheap.
 - [ ] Lean experiment: prove "dark means ready" over profile resolution ([notes](notes/lean.md)).
@@ -93,9 +93,10 @@ so the demonstration does without it and runs those six on or off.
 Is it viable?
 
 - [ ] **Download it pre-built** ([spec](spec/download.md)), for the reference profile only: one command
-      fetches every block it turns on, checked and ready to run offline.
-- [ ] One release file for that profile ([flag schema](spec/flag-schema.md#releases)), after the On and Off
-      tests pass ([adapter spec](spec/adapter-spec.md#conformance-tests-draft)).
+      fetches every block that is not `off`, dark ones included, checked and ready to run offline.
+- [ ] One release file for that profile, under the lighter rules for
+      [the demonstration release](spec/adapter-spec.md#the-demonstration-release). A person reads the licence
+      of every block in it first.
 - [ ] Time it: from the download to a first answer, against building the same profile from source and
       against the from-scratch builds in PRD section 9.
 
@@ -104,7 +105,9 @@ Is it useful?
 - [ ] **Experimentation.** Someone swaps a block in a profile, for example one speech server for another, and
       has it running without a build.
 - [ ] **Collaboration.** One person outside the team submits a block under the listing rules, and someone
-      else runs it. A script and a person run the checks. The automated service comes later.
+      else runs it. A script and a person run the checks. The automated service comes later. A speech or
+      model server is the easier first case: an MCP server
+      [needs https](spec/adapter-spec.md#what-version-one-opens).
 - [ ] Write down any other use people ask for.
 
 ### Gate, end of Q1
@@ -120,8 +123,7 @@ Nothing here starts before the gate.
   schema, the five automated checks, and a nightly lane for candidates.
 - Its own repository, before strangers submit. See below.
 - The full release gate, which needs every block to be able to go dark: a flag for each of the six flagless
-  seed blocks, and a switch for each submitted one. Whichever frontend is the reference stack by then should
-  get these, so they are not worth adding to Alpha now.
+  seed blocks, and a switch for each submitted one.
 - Nightly conformance runs, and regular releases.
 - Hosted deployments: `ALPHA_FLAGS` is read only without PostHog, so the Stack Control Plane would write the
   same keys to PostHog.
@@ -139,7 +141,7 @@ It would move out because the download makes it a distribution, not a feature:
 
 - **Its own release train.** Alpha tags semver releases with one image each. A Sink release is `YYYY.MM`:
   other projects' images, model weights and archives that passed together, gigabytes per profile.
-- **Not only Alpha.** A gateway stack like UNICC's can use blocks without Alpha's code, CI or merge
+- **Not only Alpha.** Another gateway stack can use blocks without Alpha's code, CI or merge
   queue, and a separate repository answers the PRD's neutrality risk.
 - **Anyone can contribute directly.** Listing a block should not need access to Alpha, and the listing
   checks run strangers' code, which should stay away from Alpha's CI.
