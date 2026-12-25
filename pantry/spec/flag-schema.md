@@ -42,6 +42,7 @@ alpha:
   env:
     required: []             # names in env-manifest.mjs
     optional: [READ_ALOUD_BASE_URL]
+    # bypass: [<NAME>]       # optional: variables that can serve the block whatever its flags say
   models: []                 # model ids, for model blocks
   # selfhost_profile: <name> # optional: a selfhost/compose.yaml profile
 requires: []                 # blocks that must be served before this one is dark or on
@@ -90,8 +91,17 @@ and the other off or leaving it out. Both profiles would give the same `ALPHA_FL
 values say which server runs, which `resolveProfile` never reads. Swapping them in a profile needs a way
 to say they are alternatives, which this schema does not have yet.
 
-Warnings: `off` on a flagless block, where only unsetting its env or leaving its model out of the
-allowlist keeps it off.
+Warnings (the profile deploys, but the flags alone may not do what it says):
+
+- `off` on a flagless block, where only unsetting its env or leaving its model out of the allowlist keeps
+  it off
+- `off` or `dark` on a block whose manifest lists `bypass` variables
+
+`inference.llama-cpp` is the case for `bypass`. Its flag, `local-inference`, stops only the servers people
+add. While `OPENAI_BASE_URL`, `OPENAI_API_BASE_URLS` or the file `ALPHA_MODELS_FILE` names points at
+llama.cpp, it still answers everyone's chats, so it is neither off nor dark. This is a warning and not an
+error because `resolveProfile` cannot tell which server an address belongs to. For the same reason it
+appears even when those variables are unset or name another server.
 
 ## Releases (Phase 1, not built)
 

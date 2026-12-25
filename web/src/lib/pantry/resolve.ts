@@ -32,7 +32,11 @@ export function checkBlocks(
 			errors.push(`${b.id}: slot "${b.slot}" does not match the id`);
 		for (const f of b.alpha.flags)
 			if (!knownFlags.has(f)) errors.push(`${b.id}: Alpha has no flag "${f}" (flagKeys.ts)`);
-		for (const v of [...b.alpha.env.required, ...b.alpha.env.optional])
+		for (const v of [
+			...b.alpha.env.required,
+			...b.alpha.env.optional,
+			...(b.alpha.env.bypass ?? [])
+		])
 			if (!knownEnv.has(v))
 				errors.push(`${b.id}: Alpha declares no env var "${v}" (env-manifest.mjs)`);
 	}
@@ -78,6 +82,12 @@ export function resolveProfile(
 		if (state === 'off' && flagless && block.alpha.models?.length)
 			warnings.push(
 				`${id}: off has no flag to enforce it; keep ${block.alpha.models.join(', ')} out of the allowlist`
+			);
+		// A warning whether or not they are set: which server a value names cannot be told from here.
+		const bypass = block.alpha.env.bypass;
+		if (!served(state) && bypass?.length)
+			warnings.push(
+				`${id}: ${state}, but ALPHA_FLAGS alone does not stop Alpha using it; check that it is not reached through ${bypass.join(' or ')}`
 			);
 
 		if (state !== 'off') {
