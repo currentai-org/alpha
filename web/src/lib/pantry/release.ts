@@ -1,5 +1,5 @@
-// A Kitchen Sink release: exactly what to fetch for each block, and the check that refuses one with a gap.
-// kitchen-sink/releases/README.md is the prose version of this file; change both together.
+// A Pantry release: exactly what to fetch for each block, and the check that refuses one with a gap.
+// pantry/releases/README.md is the prose version of this file; change both together.
 //
 // The schema lets a digest, hash, size or licence date be left out, so a draft can be written down before
 // everything is known. checkRelease refuses whatever is left out, so a draft cannot pass for a release.
@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 import { z } from 'zod';
-import { KITCHEN_SINK_DIR } from './load';
+import { PANTRY_DIR } from './load';
 import { BLOCK_ID, type Block, type Profile } from './schema';
 
 export const PLATFORMS = ['linux/amd64', 'linux/arm64'] as const;
@@ -75,7 +75,7 @@ export const Release = z.strictObject({
 });
 export type Release = z.infer<typeof Release>;
 
-export function loadRelease(name: string, root = KITCHEN_SINK_DIR): Release {
+export function loadRelease(name: string, root = PANTRY_DIR): Release {
 	const r = Release.safeParse(
 		loadYaml(readFileSync(join(root, 'releases', `${name}.yaml`), 'utf8'))
 	);
@@ -117,10 +117,8 @@ export function checkRelease(
 	const manifests = new Map(blocks.map((b) => [b.id, b]));
 
 	if (release.status === 'draft') errors.push('release: still a draft');
-	if (profile.kitchen_sink !== release.release)
-		errors.push(
-			`release: this is ${release.release}, but ${profileName} pins ${profile.kitchen_sink}`
-		);
+	if (profile.pantry !== release.release)
+		errors.push(`release: this is ${release.release}, but ${profileName} pins ${profile.pantry}`);
 
 	for (const id of deployedBlocks(profile))
 		if (!Object.hasOwn(release.blocks, id))

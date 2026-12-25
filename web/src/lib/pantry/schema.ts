@@ -1,8 +1,8 @@
-// The Kitchen Sink flag schema: what a block is, and what a deployment says about each block.
-// kitchen-sink/spec/flag-schema.md is the prose version of this file; change both together.
+// The Pantry flag schema: what a block is, and what a deployment says about each block.
+// pantry/spec/flag-schema.md is the prose version of this file; change both together.
 //
 // A block id names a slot and a project (`speech.tts`). It is not a PostHog key: PostHog rejects dots.
-// A block reaches Alpha through `alpha.flags`, keys that already exist in flagKeys.ts, so the Sink adds
+// A block reaches Alpha through `alpha.flags`, keys that already exist in flagKeys.ts, so the Pantry adds
 // no second flag system. It decides which of Alpha's flags go on, and checks the block can run.
 
 import { z } from 'zod';
@@ -53,7 +53,7 @@ export const Block = z.strictObject({
 		/** The selfhost/compose.yaml profile that runs the upstream service. */
 		selfhost_profile: z.string().optional()
 	}),
-	/** Blocks that must be served whenever this one is. */
+	/** Blocks that must be served whenever this one is dark or served. */
 	requires: z.array(z.string().regex(BLOCK_ID)),
 	/** How often, in days, the block is re-tested against a new upstream version. */
 	ttl_days: z.number().int().positive(),
@@ -64,7 +64,7 @@ export type Block = z.infer<typeof Block>;
 /** A deployment's choice for each block, as in the PRD's illustrative config. */
 export const Profile = z.strictObject({
 	/** The pinned release, `YYYY.MM`. Quote it in YAML: unquoted, 2027.10 reads as the number 2027.1. */
-	kitchen_sink: z.string().regex(/^\d{4}\.\d{2}$/),
+	pantry: z.string().regex(/^\d{4}\.\d{2}$/),
 	base: z.string(),
 	flags: z.record(z.string().regex(BLOCK_ID), FlagState)
 });

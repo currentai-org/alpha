@@ -1,4 +1,4 @@
-# DRAFT. checkRelease (web/src/lib/kitchenSink/release.ts) refuses this file until every gap is filled.
+# DRAFT. checkRelease (web/src/lib/pantry/release.ts) refuses this file until every gap is filled.
 # What a machine downloads for profiles/local-inference-demo.yaml, beyond the base stack.
 # Left out, because the base stack always runs them and no block owns them: Alpha's own image, Postgres
 # (postgres:17-alpine) and the watcher that restarts unhealthy services (qmcgaw/deunhealth, 3.3 MB on amd64).

@@ -1,6 +1,6 @@
 # Flag schema
 
-Status: draft, Phase 0. The code version is `web/src/lib/kitchenSink/schema.ts`; change both together.
+Status: draft, Phase 0. The code version is `web/src/lib/pantry/schema.ts`; change both together.
 
 ## Flag states
 
@@ -44,7 +44,7 @@ alpha:
     optional: [READ_ALOUD_BASE_URL]
   models: []                 # model ids, for model blocks
   # selfhost_profile: <name> # optional: a selfhost/compose.yaml profile
-requires: []                 # blocks that must be served with this one
+requires: []                 # blocks that must be served before this one is dark or on
 ttl_days: 30                 # re-test interval against new upstream versions
 notes: Optional.
 ```
@@ -54,7 +54,7 @@ notes: Optional.
 A deployment's choice for each block. Unlisted blocks are left to Alpha's own defaults.
 
 ```yaml
-kitchen_sink: "2027.01"      # quoted: unquoted 2027.10 parses as 2027.1
+pantry: "2027.01"            # quoted: unquoted 2027.10 parses as 2027.1
 base: potluck-alpha
 flags:
   inference.llama-cpp: default
@@ -72,8 +72,14 @@ Errors (the profile cannot deploy as written):
 - `dark` on a block with no Alpha flag
 - a deployed block with required env unset
 - a served block whose `requires` are not served
+- a dark block whose `requires` are not served (dark is not enough)
 - two blocks that want one Alpha flag both on and off
+- a dark block that shares an Alpha flag with any other dark or off block
 - an evicted block that is not off
+
+Together these keep a promise: if a profile resolves with no errors, it still does after any one `dark`
+block is switched on. The cost is that a block and the block it requires cannot both be dark. Serve the
+dependency first, then add the dependent block as dark.
 
 Warnings: `off` on a flagless block, where only unsetting its env or leaving its model out of the
 allowlist keeps it off.
@@ -83,3 +89,6 @@ allowlist keeps it off.
 `releases/<YYYY.MM>.yaml` will list each block id, its upstream version or digest, its licence and the
 nightly run it passed. A release needs every block's `license_checked` set. Each release also
 publishes pre-built bundles per profile ([download](download.md)).
+
+[The demonstration release](adapter-spec.md#the-demonstration-release) is the one exception: it records a
+single test run in place of a nightly one. It still needs every `license_checked` set.

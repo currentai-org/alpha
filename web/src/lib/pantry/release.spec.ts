@@ -31,7 +31,7 @@ const good = () => ({
 	download_bytes: { demo: { 'linux/amd64': 105, 'linux/arm64': 95 } },
 	blocks: { 'a.x': { version: '1', license: mit, images: [image()], files: [file()] } }
 });
-const demo: Profile = { kitchen_sink: '2027.01', base: 'alpha', flags: { 'a.x': 'on' } };
+const demo: Profile = { pantry: '2027.01', base: 'alpha', flags: { 'a.x': 'on' } };
 const check = (data: unknown, profile = demo, blocks = [manifest('a.x'), manifest('a.y')]) =>
 	checkRelease(Release.parse(data), 'demo', profile, blocks);
 /** The good release with its one block changed. */
@@ -133,7 +133,7 @@ describe('checkRelease', () => {
 		expect(check(withBlock({ images: [], files: [] }))).toContain(
 			'a.x: no image or file to download'
 		);
-		expect(check(good(), { ...demo, kitchen_sink: '2027.02' })).toEqual([
+		expect(check(good(), { ...demo, pantry: '2027.02' })).toEqual([
 			'release: this is 2027.01, but demo pins 2027.02'
 		]);
 	});
