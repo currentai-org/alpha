@@ -1,0 +1,30 @@
+# EXAMPLE, made up. There is no Parrot model: the addresses, digests and people below do not exist.
+# It passes the listing check, to show what a submission looks like. Copy it and change every field.
+id: model.example-parrot
+slot: model
+title: Parrot (made-up example)
+summary: An invented small chat model, here to show the shape of a submission.
+status: candidate
+maintainer:
+  name: Example Maintainer
+  url: https://parrot.example/maintainers
+upstream:
+  project: example/parrot
+  url: https://parrot.example/source
+  license: Apache-2.0
+  license_checked: null
+images:
+  - registry.parrot.example/parrot/server:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+weights:
+  - url: https://parrot.example/weights/parrot-1b-q4.gguf
+    sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    license: Apache-2.0
+alpha:
+  flags: []
+  env:
+    required: []
+    optional: [OPENAI_BASE_URL]
+  models: [example/parrot-1b]
+requires: []
+ttl_days: 30
+notes: Made up. Do not list or deploy it.

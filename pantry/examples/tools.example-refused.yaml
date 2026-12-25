@@ -1,0 +1,29 @@
+# EXAMPLE, made up. There is no Magpie project: the addresses and people below do not exist.
+# It is wrong on purpose, to show what the listing check says when it refuses a submission.
+id: tools.example-refused
+slot: tools
+title: Magpie (made-up example that fails)
+summary: An invented tool server that breaks a rule in each of the three checks.
+status: seed # a submission is always a candidate
+maintainer:
+  name: Example Maintainer
+  url: https://magpie.example/maintainers
+upstream:
+  project: example/magpie
+  url: https://magpie.example/source
+  license: CC-BY-NC-4.0 # not OSI-approved
+  license_checked: null
+images:
+  - registry.magpie.example/magpie/server:latest # a tag can move; a digest cannot
+weights:
+  - url: https://magpie.example/weights/ranker.bin # not GGUF or safetensors
+    sha256: unknown
+    license: MIT
+alpha:
+  flags: [mcp-servers] # Alpha's flag for every tool server at once
+  env:
+    required: []
+    optional: []
+requires: []
+ttl_days: 30
+notes: Made up. Do not list or deploy it.
