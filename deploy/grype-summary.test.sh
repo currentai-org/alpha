@@ -37,5 +37,11 @@ expect "a fixable medium passes a release" 0 "$dir/npm-medium-fixed.json" --gate
 expect "a clean report passes a release" 0 "$dir/clean.json" --gate
 expect "a missing report fails a release" 1 "$dir/no-such-report.json" --gate
 expect "without a gate flag a fixable high only reports" 0 "$dir/npm-high-fixed.json" ""
+export GATE_SKIP_PATH=pkg/package.json
+expect "a fixable high found only at the skipped path passes" 0 "$dir/npm-high-fixed.json" --gate
+jq '.matches[0].artifact.locations += [{path: "/app/other"}]' "$dir/npm-high-fixed.json" > "$dir/two-paths.json"
+expect "a fixable high found at another path as well fails" 1 "$dir/two-paths.json" --gate
+jq '.matches[0].artifact.locations = []' "$dir/npm-high-fixed.json" > "$dir/no-path.json"
+expect "a fixable high with no path fails" 1 "$dir/no-path.json" --gate
 [ "$failures" = 0 ] || { echo "$failures case(s) failed"; exit 1; }
 echo "all cases pass"
