@@ -19,8 +19,10 @@
 # `move-db-selfhost`: the same data survives selfhost/move-db.sh moving the bundled database to another
 # Postgres, and the stack then runs on that one. `move-files-selfhost`: the uploaded document survives
 # selfhost/move-files.sh moving the files volume into an S3 bucket, and is then read from the bucket.
-# `files-selfhost`: a signed-in upload lands in My files and in the store, on the volume and on the s3
-# profile's SeaweedFS, and a ChatGPT and a Claude export land in the sidebar.
+# `files-selfhost`: a person signs up with a password and sign-up closes, ALPHA_OPEN_SIGNUP reopens it, and a
+# mailer signs people in by code; a signed-in upload lands in My files and in the store, on the volume and on
+# the s3 profile's SeaweedFS; a ChatGPT and a Claude export land in the sidebar; web asks for no hosted
+# service's host in all of it.
 # `move-model-selfhost`: after selfhost/move-model.sh moves chat from the local model to a provider, both
 # conversations read back and take a further answered turn.
 # `offline`: with every route out of Docker's networks cut, the stack restarts and answers, and its
@@ -3208,8 +3210,11 @@ jobs:
   # My files and reads its bytes back from the store itself. First on the `files` volume, then with block S of
   # .env.example uncommented as an operator would, SeaweedFS started and web recreated on it. Both steps fail
   # the job. The dispatch input files_injure=skip-block-s leaves block S out of .env, so web stays on the
-  # volume and the s3 step must fail. The specs sign in by email code, so the stack boots with Mailpit as its
-  # mailer (.github/selfhost-mailpit.compose.yaml). Budget: 30 minutes wall, most of it building web.
+  # volume and the s3 step must fail. Before them, on the same stack, the three ways to sign in
+  # (web/e2e/selfhost-signin.spec.ts): with no mailer, as compose boots it, then with Mailpit
+  # (.github/selfhost-mailpit.compose.yaml), which the later specs need to sign in by code. Then the features
+  # that are on by default (web/e2e/selfhost-flags.spec.ts). Last, the outside hosts web asked for during all
+  # of it (.github/selfhost-outside-hosts.sh). Budget: 30 minutes wall, most of it building web.
   files-selfhost:
     name: a signed-in upload lands in My files on the volume and on the s3 profile's bucket
     needs: scope
@@ -3221,7 +3226,8 @@ jobs:
       contents: read
     env:
       FILES_INJURE: ${{ inputs.files_injure || 'none' }}
-      COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/selfhost-mailpit.compose.yaml
+      # A logging resolver from the first boot; the mailer joins after the password steps.
+      COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/selfhost-outside-hosts.compose.yaml
       MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -3260,7 +3266,46 @@ jobs:
           pnpm install --frozen-lockfile
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
+      # First on the stack: it makes the stack's first account, which closes sign-up.
+      - name: The first person signs up with a password, and sign-up closes
+        working-directory: web
+        env:
+          SELFHOST_SIGNIN_MODE: password
+        run: pnpm exec playwright test --config=e2e/selfhost-signin.config.ts
+
+      - name: With ALPHA_OPEN_SIGNUP=true, a second person signs up
+        if: success() || failure()
+        working-directory: web
+        env:
+          SELFHOST_SIGNIN_MODE: open
+        run: |
+          (cd ../selfhost && ALPHA_OPEN_SIGNUP=true docker compose --profile local up -d --no-deps --force-recreate --wait --wait-timeout 300 web)
+          pnpm exec playwright test --config=e2e/selfhost-signin.config.ts
+
+      # The steps after this one sign in by code too.
+      - name: With a mailer, a person signs in with an emailed code
+        if: success() || failure()
+        working-directory: web
+        env:
+          SELFHOST_SIGNIN_MODE: smtp
+        run: |
+          export COMPOSE_FILE="$COMPOSE_FILE:$GITHUB_WORKSPACE/.github/selfhost-mailpit.compose.yaml"
+          echo "COMPOSE_FILE=$COMPOSE_FILE" >> "$GITHUB_ENV"
+          cd ../selfhost
+          docker compose --profile local up -d --no-deps --wait --wait-timeout 120 mailpit
+          docker compose --profile local up -d --no-deps --force-recreate --wait --wait-timeout 300 web
+          MAILPIT_URL="http://$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q mailpit)"):8025"
+          export MAILPIT_URL
+          cd ../web
+          pnpm exec playwright test --config=e2e/selfhost-signin.config.ts
+
+      - name: The features a self-host has on by default work, and the boot log names the ones left off
+        if: success() || failure()
+        working-directory: web
+        run: pnpm exec playwright test --config=e2e/selfhost-flags.config.ts
+
       - name: A signed-in upload lands in My files on the volume
+        if: success() || failure()
         working-directory: web
         env:
           SELFHOST_FILES_BACKEND: local
@@ -3295,7 +3340,22 @@ jobs:
           cd ../web
           pnpm exec playwright test --config=e2e/selfhost-files.config.ts
 
-      - name: The files spec's traces
+      - name: Web asked for no hosted service's host
+        if: success() || failure()
+        working-directory: selfhost
+        run: |
+          set +e
+          ../.github/selfhost-outside-hosts.sh 2>&1 | tee ../outside-hosts.log
+          code=${PIPESTATUS[0]}
+          {
+            echo "### outside hosts web asked for"
+            echo '```'
+            cat ../outside-hosts.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      - name: The specs' traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -3303,6 +3363,8 @@ jobs:
           path: |
             web/test-results/selfhost-files-*
             web/test-results/selfhost-imports
+            web/test-results/selfhost-signin-*
+            web/test-results/selfhost-flags
           if-no-files-found: ignore
 
       - name: Web's and SeaweedFS's logs on failure

@@ -1,6 +1,6 @@
-// What the specs that run against the composed self-host stack share (owui-migrate.spec.ts,
-// selfhost-files.spec.ts): `docker compose` in selfhost/, a psql on the stack's database, and
-// sign-in by email code read from that database.
+// What the specs that run against the composed self-host stack share (selfhost-files.spec.ts,
+// selfhost-imports.spec.ts, selfhost-flags.spec.ts, selfhost-signin.spec.ts): `docker compose` in
+// selfhost/, a psql on the stack's database, and sign-in by email code read from that database.
 //
 // Sign-in: the stack has no OIDC or dev login. Email-code sign-in is the real route, and a self-host with no
 // mailer refuses it, so a stack these specs sign in on boots with Mailpit as its mailer

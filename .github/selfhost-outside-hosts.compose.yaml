@@ -1,0 +1,41 @@
+# CI only: selfhost/compose.yaml with a resolver that logs every outside name the web container asks for. A
+# self-hoster's `docker compose up` never reads this file; a job adds it through COMPOSE_FILE, and
+# .github/selfhost-outside-hosts.sh reads the log.
+#
+# Docker's own resolver still answers service names (db, llama) and forwards every other name web asks for to
+# this one, so the log holds exactly web's outside names. The other services keep their default resolver.
+services:
+  outside-dns:
+    # CoreDNS 1.15.0, the multi-arch index, pinned by digest.
+    image: coredns/coredns@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26
+    command: ["-conf", "/etc/coredns/Corefile"]
+    configs:
+      - source: outside_dns_corefile
+        target: /etc/coredns/Corefile
+    networks:
+      default:
+        ipv4_address: 192.168.249.53
+
+  web:
+    dns: [192.168.249.53]
+    depends_on:
+      outside-dns: { condition: service_started }
+
+configs:
+  outside_dns_corefile:
+    # Forwards to the runner's resolver, so names still resolve and web behaves as it would without the log.
+    content: |
+      . {
+        log
+        errors
+        forward . /etc/resolv.conf
+      }
+
+networks:
+  default:
+    ipam:
+      config:
+        # Fixed only so `dns:` can name the resolver before the stack boots. Other containers get addresses
+        # from the top half, so none can take the resolver's.
+        - subnet: 192.168.249.0/24
+          ip_range: 192.168.249.128/25

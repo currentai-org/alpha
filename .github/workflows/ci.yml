@@ -243,6 +243,17 @@ jobs:
       # `make lint` also names eval/, which this repository does not carry.
       - name: Lint
         run: make venv && .venv/bin/python -m ruff check api scripts
+      # A secret-named setting must not reach a log line, an error or a response (.semgrep/secret-flows.yml).
+      # The rule's own cases run first, so a rule that stopped matching fails here instead of finding nothing.
+      - name: No secret reaches a log, an error or a response
+        working-directory: .
+        run: |
+          uvx semgrep@1.170.0 --test --config .semgrep/secret-flows.yml .semgrep/secret-flows.py
+          uvx semgrep@1.170.0 scan --metrics off --disable-version-check --error --config .semgrep/secret-flows.yml \
+            --exclude 'test_*.py' --exclude tests sandbox
+      # What a deploy uploads, built from this commit, must hold the Dockerfile the hosts build from.
+      - name: The deploy's source archive builds
+        run: deploy/aws/agent/deploy.sh --check-archive HEAD
       - name: Start Postgres for the shared task store tests
         run: |
           sudo service postgresql start
