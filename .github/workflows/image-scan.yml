@@ -180,7 +180,7 @@ jobs:
           - name: sandbox template
             context: sandbox/deploy/e2b-template
             file: sandbox/deploy/e2b-template/Dockerfile
-            skip: '/opencv_python_headless\.libs/lib(av|sw|postproc)' # FFmpeg's libraries
+            skip: '/opencv_python_headless\.libs/lib(av|sw|postproc)' # FFmpeg's libraries, until SKIP_UNTIL
           - name: datasette
             context: selfhost/datasette
             file: selfhost/datasette/Dockerfile
@@ -225,8 +225,11 @@ jobs:
           REPORT: ${{ steps.grype.outputs.json }}
           NAME: ${{ matrix.name }}
           GATE_SKIP_PATH: ${{ matrix.skip }}
+          # From this day the scan fails on them again: take a newer opencv wheel, or look again and move the date.
+          SKIP_UNTIL: "2027-02-23"
         run: |
           set -o pipefail
+          [[ $(date -u +%F) < $SKIP_UNTIL ]] || unset GATE_SKIP_PATH
           if ! ./deploy/grype-summary.sh "$REPORT" "$NAME" --gate | tee -a "$GITHUB_STEP_SUMMARY"; then
             echo "::error title=$NAME image::a fixable high or critical vulnerability; see this job's summary"
             exit 1
