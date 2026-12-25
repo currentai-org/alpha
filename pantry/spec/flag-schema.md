@@ -89,3 +89,6 @@ allowlist keeps it off.
 `releases/<YYYY.MM>.yaml` will list each block id, its upstream version or digest, its licence and the
 nightly run it passed. A release needs every block's `license_checked` set. Each release also
 publishes pre-built bundles per profile ([download](download.md)).
+
+[The demonstration release](adapter-spec.md#the-demonstration-release) is the one exception: it records a
+single test run in place of a nightly one. It still needs every `license_checked` set.
