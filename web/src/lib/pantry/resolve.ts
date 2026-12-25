@@ -1,4 +1,4 @@
-// Turns a Kitchen Sink profile into Alpha's own switches, and says what stops it from running.
+// Turns a Pantry profile into Alpha's own switches, and says what stops it from running.
 //
 // The output is an ALPHA_FLAGS value (flags.ts, selfHostFlagValue), so a self-hosted deployment needs
 // nothing new to read it. A hosted deployment reads PostHog instead, where the same keys would be set by
@@ -60,7 +60,7 @@ export function resolveProfile(
 	for (const [id, state] of Object.entries(profile.flags)) {
 		const block = byId.get(id);
 		if (!block) {
-			errors.push(`${id}: no such block (a cache miss: add it to kitchen-sink/queue/)`);
+			errors.push(`${id}: no such block (a cache miss: add it to pantry/queue/)`);
 			continue;
 		}
 		if (block.status === 'evicted' && state !== 'off')

@@ -1,4 +1,4 @@
-# Kitchen Sink
+# Pantry
 
 Pre-integrated open source AI, behind feature flags. Builders switch a block on in configuration instead
 of rebuilding it with a coding agent or renting it from a frontier API.
@@ -11,11 +11,11 @@ draft adapter spec and a seed set of about ten blocks. Nothing here changes how 
 | Path                                  | What it holds                                                   |
 | ------------------------------------- | --------------------------------------------------------------- |
 | `spec/flag-schema.md`                 | The four flag states, the block manifest and the profile format |
-| `spec/adapter-spec.md`                | Draft: what a block must provide to enter the Sink               |
+| `spec/adapter-spec.md`                | Draft: what a block must provide to enter the Pantry             |
 | `blocks/`                             | One manifest per block. Ten seed blocks                          |
 | `queue/requests.yaml`                 | Cache misses: blocks partners asked for that are not built yet   |
 | `profiles/local-inference-demo.yaml`  | The reference profile behind the local inference demo            |
-| `web/src/lib/kitchenSink/`            | The schema (zod), the loader and the resolver, with tests        |
+| `web/src/lib/pantry/`                 | The schema (zod), the loader and the resolver, with tests        |
 
 ## How a block reaches Alpha
 
@@ -24,7 +24,7 @@ and env vars Alpha already declares (`web/config/env-manifest.mjs`). The resolve
 `ALPHA_FLAGS` value, which a self-hosted Alpha already reads, and lists what stops the profile from running.
 
 ```sh
-cd web && CI_HERMETIC=true npx vitest run --project=server-fast src/lib/kitchenSink
+cd web && CI_HERMETIC=true npx vitest run --project=server-fast src/lib/pantry
 ```
 
 The tests fail if a block names a flag or env var Alpha does not have, so a renamed flag cannot leave a
@@ -57,7 +57,7 @@ dark. That is the first real finding, and the first engineering task: give each 
 - [ ] Read and date every upstream licence (`license_checked`). SEA-LION v4.8 sits on a Nemotron base
       whose licence is not OSI-approved, which the PRD's "OSI-approved only" rule would exclude. Coop's
       licence is not recorded yet.
-- [ ] Settle the name before the split, while renaming is cheap.
+- [x] Settle the name before the split, while renaming is cheap: Pantry (was Kitchen Sink).
 - [ ] Lean experiment: prove "dark means ready" over profile resolution ([notes](notes/lean.md)).
 
 ### Phase 1, Q1 2027: first release
@@ -88,7 +88,7 @@ only flags and env vars Alpha has) needs Alpha's source beside it.
 
 It moves out because the download makes it a distribution, not a feature:
 
-- **Its own release train.** Alpha tags semver releases with one image each. A Sink release is `YYYY.MM`:
+- **Its own release train.** Alpha tags semver releases with one image each. A Pantry release is `YYYY.MM`:
   other projects' images, model weights and archives that passed together, gigabytes per profile.
 - **Not only Alpha.** A gateway stack like UNICC's can use blocks without Alpha's code, CI or merge
   queue, and a separate repository answers the PRD's neutrality risk.
@@ -96,11 +96,11 @@ It moves out because the download makes it a distribution, not a feature:
 
 After the split:
 
-| Stays in Alpha                                         | Moves to the Sink repository                         |
+| Stays in Alpha                                         | Moves to the Pantry repository                       |
 | ------------------------------------------------------ | ---------------------------------------------------- |
-| `web/src/lib/kitchenSink/` (schema copy, resolver)     | `spec/`, `blocks/`, `queue/`, `profiles/`             |
+| `web/src/lib/pantry/` (schema copy, resolver)          | `spec/`, `blocks/`, `queue/`, `profiles/`             |
 | The test that Alpha's bindings name real flags and env | `releases/`, nightly conformance runs                |
 | `selfhost/bundle.sh`, which the download builds on     | The download tool and the CI that builds bundles     |
 
-Alpha's test then reads a pinned Sink release instead of this folder, the way self-hosters pin an
+Alpha's test then reads a pinned Pantry release instead of this folder, the way self-hosters pin an
 Alpha tag.

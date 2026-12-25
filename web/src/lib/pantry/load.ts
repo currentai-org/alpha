@@ -1,4 +1,4 @@
-// Reads the committed Kitchen Sink data in kitchen-sink/ at the repository root.
+// Reads the committed Pantry data in pantry/ at the repository root.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,9 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { load as loadYaml } from 'js-yaml';
 import { Block, Profile, Request } from './schema';
 
-export const KITCHEN_SINK_DIR = fileURLToPath(
-	new URL('../../../../kitchen-sink/', import.meta.url)
-);
+export const PANTRY_DIR = fileURLToPath(new URL('../../../../pantry/', import.meta.url));
 
 const yamlIn = (dir: string) =>
 	readdirSync(dir)
@@ -17,7 +15,7 @@ const yamlIn = (dir: string) =>
 		.map((f) => ({ file: f, data: loadYaml(readFileSync(join(dir, f), 'utf8')) }));
 
 /** Every block manifest. Throws on the first one that does not parse, naming its file. */
-export function loadBlocks(root = KITCHEN_SINK_DIR): Block[] {
+export function loadBlocks(root = PANTRY_DIR): Block[] {
 	return yamlIn(join(root, 'blocks')).map(({ file, data }) => {
 		const r = Block.safeParse(data);
 		if (!r.success) throw new Error(`blocks/${file}: ${r.error.message}`);
@@ -27,11 +25,11 @@ export function loadBlocks(root = KITCHEN_SINK_DIR): Block[] {
 	});
 }
 
-export function loadProfile(name: string, root = KITCHEN_SINK_DIR): Profile {
+export function loadProfile(name: string, root = PANTRY_DIR): Profile {
 	return Profile.parse(loadYaml(readFileSync(join(root, 'profiles', `${name}.yaml`), 'utf8')));
 }
 
-export function loadRequests(root = KITCHEN_SINK_DIR): Request[] {
+export function loadRequests(root = PANTRY_DIR): Request[] {
 	return Request.array().parse(
 		loadYaml(readFileSync(join(root, 'queue', 'requests.yaml'), 'utf8'))
 	);

@@ -8,7 +8,7 @@ import type { Block, Profile } from './schema';
 const knownFlags = new Set(FLAG_KEY_NAMES);
 const knownEnv = new Set<string>(allKeys());
 
-describe('the committed Kitchen Sink data', () => {
+describe('the committed Pantry data', () => {
 	const blocks = loadBlocks();
 
 	it('every block manifest parses, and binds only to flags and env vars Alpha declares', () => {
@@ -50,7 +50,7 @@ const block = (
 	...over
 });
 const profile = (flags: Profile['flags']): Profile => ({
-	kitchen_sink: '2027.01',
+	pantry: '2027.01',
 	base: 'potluck-alpha',
 	flags
 });
@@ -111,7 +111,7 @@ describe('resolveProfile', () => {
 
 	it('reports an unknown block as a cache miss', () => {
 		expect(resolveProfile(profile({ 'a.nope': 'on' }), [], {}).errors).toEqual([
-			'a.nope: no such block (a cache miss: add it to kitchen-sink/queue/)'
+			'a.nope: no such block (a cache miss: add it to pantry/queue/)'
 		]);
 	});
 

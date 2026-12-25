@@ -1,7 +1,7 @@
 # Adapter spec
 
 Status: draft for discussion, Phase 0. Nothing here is enforced yet beyond what the tests in
-`web/src/lib/kitchenSink/` check.
+`web/src/lib/pantry/` check.
 
 An adapter is the work that makes an upstream project a block: the code that wires it into the reference
 stack, the manifest that describes it, and the tests that prove it still works. The upstream project is

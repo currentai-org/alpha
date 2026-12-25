@@ -1,6 +1,6 @@
 # Lean and formal proofs
 
-Status: notes, not a plan of record. Exploring where Lean fits in the Kitchen Sink.
+Status: notes, not a plan of record. Exploring where Lean fits in the Pantry.
 
 ## The idea
 
@@ -10,7 +10,7 @@ compose: typed interfaces with valid domains, and state machines. It runs before
 GPU hour.
 
 Proofs are building blocks too. A proved lemma about one block's interface is cached and reused by every
-profile that includes the block, the same way the Sink caches integration work.
+profile that includes the block, the same way the Pantry caches integration work.
 
 Background, as reported to us and not yet checked here: Lean verification is spreading beyond pure
 maths into systems, law and physics, and Lean experiments on complex state machine proofs are catching
