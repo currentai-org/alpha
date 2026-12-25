@@ -180,7 +180,7 @@ jobs:
           - name: sandbox template
             context: sandbox/deploy/e2b-template
             file: sandbox/deploy/e2b-template/Dockerfile
-            skip: /opencv_python_headless.libs/
+            skip: '/opencv_python_headless\.libs/lib(av|sw|postproc)' # FFmpeg's libraries
           - name: datasette
             context: selfhost/datasette
             file: selfhost/datasette/Dockerfile

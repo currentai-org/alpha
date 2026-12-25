@@ -16,8 +16,7 @@
 # no such PR can fix it. The base image moves by Dependabot's digest PRs, and a release publish gates on
 # everything with --gate.
 #
-# GATE_SKIP_PATH=<part of a path> keeps a finding from failing the gate when every path it was found at contains that
-# text: a library bundled in a package whose newest version still carries it. The summary lists it all the same.
+# GATE_SKIP_PATH=<regular expression> keeps a finding from failing the gate when every path it was found at matches: a library bundled in a package whose newest version still carries it. The summary lists it all the same.
 set -euo pipefail
 
 usage="usage: grype-summary.sh <report.json> <label> [--gate | --gate-ours]"
@@ -57,7 +56,7 @@ echo
 # $1: "ours" (not a Debian base package) or "base" (artifact.type deb). $2: leave out what sits only at such a path.
 fixable_in() {
 	jq -r --arg where "$1" --arg skip "${2:-}" '[.matches[]
-		| select($skip == "" or ([.artifact.locations[]?.path | contains($skip)] | (length > 0 and all) | not))
+		| select($skip == "" or ([.artifact.locations[]?.path | test($skip)] | (length > 0 and all) | not))
 		| select(.vulnerability.severity == "Critical" or .vulnerability.severity == "High")
 		| select(.vulnerability.fix.state == "fixed")
 		| select((.artifact.type == "deb") == ($where == "base"))
@@ -97,7 +96,7 @@ if [ -n "${GATE_SKIP_PATH:-}" ]; then
 	fixable_ours=$(fixable_in ours "$GATE_SKIP_PATH")
 	fixable_base=$(fixable_in base "$GATE_SKIP_PATH")
 	echo
-	echo "Not failing on findings found only under $GATE_SKIP_PATH."
+	echo "Not failing on findings found only at paths matching $GATE_SKIP_PATH."
 fi
 if $ours_only; then
 	fixable=$fixable_ours
