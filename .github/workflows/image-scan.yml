@@ -162,10 +162,12 @@ jobs:
   # One line to the alerts channel when the scan turns red, and one when it recovers
   # (.github/scripts/alert-on-change.sh), whatever the platform count. This job fails while the scan is red, so
   # its own history is what alert-on-change.sh reads.
-  # The other images a self-host stack can run, scanned the same way. One marked gate turns the run red on a
-  # fixable high or critical finding; the sandbox template only warns, in this run's summary and annotations.
+  # The other images this repository builds, scanned the same way: a fixable high or critical finding turns the run
+  # red. The sandbox template is the only place its Python libraries are checked, because GitHub's dependency graph
+  # does not read guest-libraries.txt. Its opencv wheel bundles an FFmpeg that no newer wheel replaces, so what is
+  # found only there is listed and does not fail (skip).
   scan-others:
-    name: scan ${{ matrix.name }}${{ !matrix.gate && ' (warn only)' || '' }}
+    name: scan ${{ matrix.name }}
     # A manual run from a branch can try it before merge; it publishes nothing and alerts no one.
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     strategy:
@@ -175,18 +177,16 @@ jobs:
           - name: sandbox service
             context: sandbox
             file: sandbox/deploy/Dockerfile
-            gate: true
           - name: sandbox template
             context: sandbox/deploy/e2b-template
             file: sandbox/deploy/e2b-template/Dockerfile
+            skip: '/opencv_python_headless\.libs/lib(av|sw|postproc)' # FFmpeg's libraries
           - name: datasette
             context: selfhost/datasette
             file: selfhost/datasette/Dockerfile
-            gate: true
           - name: storage backup
             context: storage-backup
             file: storage-backup/Dockerfile
-            gate: true
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -219,22 +219,17 @@ jobs:
           only-fixed: false
           output-format: json
 
-      # An image marked gate fails here, as its release build would. The others only warn: the verdict
-      # becomes an annotation and the step passes.
-      - name: Summarise, failing or warning on a fixable high or critical vulnerability
+      - name: Summarise, failing on a fixable high or critical vulnerability
         if: ${{ !cancelled() }}
         env:
           REPORT: ${{ steps.grype.outputs.json }}
           NAME: ${{ matrix.name }}
-          GATE: ${{ matrix.gate && 'true' || 'false' }}
+          GATE_SKIP_PATH: ${{ matrix.skip }}
         run: |
           set -o pipefail
           if ! ./deploy/grype-summary.sh "$REPORT" "$NAME" --gate | tee -a "$GITHUB_STEP_SUMMARY"; then
-            if [ "$GATE" = true ]; then
-              echo "::error title=$NAME image::a fixable high or critical vulnerability; its next release build would fail"
-              exit 1
-            fi
-            echo "::warning title=$NAME image::a fixable high or critical vulnerability; see this job's summary"
+            echo "::error title=$NAME image::a fixable high or critical vulnerability; see this job's summary"
+            exit 1
           fi
 
   alert:
@@ -279,8 +274,7 @@ jobs:
           STATE=$STATE WHAT=$WHAT .github/scripts/alert-on-change.sh
           [ "$STATE" = ok ]
 
-  # The datasette and sandbox service scans fail on a fixable high or critical (the others fail only when
-  # their build does). A change of state posts once, as the web image's alert does.
+  # A change of state posts once, as the web image's alert does.
   alert-others:
     name: The other self-host images pass their release gates
     needs: scan-others
@@ -303,7 +297,7 @@ jobs:
           SCAN: ${{ needs.scan-others.result }}
           SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          WHAT: the datasette, sandbox service or storage backup image has a fixable high or critical vulnerability, or a nightly image build failed; the run's job summaries name it
+          WHAT: the sandbox service, sandbox template, datasette or storage backup image has a fixable high or critical vulnerability, or a nightly image build failed; the run's job summaries name it
         run: |
           STATE=ok
           [ "$SCAN" = success ] || STATE=firing
