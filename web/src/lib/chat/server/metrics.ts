@@ -22,6 +22,9 @@ export interface Metrics {
 		fallThroughTotal: Counter<"piece" | "step" | "reason">;
 		engineSkippedTotal: Counter<"engine" | "reason">;
 	};
+	history: {
+		sealRefusedTotal: Counter<"reason">;
+	};
 }
 
 export class MetricsServer {
@@ -132,6 +135,14 @@ export class MetricsServer {
 					name: "search_engine_skipped_total",
 					help: "Searches that did not ask an engine at all, by engine and why (paced: inside arXiv's three-second window)",
 					labelNames: ["engine", "reason"],
+					registers: [registry],
+				}),
+			},
+			history: {
+				sealRefusedTotal: new Counter<"reason">({
+					name: "history_seal_refused_total",
+					help: "Chat writes refused because they could not be encrypted, by why (missing or different: the owner's key in the file store; unreadable: the store or the database did not answer)",
+					labelNames: ["reason"],
 					registers: [registry],
 				}),
 			},

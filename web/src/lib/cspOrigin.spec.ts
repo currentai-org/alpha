@@ -67,3 +67,41 @@ describe('sveltekit.config.js CSP — no broken source when PUBLIC_CMS_PAYLOAD_U
 		}
 	});
 });
+
+// With no PUBLIC_POSTHOG_KEY the app sends no analytics, so the built policy names no PostHog host; with a
+// key it names the ingest and assets hosts the client loads from and sends to.
+describe('sveltekit.config.js CSP — PostHog hosts only when PUBLIC_POSTHOG_KEY is set', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.doUnmock('dotenv');
+		vi.resetModules();
+	});
+
+	async function directives(key: string): Promise<Record<string, unknown[]>> {
+		vi.doMock('dotenv', () => ({ default: { config: () => ({}) } }));
+		vi.stubEnv('PUBLIC_POSTHOG_KEY', key);
+		vi.stubEnv('PUBLIC_POSTHOG_HOST', '');
+		vi.stubEnv('POSTHOG_INGEST_HOST', '');
+		vi.resetModules();
+		const configUrl = new URL('../../sveltekit.config.js', import.meta.url).href;
+		const { default: config } = (await import(/* @vite-ignore */ configUrl)) as {
+			default: { csp?: { directives?: Record<string, unknown[]> } };
+		};
+		return config.csp?.directives ?? {};
+	}
+
+	it('names no posthog.com host in any directive when PUBLIC_POSTHOG_KEY is unset', async () => {
+		const d = await directives('');
+		expect(Object.keys(d)).toContain('connect-src');
+		for (const [name, sources] of Object.entries(d)) {
+			for (const s of sources)
+				expect(String(s), `${name} names PostHog`).not.toContain('posthog.com');
+		}
+	});
+
+	it('names the ingest host in connect-src and its assets host in script-src when the key is set', async () => {
+		const d = await directives('phc_spec_only');
+		expect(d['connect-src']).toContain('https://eu.i.posthog.com');
+		expect(d['script-src']).toContain('https://eu-assets.i.posthog.com');
+	});
+});

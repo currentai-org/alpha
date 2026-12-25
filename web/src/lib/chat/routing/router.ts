@@ -347,7 +347,14 @@ export function route(analysis: DraftAnalysis, servedIds: string[], opts: RouteO
 	// A model scoped to large tasks is no better fit for a smaller one: Medium answering a short question is the
 	// choice, not a compromise, so the note never suggests Large 4 for it.
 	const outOfScope = (model: CatalogModel) => model.autoPick === 'large-tasks' && size !== 'L';
-	const top = scores.find((s) => s.benchmarked && !outOfScope(s.model)) ?? pick;
+	// A model this site doesn't serve is not named as better when the site serves another of its family and
+	// tier: the person can't reach it, and its like is already here (SEA-LION v5 27B and 397B, one per
+	// gateway key). A larger tier of a served family (Large 4 beside Medium) is still named.
+	const served = (model: CatalogModel) => !!model.gatewayId && !!servedIdOf(model.gatewayId, servedIds);
+	const kind = (model: CatalogModel) => `${model.family}/${model.tier}`;
+	const servedKinds = new Set(scores.filter((s) => served(s.model)).map((s) => kind(s.model)));
+	const shadowed = (model: CatalogModel) => !served(model) && servedKinds.has(kind(model));
+	const top = scores.find((s) => s.benchmarked && !outOfScope(s.model) && !shadowed(s.model)) ?? pick;
 	const ideal = top.model.id !== pick.model.id && top.total > pick.total ? top.model : undefined;
 	const busy = scores.find((s) => s.busy && !s.available && s.benchmarked && s.total > pick.total)?.model;
 	// Served but not Auto's to choose: the picker offers it, so the person can pick it themselves.

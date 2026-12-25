@@ -15,7 +15,15 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createJsonCall } from "./lib/anthropicJson.mjs";
-import { SCHEMA, SYSTEM, checkFindings, chunkFiles, chunkPrompt, foldVerdict, renderComment } from "./lib/prReview.mjs";
+import {
+	SCHEMA,
+	checkFindings,
+	chunkFiles,
+	chunkPrompt,
+	foldVerdict,
+	renderComment,
+	systemFor,
+} from "./lib/prReview.mjs";
 
 const { values: args } = parseArgs({
 	options: {
@@ -35,6 +43,11 @@ if (!args.base || !args.head || !args.out) {
 // Opus 5.5 decides the verdict: on a set of 19 PRs with a verified defect it stopped 11, against 7 for
 // Sonnet 5.5 and 3 for GLM-5.3.
 const MODEL = process.env.REVIEW_MODEL || "claude-opus-5-5";
+// GitHub's own answer, from the event that started the run, and whether the caller asks for the public rules anyway.
+const SYSTEM = systemFor({
+	visibility: process.env.REPO_VISIBILITY,
+	publicRules: process.env.REVIEW_PUBLIC_RULES === "true",
+});
 // Lockfiles are machine-written and huge; the dependency change they record is in package.json.
 const EXCLUDE = [":(exclude,glob)**/pnpm-lock.yaml", ":(exclude,glob)**/package-lock.json"];
 const git = (...a) => execFileSync("git", a, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });

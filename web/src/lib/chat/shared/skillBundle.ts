@@ -12,7 +12,7 @@
 // word of lowercase letters, digits and hyphens.
 
 import { load as loadYaml } from "js-yaml";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 
 export const SKILL_FILE = "SKILL.md";
 /** The spec's own limits for the two required fields. */
@@ -131,6 +131,19 @@ export function readSkillBundle(uploaded: readonly SkillFile[]): SkillBundle {
 	}
 	if (total > MAX_SKILL_BUNDLE_BYTES) throw new SkillRefused(`The skill is larger than ${MAX_SKILL_BUNDLE_BYTES / 1024 / 1024} MB.`);
 	return { ...parseSkillMd(strFromU8(skillMd.bytes)), files: rest.sort((a, b) => a.path.localeCompare(b.path)) };
+}
+
+/**
+ * The skill as a `.skill` file: a ZIP holding one folder named for the skill, with SKILL.md exactly as
+ * it was uploaded and every file beside it. readSkillBundle reads it back to the same skill, and other
+ * assistants that take a zipped skill folder read it as well. Every entry carries the same fixed date,
+ * so one skill always zips to the same bytes.
+ */
+export function zipSkill(skill: { name: string; source: string; files: readonly SkillFile[] }): Uint8Array {
+	const mtime = new Date(Date.UTC(2000, 0, 1));
+	const entries: Zippable = { [`${skill.name}/${SKILL_FILE}`]: [strToU8(skill.source), { mtime }] };
+	for (const f of skill.files) entries[`${skill.name}/${f.path}`] = [f.bytes, { mtime }];
+	return zipSync(entries, { level: 6 });
 }
 
 /** `/name rest` at the start of a message: the skill it invokes, or null. */

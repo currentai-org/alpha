@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The operator's own MCP servers on deploy/compose.yaml, edited in /admin with no restart
 # (web/e2e/deploy-operator-mcp.spec.ts): MCP_SERVERS seeds a fresh database with the stack's Datasette, served
-# over https (.github/deploy-operator-mcp.compose.yaml) and marked for guests; an admin then removes it and adds
-# it back by URL, and a guest's next turn follows each change. aimock is the model.
+# over https (.github/deploy-operator-mcp.compose.yaml) and marked for guests; an admin then removes it, and its
+# add back by URL is refused for the private network it sits on; a guest's next turn follows. aimock is the model.
 #
 #   .github/deploy-operator-mcp-smoke.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
@@ -66,7 +66,8 @@ sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' -e '/^D
 	echo 'MCP_SERVERS=[{"name":"datasette","url":"https://mcp-tls:8443/-/mcp","guests":true}]'
 	echo "NODE_EXTRA_CA_CERTS=/mcp-tls/ca.crt"
 } >> .env
-export COMPOSE_FILE="compose.yaml:$root/.github/deploy-aimock.compose.yaml:$root/.github/deploy-operator-mcp.compose.yaml"
+# Mailpit as the mailer, since the spec signs in by email code.
+export COMPOSE_FILE="compose.yaml:$root/.github/deploy-aimock.compose.yaml:$root/.github/deploy-operator-mcp.compose.yaml:$root/.github/selfhost-mailpit.compose.yaml"
 
 started=$(date +%s)
 cp ../selfhost/datasette/example/street-trees.csv data/town.csv

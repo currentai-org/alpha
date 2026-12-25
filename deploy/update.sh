@@ -17,9 +17,9 @@
 #      in .env (or the environment) takes pre-releases too; the default, stable, takes X.Y.Z only. It only
 #      ever moves forward.
 #   2. verifies that tag's image with cosign, as "Verify the image" in README.md does, and pins the digest
-#      cosign printed. No signature from this repository's image workflow, no update: a tag whose image is
-#      still building is tried again on the next run.
-#   3. checks out the new tag's files (compose.yaml can change between releases), sets ALPHA_IMAGE to the
+#      cosign printed. No signature from this repository's image workflow, made from the commit the tag
+#      names, no update: a tag whose image is still building is tried again on the next run.
+#   3. checks out that commit's files (compose.yaml can change between releases), sets ALPHA_IMAGE to the
 #      verified digest and pulls, while the old release still serves.
 #   4. stops everything but the database and backs up with ../selfhost/backup.sh into backups/. Nothing
 #      that writes runs from here until the new release answers, so a rollback to this backup loses
@@ -69,8 +69,18 @@ case "${1:-}" in
 esac
 
 log() { echo "update: $*"; }
+# ALERT_URL in .env (or the environment): every failure below, a rollback included, is POSTed to it as one
+# line of text, so an hourly timer run that went wrong reaches the operator. An ntfy topic, a Healthchecks
+# /fail URL or any webhook that takes a plain-text POST will do (README.md, "Alerts").
+alert() {
+	local url=${ALERT_URL:-$(sed -n 's/^[[:space:]]*ALERT_URL=//p' .env 2> /dev/null | tail -n 1 | sed -E "s/^[\"']//; s/[\"']$//")}
+	[ -n "$url" ] || return 0
+	curl -fsS --max-time 10 --retry 2 -H 'Content-Type: text/plain' --data-binary "Alpha update.sh on ${HOSTNAME:-$(uname -n)}: $1" "$url" > /dev/null 2>&1 ||
+		echo "update: could not post this failure to ALERT_URL" >&2
+}
 fail() {
 	echo "update: $*" >&2
+	alert "$*"
 	exit 1
 }
 
@@ -124,9 +134,13 @@ if jq -e '.services.web.build' <<< "$(stack_config)" > /dev/null 2>&1; then
 	fail "web here is built from this checkout, so there is no signed image to move it to: add COMPOSE_FILE=compose.yaml:compose.release.yaml to .env (README.md, \"Upgrade\"), or upgrade by hand"
 fi
 
-# One run at a time: an hourly timer and a run by hand must not overlap.
+# One run at a time: an hourly timer and a run by hand must not overlap, and a nightly backup.sh --scheduled
+# holds the same lock while it stops and starts services, so an update waits for it to finish.
 exec 9> .update.lock
-flock -n 9 || fail "another update.sh is running"
+if ! flock -n 9; then
+	log "waiting for the update.sh or scheduled backup.sh that holds .update.lock"
+	flock -w 3600 9 || fail "another update.sh or a scheduled backup.sh held .update.lock for an hour"
+fi
 
 # The compose profile `agent` became `sandbox`. The update that brings that change is run by the
 # previous release's update.sh, which leaves .env naming a profile no service has any more, so the
@@ -140,9 +154,53 @@ if grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bagent\b' .env && grep -qx sandbox
 	docker compose up -d --remove-orphans || true
 fi
 
+# The self-host safety screen became Qwen3Guard paired with Shieldstral. A stack that setup.sh gave
+# Shieldstral alone (GUARD_SHADOW_URL=http://shieldstral:8080, no QWEN3GUARD_URL or SAFETY_SCREEN of its
+# own) gets the pairing once its compose has the qwen3guard profile, by the same next-run rule as above.
+# Qwen3Guard starts and must be healthy before .env names its profile and address, so no turn is screened
+# against a classifier still loading. If the host has under 2 GB to spare or it does not come up, .env
+# records SAFETY_SCREEN=shieldstral, so web keeps Shieldstral alone and no later run tries again; the log
+# says how to switch by hand.
+if grep -qx 'GUARD_SHADOW_URL=http://shieldstral:8080' .env && ! grep -Eq '^[[:space:]]*(QWEN3GUARD_URL|SAFETY_SCREEN)=' .env &&
+	grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bsafety\b' .env && grep -qx qwen3guard <<< "$(docker compose config --profiles 2> /dev/null || true)"; then
+	switch="remove SAFETY_SCREEN=shieldstral from .env, add qwen3guard to COMPOSE_PROFILES and QWEN3GUARD_URL=http://qwen3guard:8080, then docker compose up -d"
+	free_mb=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2> /dev/null || echo 0)
+	if [ "${free_mb:-0}" -ge 2048 ] && docker compose --profile qwen3guard up -d --no-deps --wait --wait-timeout 900 qwen3guard > /dev/null 2>&1; then
+		sed -i -E '/^[[:space:]]*COMPOSE_PROFILES=/ s/$/,qwen3guard/' .env
+		echo "QWEN3GUARD_URL=http://qwen3guard:8080" >> .env
+		# Under 8 GB, two Shieldstral slots leave room for both classifiers (setup.sh writes the same).
+		if [ "$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)" -lt 8192 ] && ! grep -q '^[[:space:]]*SHIELDSTRAL_SLOTS=' .env; then
+			printf 'SHIELDSTRAL_SLOTS=2\nSHIELDSTRAL_CTX=12288\n' >> .env
+			docker compose up -d --no-deps --wait shieldstral > /dev/null 2>&1 || true
+		fi
+		# The version check below asks web, so web must be answering again first.
+		docker compose up -d --no-deps --wait --wait-timeout 300 web > /dev/null 2>&1 || true
+		log "safety screen: Qwen3Guard now screens beside Shieldstral (qwen3guard profile and QWEN3GUARD_URL added to .env)"
+	else
+		docker compose --profile qwen3guard rm -fs qwen3guard > /dev/null 2>&1 || true
+		echo "SAFETY_SCREEN=shieldstral" >> .env
+		log "safety screen: Shieldstral alone stays (${free_mb} MB free; Qwen3Guard needs about 2 GB and a healthy start). To pair them later, $switch"
+	fi
+fi
+
 # The bundled SeaweedFS (`files`) is retired: a container an earlier release left running is removed. Its
 # volume stays.
 docker compose rm -fs files > /dev/null 2>&1 || true
+
+# The socket proxy only reaches containers and networks it stamped with its owner label (../selfhost/sockguard.yaml,
+# ownership), so a sandbox made before it did is one the sandbox service can neither use nor remove: its files
+# are already out of chat's reach, and while it stays, code in its conversation fails. Each goes here, with its
+# files, as a host restart takes them, and is named in the log.
+unowned() { [ -z "$(docker "$1" inspect -f "{{with index $2 \"com.sockguard.owner\"}}{{.}}{{end}}" "$3" 2> /dev/null)" ]; }
+docker ps -aq --filter label=org.aipotluck.sandbox=1 2> /dev/null | while read -r id; do
+	unowned container .Config.Labels "$id" || continue
+	if docker rm -f "$id" > /dev/null 2>&1; then
+		log "removed sandbox container ${id:0:12}, made before the socket proxy labelled its own"
+	fi
+done
+docker network ls -q --filter label=org.aipotluck.sandbox=1 2> /dev/null | while read -r id; do
+	! unowned network .Labels "$id" || docker network rm "$id" > /dev/null 2>&1 || true
+done
 
 # No release publishes the sandbox image: it is built here from ../sandbox, labelled with the
 # sandbox/ tree it came from. When the checkout's tree differs, as after an update that changed
@@ -181,7 +239,9 @@ cache_hours=${ALPHA_UPDATE_BUILD_CACHE_HOURS:-72}
 image_repo=ghcr.io/currentai-org/alpha
 # cosign v3.1.4, the release image.yml signs with.
 cosign=ghcr.io/sigstore/cosign/cosign@sha256:0f06154836d2de34f887a5c273506d52ca43edaa1d9e53e6510fa78a48f69c2d
-identity='^https://github.com/currentai-org/alpha/\.github/workflows/image\.yml@refs/(tags/v.+|heads/main)$'
+# The image workflow's run for a release tag signs its image; identity_for adds the version. image.yml reads this line.
+identity_tag='^https://github\.com/currentai-org/alpha/\.github/workflows/image\.yml@refs/tags/v'
+identity_for() { printf '%s%s$' "$identity_tag" "${1//./\\.}"; }
 
 serving() { curl -fsS --max-time 10 "$version_url" 2> /dev/null | jq -r '.version // empty' 2> /dev/null || true; }
 # sort -V puts 1.0.0-rc.1 after 1.0.0; with "-" as "~" it sorts before, as semver has it.
@@ -337,21 +397,30 @@ if [ "$(printf '%s\n%s\n' "$newest" "$current" | newest_first | sed -n 1p)" != "
 	exit 0
 fi
 
+# The commit the tag names, read once: the signature below must come from a run that built this commit,
+# and everything later (the notes, the checkout) reads this commit rather than the tag, which could move.
+git fetch -q --depth 1 origin tag "v$newest" 2> /dev/null || {
+	log "could not fetch v$newest from $remote; trying again next run"
+	exit 0
+}
+commit=$(git rev-parse "refs/tags/v$newest^{commit}")
+# Signed by the image workflow's run for this tag, from this commit: not a build of main, not another
+# release's run, and not a run from a commit other than the one the tag names here.
+identity=$(identity_for "$newest")
 verified=$(docker run --rm "$cosign" verify "$image_repo:$newest" \
 	--certificate-oidc-issuer https://token.actions.githubusercontent.com \
-	--certificate-identity-regexp "$identity" 2> /dev/null) || {
-	log "$newest has no image signed by this repository's image workflow yet; trying again next run"
+	--certificate-identity-regexp "$identity" \
+	--certificate-github-workflow-sha "$commit" 2> /dev/null) || {
+	log "$newest has no image signed by this repository's image workflow from v$newest's commit ${commit:0:12} yet; trying again next run"
 	exit 0
 }
 digest=$(printf '%s' "$verified" | jq -r '.[0].critical.image."docker-manifest-digest"')
 [[ "$digest" == sha256:* ]] || fail "cosign verified $newest but printed no digest"
-log "$current -> $newest ($image_repo@$digest, signature verified)"
-if git fetch -q --depth 1 origin tag "v$newest" 2> /dev/null; then
-	notes=$(upgrade_notes "$current" "v$newest") || notes=
-	if [ -n "$notes" ]; then
-		log "what the releases up to $newest ask of an operator (CHANGELOG.md):"
-		printf '%s\n' "$notes" | sed 's/^/update:   /'
-	fi
+log "$current -> $newest ($image_repo@$digest, signature verified for commit ${commit:0:12})"
+notes=$(upgrade_notes "$current" "$commit") || notes=
+if [ -n "$notes" ]; then
+	log "what the releases up to $newest ask of an operator (CHANGELOG.md):"
+	printf '%s\n' "$notes" | sed 's/^/update:   /'
 fi
 [ "$mode" = update ] || exit 0
 
@@ -382,9 +451,9 @@ fi
 
 # The new release's files and images first, while the old one still serves.
 save checked-out
-git fetch -q --depth 1 origin tag "v$newest"
+# The commit the signature was checked for, not the tag, which may name another commit by now.
 # A checkout that fails partway (a full disk) can leave HEAD moved and files half written: put them back.
-if ! switch_to "v$newest"; then
+if ! switch_to "$commit"; then
 	put_back
 	rm -f "$state"
 	fail "could not check out v$newest; still serving $current"

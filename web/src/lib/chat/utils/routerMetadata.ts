@@ -24,6 +24,9 @@ export function mergeRouterMetadata(
 		backend: update.backend || existing?.backend,
 		...(update.lane || existing?.lane ? { lane: update.lane || existing?.lane } : {}),
 		...(update.appRegion || existing?.appRegion ? { appRegion: update.appRegion || existing?.appRegion } : {}),
+		...(update.profilesMeasuredOn || existing?.profilesMeasuredOn
+			? { profilesMeasuredOn: update.profilesMeasuredOn || existing?.profilesMeasuredOn }
+			: {}),
 		verifyMethod: update.verifyMethod !== undefined ? update.verifyMethod : existing?.verifyMethod,
 		...(assistedBy ? { assistedBy } : {}),
 		...(update.answerLanguage || existing?.answerLanguage

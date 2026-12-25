@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { AttachmentNotSealedError } from "$lib/chat/server/storage/attachmentsToCustodial";
 import { StorageQuotaExceededError } from "$lib/chat/server/storage/custodialStorage";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -74,10 +75,9 @@ vi.mock("$lib/chat/server/deployEnv", async (orig) => ({
 	...(await orig<typeof import("$lib/chat/server/deployEnv")>()),
 	deployEnv: () => deploy.env,
 }));
-const documents = vi.hoisted(() => ({ enabled: true, textOnly: false }));
+const documents = vi.hoisted(() => ({ enabled: true }));
 vi.mock("$lib/chat/server/documentAttachmentsGate", () => ({
 	documentAttachmentsEnabled: () => documents.enabled,
-	documentTextOnlyEnabled: () => !documents.enabled && documents.textOnly,
 }));
 
 import { parseChatRequest } from "./parseRequest";
@@ -91,7 +91,6 @@ import {
 	DOCUMENTS_NOT_ACCEPTED_MESSAGE,
 	UNSCANNABLE_FILE_MESSAGE,
 } from "$lib/chat/server/storage/embeddedImageScan";
-import { DOCUMENT_TEXT_UNREADABLE_MESSAGE } from "$lib/chat/server/storage/documentTextOnly";
 import { FILE_TYPE_NOT_ACCEPTED_MESSAGE } from "$lib/chat/server/chat/attachmentType";
 
 const conv = { _id: "c1" } as unknown as Conversation;
@@ -140,7 +139,6 @@ beforeEach(() => {
 	allowance.record.mockReset().mockResolvedValue(undefined);
 	allowance.enforced = true;
 	documents.enabled = true;
-	documents.textOnly = false;
 	signIn.offered = false;
 	deploy.env = null;
 });
@@ -567,43 +565,6 @@ describe("parseChatRequest", () => {
 		expect(uploadFile.mock.calls[0][0].name).toBe("notes.txt");
 	});
 
-	it("stores only the text of a PDF, never its bytes or its picture, under document-text-only", async () => {
-		multimodal.enabled = true;
-		documents.enabled = false;
-		documents.textOnly = true;
-		const out = await parseChatRequest({
-			request: makeRequest({ inputs: "summarise this" }, [
-				pdfAttachment("../../../../../e2e/scenarios/fixtures/garden-report-bank-image.pdf", "report.pdf"),
-			]),
-			conv,
-			locals: makeLocals(),
-		});
-		expect(out.attachmentNotice).toBeUndefined();
-		// Nothing was opened for pictures: the bank image inside never reached the scanner.
-		expect(scanCsamHash).not.toHaveBeenCalled();
-		expect(uploadFile).toHaveBeenCalledTimes(1);
-		const stored: File = uploadFile.mock.calls[0][0];
-		expect(stored.name).toBe("report.pdf.txt");
-		expect(stored.type).toBe("text/plain");
-		expect(await stored.text()).toBe("Quarterly garden report. The picture below is the figure for this quarter.");
-	});
-
-	it("drops a picture-only PDF with its own line under document-text-only, since no text is left to keep", async () => {
-		multimodal.enabled = true;
-		documents.enabled = false;
-		documents.textOnly = true;
-		const text = new File(["aGVsbG8="], "base64;notes.txt", { type: "text/plain" });
-		const out = await parseChatRequest({
-			request: makeRequest({ inputs: "hi" }, [pdfAttachment("xobject.pdf", "scan.pdf"), text]),
-			conv,
-			locals: makeLocals(),
-		});
-		expect(out.attachmentNotice).toBe(DOCUMENT_TEXT_UNREADABLE_MESSAGE);
-		expect(scanCsamHash).not.toHaveBeenCalled();
-		expect(uploadFile).toHaveBeenCalledTimes(1);
-		expect(uploadFile.mock.calls[0][0].name).toBe("notes.txt");
-	});
-
 	it("drops every file, stores nothing, and still answers the text when the CSAM scanner is unreachable", async () => {
 		multimodal.enabled = true;
 		scanCsamHash.mockRejectedValue(new CsamScannerUnreachableError(new Error("connect timeout")));
@@ -749,6 +710,17 @@ describe("parseChatRequest", () => {
 			).rejects.toMatchObject({
 				status: 413,
 				body: { message: "Your files are full (250 MB). Delete a file in My files to attach this one." },
+			});
+		});
+
+		it("answers 424 with its own line when the attachment could not be sealed, so the client says it on the composer", async () => {
+			multimodal.enabled = true;
+			storeChatAttachments.mockRejectedValue(new AttachmentNotSealedError("no key"));
+			await expect(
+				parseChatRequest({ request: makeRequest({ inputs: "hi" }, [text()]), conv, locals: makeLocals() })
+			).rejects.toMatchObject({
+				status: 424,
+				body: { message: "Alpha couldn't store your attachment safely, so it was taken off. Attach it again later, or send your message without it." },
 			});
 		});
 

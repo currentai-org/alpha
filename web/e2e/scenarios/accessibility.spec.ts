@@ -146,10 +146,20 @@ test.describe('keyboard reach at desktop width', () => {
 
 			await page.goto(chatEntry(), { waitUntil: 'load' });
 			const welcome = page.getByRole('dialog', { name: 'Welcome to Alpha' });
-			await welcome
+			const dismissed = await welcome
 				.getByRole('button', { name: /start chatting/i })
 				.click({ timeout: 8_000 })
-				.catch(() => {});
+				.then(
+					() => true,
+					() => false
+				);
+			// Once the welcome has finished closing, the app puts the cursor in the message box. That would
+			// take focus from a link focused before it.
+			if (dismissed)
+				await expect(
+					page.getByLabel('Message AI Potluck'),
+					'after Start chatting, focus is not in the message box'
+				).toBeFocused();
 			const open = page.getByRole('button', { name: 'Open sidebar' });
 			if (await open.isVisible()) await open.click();
 
@@ -157,8 +167,7 @@ test.describe('keyboard reach at desktop width', () => {
 			const link = page.locator(`a[href$="/conversation/${conversationId}"]:visible`);
 			await expect(link).toBeVisible({ timeout: 20_000 });
 			await link.focus();
-			// This fails intermittently and no run uploads a trace, so each
-			// way it can fail says where focus was: lost before the Tab, or moved somewhere else by it.
+			// Each way this can fail says where focus was: lost before the Tab, or moved somewhere else by it.
 			await expect(link, 'the conversation link lost focus before Tab was pressed').toBeFocused();
 			await page.keyboard.press('Tab');
 			const actions = link

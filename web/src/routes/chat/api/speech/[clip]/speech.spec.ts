@@ -37,7 +37,6 @@ vi.mock("$lib/chat/server/mcp", () => ({ CANNED_READ_ALOUD_CLIP: "/e2e/canned-re
 import { GET } from "./+server";
 import { speechClipUrl } from "$lib/chat/server/mcp/readAloudSpeech";
 import { logger } from "$lib/chat/server/logger";
-import { runWithRequestContext, updateRequestContext } from "$lib/chat/server/requestContext";
 
 const guest = (sessionId: string) => ({ sessionId, user: undefined }) as unknown as App.Locals;
 const fetchClip = (segment: string, locals: App.Locals) =>
@@ -126,30 +125,5 @@ describe("speech route — the synthesis log names the voice that read the clip"
 			expect.objectContaining({ language: "fr", voice: "ff_siwis" }),
 			"[read-aloud] clip synthesized"
 		);
-	});
-});
-
-describe("speech route — a scenario turn's clip never bills a live synthesis", () => {
-	// The turn seals the clip; the player's fetch for it carries no replay header, so the seal is what
-	// says the turn replayed.
-	const segmentSealedInReplayedTurn = (conversation: string) =>
-		runWithRequestContext(() => {
-			updateRequestContext({ replayMode: "mock" });
-			return segmentFor(conversation);
-		});
-
-	it("serves the canned clip for a clip sealed in a turn that replayed its model calls", async () => {
-		const segment = segmentSealedInReplayedTurn(owner.conversation);
-		await expect(fetchClip(segment, guest(owner.sessionId))).rejects.toMatchObject({
-			status: 302,
-			location: "/e2e/canned-read-aloud.wav",
-		});
-		expect(synthesize).not.toHaveBeenCalled();
-	});
-
-	it("still synthesizes a clip sealed outside a scenario request", async () => {
-		const res = await fetchClip(segmentFor(owner.conversation), guest(owner.sessionId));
-		expect(res.status).toBe(200);
-		expect(synthesize).toHaveBeenCalledTimes(1);
 	});
 });

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
 import { base } from "$lib/chat/paths";
+import { pathSegment } from "$lib/chat/utils/urlPath";
 import { browser } from "$app/env";
 import superjson from "superjson";
 import ObjectId from "bson-objectid";
@@ -104,21 +105,20 @@ export function useAPIClient({
 		conversations: Object.assign(
 			// client.conversations({ id: "..." }) — returns endpoint for /conversations/:id
 			(params: { id: string }) => ({
-				...endpoint(fetcher, `${baseUrl}/conversations/${params.id}`),
+				...endpoint(fetcher, `${baseUrl}/conversations/${pathSegment(params.id)}`),
 				message: (msgParams: { messageId: string }) =>
-					endpoint(fetcher, `${baseUrl}/conversations/${params.id}/message/${msgParams.messageId}`),
+					endpoint(
+						fetcher,
+						`${baseUrl}/conversations/${pathSegment(params.id)}/message/${pathSegment(msgParams.messageId)}`
+					),
 			}),
 			// client.conversations.get(), .delete()
-			{
-				...endpoint(fetcher, `${baseUrl}/conversations`),
-				"import-share": endpoint(fetcher, `${baseUrl}/conversations/import-share`),
-			}
+			endpoint(fetcher, `${baseUrl}/conversations`)
 		),
 		user: {
 			...endpoint(fetcher, `${baseUrl}/user`),
 			settings: endpoint(fetcher, `${baseUrl}/user/settings`),
 			reports: endpoint(fetcher, `${baseUrl}/user/reports`),
-			"billing-orgs": endpoint(fetcher, `${baseUrl}/user/billing-orgs`),
 			// client.user["local-inference-endpoints"].get()/.post(body), or
 			// client.user["local-inference-endpoints"]({ id }).delete for one row.
 			// .managed.post(body) provisions a managed (tunnel) endpoint;
@@ -126,8 +126,8 @@ export function useAPIClient({
 			// whether Pangolin is actually reachable right now (Settings UI's Pair-button disable).
 			"local-inference-endpoints": Object.assign(
 				(params: { id: string }) => ({
-					...endpoint(fetcher, `${baseUrl}/user/local-inference-endpoints/${params.id}`),
-					status: endpoint(fetcher, `${baseUrl}/user/local-inference-endpoints/${params.id}/status`),
+					...endpoint(fetcher, `${baseUrl}/user/local-inference-endpoints/${pathSegment(params.id)}`),
+					status: endpoint(fetcher, `${baseUrl}/user/local-inference-endpoints/${pathSegment(params.id)}/status`),
 				}),
 				endpoint(fetcher, `${baseUrl}/user/local-inference-endpoints`),
 				{
@@ -143,10 +143,7 @@ export function useAPIClient({
 				}
 			),
 		},
-		models: {
-			...endpoint(fetcher, `${baseUrl}/models`),
-			old: endpoint(fetcher, `${baseUrl}/models/old`),
-		},
+		models: endpoint(fetcher, `${baseUrl}/models`),
 		"public-config": endpoint(fetcher, `${baseUrl}/public-config`),
 		"feature-flags": endpoint(fetcher, `${baseUrl}/feature-flags`),
 		debug: {
@@ -158,7 +155,7 @@ export function useAPIClient({
 		// The caller's chat folders: client.folders.get()/.post(body), or
 		// client.folders({ id }).patch(body)/.delete() for one folder.
 		folders: Object.assign(
-			(params: { id: string }) => endpoint(fetcher, `${baseUrl}/folders/${params.id}`),
+			(params: { id: string }) => endpoint(fetcher, `${baseUrl}/folders/${pathSegment(params.id)}`),
 			endpoint(fetcher, `${baseUrl}/folders`)
 		),
 	};

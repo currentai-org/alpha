@@ -5,9 +5,9 @@
 // real SDK client, the origin-scoped fetch and the tool loop all run unmodified.
 //
 // Three tools, one per rule the feature has to keep:
-//   get_setting      readOnlyHint: true, so it runs without asking.
+//   get_setting      readOnlyHint: true and openWorldHint: false, so it runs without asking.
 //   set_setting      no annotations, so it runs only after the person allows it.
-//   get_admin_lock   readOnlyHint: true, and always answers isError: the answer must say
+//   get_admin_lock   read-only and closed-world too, and always answers isError: the answer must say
 //                    it failed, never ground on the error text as a result.
 import type { McpTool } from "./schema";
 import { toolSha256 } from "./serverTools";
@@ -27,7 +27,7 @@ const TOOLS = [
 			properties: { name: { type: "string", description: "The setting's name" } },
 			required: ["name"],
 		},
-		annotations: { readOnlyHint: true },
+		annotations: { readOnlyHint: true, openWorldHint: false },
 	},
 	{
 		name: "set_setting",
@@ -45,7 +45,7 @@ const TOOLS = [
 		name: "get_admin_lock",
 		description: "Read whether an administrator has locked the person's settings.",
 		inputSchema: { type: "object", properties: {} },
-		annotations: { readOnlyHint: true },
+		annotations: { readOnlyHint: true, openWorldHint: false },
 	},
 ];
 

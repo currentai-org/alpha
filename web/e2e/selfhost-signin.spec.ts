@@ -22,13 +22,13 @@
 // Environment: SELFHOST_BASE_URL (default http://localhost:3000), MAILPIT_URL (default http://localhost:8025).
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { accountMenuItem } from './scenarios/helpers/accountMenu';
-import { dismissWelcome } from './selfhost-stack';
+import { dismissWelcome, setupCode } from './selfhost-stack';
 
 const mode = process.env.SELFHOST_SIGNIN_MODE ?? 'password';
 const mailpit = (process.env.MAILPIT_URL ?? 'http://localhost:8025').replace(/\/$/, '');
 // Not example.org: the app suppresses every send to that reserved domain (resend.ts isReservedTestAddress).
 const address = `selfhost-${mode}-${Date.now()}@alpha-selfhost.test`;
-const password = `cur4930-${Math.random().toString(36).slice(2)}-pw`;
+const password = `cur4930-${crypto.randomUUID()}-pw`;
 // The copy login/+page.svelte shows when sign-up is closed (selfHostSignUp.ts has the server's refusal).
 const signUpClosedCopy = 'Sign-up is closed on this server.';
 
@@ -71,6 +71,8 @@ test.describe.serial(`self-host sign-in, ${mode}`, () => {
 			await page.getByRole('button', { name: 'New here? Create an account' }).click();
 			await page.locator('#signin-email').fill(address);
 			await page.locator('#signin-password').fill(password);
+			// The first account on the stack asks for the setup code deploy/setup.sh printed.
+			await page.getByPlaceholder('Setup code from deploy/setup.sh').fill(setupCode());
 			await page.screenshot({ path: test.info().outputPath('create-account.png'), fullPage: true });
 			await page.getByRole('button', { name: 'Create account' }).click();
 			await leftSignIn(page);

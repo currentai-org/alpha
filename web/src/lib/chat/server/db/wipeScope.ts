@@ -29,7 +29,7 @@ export function any(conds: (SQL | undefined)[]): SQL | undefined {
 export function wipeScope(keys: WipeScopeKeys) {
 	const sid = keys.sessionId;
 	const uid = keys.userId;
-	// The identifiers message_events/contributions stamp as `userId` for this caller.
+	// The identifiers message_events stamps as `userId` for this caller.
 	const ownIds = [uid, sid].filter((v): v is string => !!v);
 	const safetyWhere = any([
 		ownIds.length > 0 ? inArray(schema.safetyEvents.userId, ownIds) : undefined,
@@ -45,7 +45,6 @@ export function wipeScope(keys: WipeScopeKeys) {
 			uid ? eq(schema.settings.userId, uid) : undefined,
 		]),
 		messageEvents: ownIds.length > 0 ? inArray(schema.messageEvents.userId, ownIds) : undefined,
-		contributions: ownIds.length > 0 ? inArray(schema.contributions.userId, ownIds) : undefined,
 		// Every decline record except child-safety ones, which are retained under Art. 17(3).
 		safetyEvents: safetyWhere ? and(safetyWhere, ne(schema.safetyEvents.kind, "child_safety")) : undefined,
 		localInferenceEndpoints: uid ? eq(schema.localInferenceEndpoints.userId, uid) : undefined,
@@ -78,7 +77,6 @@ export async function previewWipe(keys: WipeScopeKeys & { deleteAccount?: boolea
 		conversations,
 		settings,
 		messageEvents,
-		contributions,
 		localInferenceEndpoints,
 		storageLocations,
 		safetyEvents,
@@ -86,7 +84,6 @@ export async function previewWipe(keys: WipeScopeKeys & { deleteAccount?: boolea
 		countWhere(schema.conversations, w.conversations),
 		countWhere(schema.settings, w.settings),
 		countWhere(schema.messageEvents, w.messageEvents),
-		countWhere(schema.contributions, w.contributions),
 		countWhere(schema.localInferenceEndpoints, w.localInferenceEndpoints),
 		countWhere(schema.storageLocations, w.storageLocations),
 		countWhere(schema.safetyEvents, w.safetyEvents),
@@ -106,7 +103,6 @@ export async function previewWipe(keys: WipeScopeKeys & { deleteAccount?: boolea
 		conversations,
 		settings,
 		messageEvents,
-		contributions,
 		localInferenceEndpoints,
 		storageLocations,
 		safetyEvents,

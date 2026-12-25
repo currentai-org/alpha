@@ -9,7 +9,6 @@ import type {
 } from "@huggingface/inference";
 import type { Model } from "$lib/chat/types/Model";
 import type { ObjectId } from "bson";
-import type { ReplayMode } from "./openai/modelReplay";
 
 // The endpoint type surface lives in this leaf module (no local imports) so the endpoint
 // implementations (openai/, agent/) can depend on it without importing the endpoints.ts
@@ -175,12 +174,6 @@ export interface EndpointParameters {
 	 * token from Google's stand-in (connectors/googleE2eStub.ts). Same preview/development-only gate.
 	 */
 	googleConnectorStub?: boolean;
-	/**
-	 * The `model_replay` faults: the answer's model calls are served from a recording
-	 * when one matches (endpoints/openai/modelReplay.ts). On a miss, `new_episodes` calls the model and
-	 * records it, and `none` fails the call. Same preview/development-only gate.
-	 */
-	replayModelCalls?: ReplayMode;
 	/**
 	 * When the route's generation watchdog ends the turn (epoch ms). A retry whose wait would leave the
 	 * answer no time before it is not taken (endpoints/retryPolicy.ts). Unset on side calls.

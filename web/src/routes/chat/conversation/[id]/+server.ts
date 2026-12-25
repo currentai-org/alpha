@@ -30,13 +30,6 @@ import { parseChatRequest } from "$lib/chat/server/chat/parseRequest";
 import { autoRouteForTurn } from "$lib/chat/server/chat/autoRoute";
 import { autoRepickEnabled, autoRepickGiveUpFor } from "$lib/chat/server/autoRepickGate";
 import { createConversationWriteChain } from "$lib/chat/server/chat/conversationWriteChain";
-import {
-	GROUNDCHECK_FAULT_EVIDENCE,
-	groundcheckEnabled,
-	groundcheckEvidence,
-	groundcheckFaultCheck,
-} from "$lib/chat/server/groundcheck";
-import { groundcheckStage } from "$lib/chat/server/textGeneration/groundcheckStage";
 import { savedTurnFiles, workspaceLinksStage } from "$lib/chat/server/textGeneration/workspaceLinks";
 import { harnessForTurn } from "$lib/chat/server/harness";
 import { evalLayers, markEvalLayerApplied, appliedEvalLayers } from "$lib/chat/server/evalLayers";
@@ -49,8 +42,6 @@ import {
 	QUESTION_SAVE_DELAY_MS,
 	outputScreenWindowFaultMs,
 	resolveFaultInjection,
-	resolveGuardLive,
-	resolveReplayMode,
 	SESSION_RATE_LIMIT_FAULT,
 	DAILY_TURN_CAP_FAULT,
 	unreachableGuardJudge,
@@ -123,6 +114,7 @@ import {
 	CHILD_SAFETY_DECLINE,
 	childSafetyDeclineText,
 	CONTENT_POLICY_DECLINE,
+	isSelfHostEdition,
 	reportHitToCoop,
 	screenModelOutput,
 } from "$lib/chat/server/moderation";
@@ -210,7 +202,7 @@ import { webSearchPlan } from "$lib/chat/search/webSearchPlan";
 import type { AttachmentKind } from "$lib/chat/server/search/classifierPrompt";
 import { asksForTheLatest, isRecencyQueryDenoised, isUnservableLiveQuery } from "$lib/chat/search/recency";
 import { classifyQueryIntent } from "$lib/chat/search/queryIntent";
-import { logDeclineSafe } from "$lib/chat/server/db/safetyEvents";
+import { declineKind as recordedKind, logDeclineSafe } from "$lib/chat/server/db/safetyEvents";
 import { resolveProbeMarker } from "$lib/chat/server/probeMarker";
 import { usageLimits } from "$lib/chat/server/usageLimits";
 import { textGeneration } from "$lib/chat/server/textGeneration";
@@ -233,7 +225,7 @@ import {
 } from "$lib/chat/server/generations";
 import { settlePendingAnswers } from "$lib/chat/server/chat/settlePendingAnswers";
 import { restampSealedMacs, saveConversationMessages, snapshotConversation } from "$lib/chat/server/chat/conversationWrites";
-import { hydrateSealedHistory, SealedHistoryError, sealedHistoryHttpError, titleUpdate } from "$lib/chat/server/chat/sealedTurn";
+import { conversationSealerOrHttpError, hydrateSealedHistory, rowHasSealedParts, SealedHistoryError, sealedHistoryHttpError, titleUpdate } from "$lib/chat/server/chat/sealedTurn";
 import { recordTurnOutcome } from "$lib/chat/server/db/turnOutcomes";
 import { runInBackground, keepAlive } from "$lib/chat/server/vercelBackground";
 import {
@@ -446,11 +438,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// turn resolves to null in one branch, so there's no reason to defer it into the stream body where
 	// ctx gets built. See faultInjection.ts for the full gate.
 	const faultInjection = await resolveFaultInjection(request);
-	// A scenario run replays every model call this turn makes, from the answer to its side
-	// calls, which read the mode from the request's context.
-	const replayMode = await resolveReplayMode(request);
-	if (replayMode) updateRequestContext({ replayMode });
-	if (await resolveGuardLive(request)) updateRequestContext({ guardLive: true });
 	// The turn checks and writes history MACs as after a MAC key rotation. See sealedTurn.ts.
 	if (faultInjection === "history_mac_key_rotated") updateRequestContext({ macKeyRotated: true });
 	// A long task's turn meters its model rounds against the account's daily long-task budget, which the
@@ -467,7 +454,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// stream exists, so a spec sees what a visitor gets when the turn's request itself fails.
 	if (faultInjection === "chat_500") error(500, "Internal Error");
 	// The router is an ocean away from fra1; open its connection while retrieval runs (upstreamFetch.ts).
-	if (!replayMode) preconnectRouter();
+	preconnectRouter();
 
 	// A new generation invalidates any stale stop marker for this conversation.
 	// The abortedGenerations collection is the cross-pod abort channel:
@@ -589,9 +576,13 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	if (retiredId) {
 		logger.info(
 			{ conversationId: convId.toString(), retiredId, servingModelId: model.id },
-			"[chat] Conversation names a model the registry no longer has — continuing on the default"
+			"[chat] Conversation names a model the registry no longer has — continuing on another model"
 		);
 	}
+
+	// A turn that can't be encrypted is refused here, before its files are screened and stored below and before a
+	// model or a search sees it, rather than when its save fails.
+	await conversationSealerOrHttpError(id, conv, { sealedRow: rowHasSealedParts(conv) });
 
 	// Parse + validate the multipart body into this turn's typed inputs (prompt, tree position,
 	// idempotency id, search grounding, uploaded files), attaching per-turn MCP/timezone context to
@@ -2299,7 +2290,9 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					// JSONB. Best-effort + fire-and-forget so a log hiccup never fails the user's turn; stores
 					// verdict metadata only, never the user's text.
 					logDeclineSafe({
-						kind: moderation.kind,
+						// A check that could not finish declines as child safety, but nothing fired: it is
+						// recorded as screen_unfinished, never as a child-safety violation.
+						kind: recordedKind(moderation),
 						// The operator audit sink records the RAW Coop action (the rule that fired) when there is
 						// one — that's the diagnostic operators cross-check — falling back to the safe label
 						// otherwise. This is server→DB only, never the client.
@@ -2406,7 +2399,14 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						kind: moderation.kind,
 						screened: screenedForRecord(gateSource, verdict.status),
 					};
-					await update({ type: MessageUpdateType.InputScreen, screened: messageToWriteTo.moderation.screened });
+					// A self-host's configured screen that did not finish let the turn go on unchecked; the
+					// answer says so. An operator who runs no screen gets no notice (no verdict is unknown then).
+					if (verdict.status === "unknown" && isSelfHostEdition()) messageToWriteTo.moderation.screenUnfinished = true;
+					await update({
+						type: MessageUpdateType.InputScreen,
+						screened: messageToWriteTo.moderation.screened,
+						...(messageToWriteTo.moderation.screenUnfinished ? { screenUnfinished: true } : {}),
+					});
 					// A self-harm distress rule fired as a log hit: the person gets the answer, led by
 					// the Support resources card, whatever words tripped the rule. Persisted, so it shows on reload.
 					// The rule's public label rides along, so X-ray names the rule that matched instead of listing it clear.
@@ -3261,41 +3261,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 							}
 						},
 					});
-					// Groundcheck for both harnesses, after the output screen and the honesty
-					// stream, so its deletions are the text that ships. Deletion-only, so every word left has
-					// already cleared the screen. Native retrieval is read from what its tool calls returned;
-					// a scaffolded turn's from the pipeline's own retrieval.
-					// `groundcheck_removes_claim` checks the canned reply against fixed evidence with a stub
-					// detector and reviser, whatever the flag, so a spec reads the count the stamp carries.
-					const groundcheckFault = faultInjection === "groundcheck_removes_claim";
-					const answerSource = groundcheckStage(honestySource, {
-						enabled: groundcheckFault || groundcheckEnabled(),
-						...(groundcheckFault ? { check: groundcheckFaultCheck } : {}),
-						question: userTextToRag,
-						standDown: () =>
-							!!outputLedger?.stopped ||
-							!!mathLedger ||
-							!!ctx.nativeGrounding?.calculated ||
-							!!message.groundedHedgeNotice,
-						evidence: async () =>
-							groundcheckFault
-								? GROUNDCHECK_FAULT_EVIDENCE
-								: groundcheckEvidence({
-								retrieved: ctx.nativeGrounding
-									? ctx.nativeGrounding.evidence
-									: [
-											message.rag ? ragContext?.evidence : undefined,
-											groundedWeb ? webSearchCtx?.evidence : undefined,
-										],
-								attached: await preparedMediaPromise.catch(() => undefined),
-							}),
-						sources: () => ctx.nativeGrounding?.sources ?? honestySources,
-						onOutcome: (outcome, beforeChars, removed) => {
-							message.groundcheckNotice = removed === undefined ? { outcome } : { outcome, removed };
-							// The model's own length, for the outcome ladder, when no honesty guard recorded one.
-							if (beforeChars !== undefined && preGuardChars === null) preGuardChars = beforeChars;
-						},
-					});
+					const answerSource = honestySource;
 					// Last text stage, on the composed answer: a workspace link points at the file this answer wrote,
 					// else at an earlier message's copy marked as that, else is unlinked and marked as not made, in
 					// the person's language. Earlier
@@ -4021,7 +3987,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// fault" from "the fault never reached the server". Only present when resolveFaultInjection
 			// accepted the caller's secret, which is preview/development only.
 			...(faultInjection ? { "X-Fault-Injected": faultInjection } : {}),
-			...(replayMode ? { "X-Model-Replay": replayMode } : {}),
 		},
 	});
 }

@@ -7,7 +7,6 @@ import { journeyStep } from './helpers/journeyStep';
 import { setFlagOverrides } from './helpers/flagOverride';
 import type { Locator, Page } from './helpers/test';
 import { chromeCopy } from '../../src/lib/chat/chromeCopy';
-import { installModelReplay } from './helpers/faultInjection';
 
 // This spec is about the first-run welcome, so it meets the welcome itself rather than through the shared handler.
 test.use({ welcome: 'show' });
@@ -347,9 +346,6 @@ test(
 			await welcomeDialog.locator('[data-welcome-start]').click();
 		});
 		await page.goto(chatEntry(), { waitUntil: 'commit' });
-		// The attempt after "try anyway" must be a real generation with no fixed-notice line, which a canned
-		// reply no longer pretends to be.
-		await installModelReplay(page);
 
 		const composer = page.locator('[data-chat-input]');
 		const assistantMessages = page.locator('[data-message-role="assistant"]');

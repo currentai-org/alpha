@@ -14,6 +14,7 @@ const ALL: AdminPermission[] = [
 	{ config: "write" },
 	{ user: "set-role" },
 	{ user: "ban" },
+	{ user: "delete" },
 	{ user: "impersonate" },
 ];
 
@@ -30,6 +31,7 @@ const held: Record<string, AdminPermission[]> = {
 		{ config: "write" },
 		{ user: "set-role" },
 		{ user: "ban" },
+		{ user: "delete" },
 	],
 };
 

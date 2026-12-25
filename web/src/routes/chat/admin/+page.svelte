@@ -46,6 +46,11 @@
 			desc: "The pieces setup.sh offers — chat model, search, safety screen and the rest — and which this deployment runs.",
 		},
 		{
+			href: `${base}/admin/users`,
+			title: "Members",
+			desc: "Everyone with an account: block someone who has left, delete an account, or set a staff role.",
+		},
+		{
 			href: `${base}/admin/audit`,
 			title: "Audit log",
 			desc: "Admin actions — config changes and logins, with who / what / when for review.",

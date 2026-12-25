@@ -3,7 +3,7 @@
  *
  * MongoDB expired these rows with native TTL indexes (`expireAfterSeconds`). Postgres has no native
  * TTL, so expiry is enforced two ways: the app already IGNORES expired rows at query time (e.g.
- * tokenCaches filters `createdAt > now-5min`, sessions check `expiresAt`), and this job DELETES them so
+ * sessions check `expiresAt`), and this job DELETES them so
  * they don't accumulate. Correctness never depends on the GC having run — it only bounds table growth.
  *
  * Run daily by the worker (worker/schedules.ts), by a scheduler calling `/chat/api/cleanup`, or locally with
@@ -35,11 +35,17 @@
  * notice states for safety records. child_safety rows are never swept here: their retention period is a
  * legal decision that has not been made yet.
  *
+ * `contributions` ("Get involved" form rows) is swept two ways. A row's ipHash is cleared once the
+ * per-IP daily cap's 24-hour window has passed, since the cap is all it serves. A row that carries no
+ * email (a language-data interest or a model suggestion given without one) is deleted after
+ * RETENTION_DAYS. A row with an email is kept: the privacy notice keeps it until the person withdraws
+ * consent or asks for its deletion.
+ *
  * `account` is deliberately NOT swept. Its only expiry columns are the provider's access and refresh
  * token expiries, not the account's: an expired access token is the normal state of a linked account,
  * and deleting on that column would unlink every Google, GitHub and Hugging Face sign-in.
  */
-import { and, isNull, lt, inArray, ne } from "drizzle-orm";
+import { and, isNotNull, isNull, lt, inArray, ne } from "drizzle-orm";
 import { getDb } from "./client";
 import { sweepAbandonedUploadChunks } from "./uploadChunks";
 import { sweepSyncTombstones } from "./syncTombstones";
@@ -47,9 +53,9 @@ import { sweepGenerationEvents } from "./generationEvents";
 import * as schema from "./schema";
 // Relative (not `$lib`) so this module also resolves under tsx in scripts/verify-cleanup.ts,
 // which runs outside Vite and can't resolve SvelteKit's `$lib` alias.
-import { RETENTION_MS, SAFETY_RECORD_RETENTION_DAYS } from "../../constants/retention";
+import { CONTRIBUTION_CAP_WINDOW_MS, RETENTION_MS, SAFETY_RECORD_RETENTION_DAYS } from "../../constants/retention";
 
-// tokenCaches: the auth path honours a 5-minute cache by query (auth.ts) — match it here.
+// tokenCaches: nothing writes these rows now, so this drains what an older version left.
 const TOKEN_CACHE_TTL_MS = 5 * 60 * 1000;
 // abortedGenerations: cross-instance stop markers. They matter only while a generation is in flight;
 // no generation runs anywhere near an hour, so an hour-old marker is certainly dead. Generous on
@@ -91,6 +97,9 @@ export type CleanupCounts = {
 	oauthAccessTokens: number;
 	// Safety decline records past SAFETY_RECORD_RETENTION_DAYS, child_safety excepted.
 	safetyEvents: number;
+	// Contribution rows whose ipHash was cleared, and rows with no email deleted after RETENTION_DAYS.
+	contributionIpHashes: number;
+	contributions: number;
 };
 
 /**
@@ -109,6 +118,8 @@ export async function cleanupExpired(
 	const abortedCutoff = new Date(now.getTime() - ABORTED_GENERATION_TTL_MS);
 	const elicitationCutoff = new Date(now.getTime() - MCP_ELICITATION_TTL_MS);
 	const safetyEventsCutoff = new Date(now.getTime() - SAFETY_RECORD_TTL_MS);
+	const contributionIpCutoff = new Date(now.getTime() - CONTRIBUTION_CAP_WINDOW_MS);
+	const contributionsCutoff = new Date(now.getTime() - RETENTION_MS);
 
 	// Absolute-expiry tables compare against `now`; relative-TTL tables against their cutoff.
 	// `.returning({ id })` lets us report a delete count without a separate query.
@@ -186,6 +197,18 @@ export async function cleanupExpired(
 			.returning({ id: schema.safetyEvents.id }),
 	]);
 
+	// Contributions: delete first, then clear what is left, one after the other, since both statements
+	// touch the same old rows.
+	const contributions = await db
+		.delete(schema.contributions)
+		.where(and(isNull(schema.contributions.email), lt(schema.contributions.createdAt, contributionsCutoff)))
+		.returning({ id: schema.contributions.id });
+	const contributionIpHashes = await db
+		.update(schema.contributions)
+		.set({ ipHash: null })
+		.where(and(isNotNull(schema.contributions.ipHash), lt(schema.contributions.createdAt, contributionIpCutoff)))
+		.returning({ id: schema.contributions.id });
+
 	// Conversation retention — the user-facing /privacy promise ("guest conversations are
 	// automatically deleted after N days"), not just infra-table hygiene. Messages live embedded
 	// in conversations.doc, so deleting the row erases them. Dependents must go FIRST: reports has a
@@ -235,5 +258,7 @@ export async function cleanupExpired(
 		syncTombstones,
 		oauthAccessTokens: oauthAccessTokens.length,
 		safetyEvents: safetyEvents.length,
+		contributionIpHashes: contributionIpHashes.length,
+		contributions: contributions.length,
 	};
 }

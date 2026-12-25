@@ -14,10 +14,13 @@ import {
 	refreshSessionCookie,
 } from "$lib/chat/server/auth";
 import { GuestSessionMintRefused } from "$lib/chat/server/db/guestSessionMintAllowance";
+import { UnknownApiToken } from "$lib/chat/server/unknownApiToken";
 import { ERROR_MESSAGES } from "$lib/chat/stores/errors";
 import { addWeeks } from "date-fns/addWeeks";
 import { logger } from "$lib/chat/server/logger";
+import { warnIfVisitorAddressUnread } from "$lib/chat/server/visitorAddress";
 import { resolveApiCorsOrigin } from "$lib/chat/server/hooks/corsOrigin";
+import { crossSiteRefusal } from "$lib/chat/server/hooks/crossSite";
 import { runWithRequestContext, updateRequestContext } from "$lib/chat/server/requestContext";
 import { hubCallSummary } from "$lib/chat/server/storage/hubFetch";
 import { config, ready } from "$lib/chat/server/config";
@@ -33,10 +36,6 @@ import {
 	accountRolloutProbeEnabled,
 } from "$lib/chat/server/accountRolloutProbe";
 import { EVAL_LAYERS_COOKIE, parseEvalLayers } from "$lib/chat/server/evalLayers";
-import { installReplayBypassGuard } from "$lib/chat/server/replayBypass";
-
-// Every raw model call in a scenario request that skips the replay store logs `[replay] bypass`.
-installReplayBypassGuard();
 
 type HandleInput = Parameters<Handle>[0];
 
@@ -51,17 +50,21 @@ let firstChatRequestTimed = false;
 let registryDownLogged = false;
 
 /** Where an unauthenticated forced-login redirect sends someone: the sign-in chooser at `/login`
- *  (upstream chat-ui redirected straight to Hugging Face; this app does not). */
+ *  (upstream chat-ui redirected straight to Hugging Face; this app does not). A shared chat's link goes
+ *  along as `next`, so a member who opens one signed out reads it once they have signed in. */
 async function redirectUnauthenticated(event: RequestEvent): Promise<Response> {
+	const toSharedChat = /^\/[rs]\/[^/]+$/.test(chatRoutePath(event.url.pathname).slice(CHAT_ROUTE_ROOT.length));
+	const query = toSharedChat ? `?next=${encodeURIComponent(event.url.pathname)}` : event.url.search;
 	return new Response(null, {
 		status: 302,
-		headers: { location: `${base}/login${event.url.search}` },
+		headers: { location: `${base}/login${query}` },
 	});
 }
 
 export async function handleRequest({ event, resolve }: HandleInput): Promise<Response> {
 	// Generate a unique request ID for this request
 	const requestId = crypto.randomUUID();
+	warnIfVisitorAddressUnread(event.request.headers);
 
 	// Run the entire request handling within the request context
 	return runWithRequestContext(
@@ -79,22 +82,19 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			};
 			// coop-review-plane Step 4a: the INTERNAL screening endpoint owns its OWN bearer gate
 			// (constant-time; 401/503) and must skip everything below — the model-registry gate, the
-			// DB-backed config refresh, authenticateRequest (which treats any `Authorization: Bearer …` on
-			// an API path as an HF token and POSTs it to huggingface.co/api/whoami-v2, 401-ing the agent),
+			// DB-backed config refresh, authenticateRequest (which refuses any `Authorization: Bearer …` on
+			// an API path with a 401, the agent's included),
 			// and the AUTOMATIC_LOGIN redirect. Exact-path early return — NEVER a prefix — placed as the
 			// FIRST statement inside the request context so the detector's log lines keep their request id.
-			// See routes/chat/api/safety/screen/+server.ts and its spec (asserts zero HF, zero DB, zero redirects).
+			// See routes/chat/api/safety/screen/+server.ts and its spec (asserts zero outside calls, zero DB, zero redirects).
 			if (routePath === `${CHAT_ROUTE_ROOT}/api/safety/screen`) {
 				return resolve(event);
 			}
-
-			// A scenario request's replay mode reaches every route, not only the ones that read it
-			// themselves: a model-calling route added later replays from its first run, instead of going live
-			// on every run until someone notices. Null, and nothing set, without the fault-inject token.
-			// Loaded only for a request that names the token, so the hook's boot graph stays as it was.
-			if (event.request.headers.has("x-e2e-fault-inject-token")) {
-				const { adoptReplayMode } = await import("$lib/chat/server/textGeneration/faultInjection");
-				await adoptReplayMode(event.request);
+			// The health check reads no session, and a monitor sends no cookie. With guest chat on, past here each
+			// check would be counted as a new guest, and once its address was over the hourly limit a working
+			// server would answer 429.
+			if (routePath === `${CHAT_ROUTE_ROOT}/healthcheck`) {
+				return resolve(event);
 			}
 
 			// Gate requests on the model registry — a no-op once built. When the load-time build failed
@@ -126,8 +126,12 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 					p.endsWith("/api/contribute") ||
 					p.endsWith("/api/cms/invalidate") ||
 					p.endsWith("/api/v2/public-config") ||
+					p === `${CHAT_ROUTE_ROOT}/manifest.webmanifest` ||
 					// The incident banner's state: a status page is read most while something is down.
 					p === `${CHAT_ROUTE_ROOT}/api/status` ||
+					// Which build is serving: update.sh reads it to know what it is moving from, and a host whose
+					// model is down is one that may need the update.
+					p === `${CHAT_ROUTE_ROOT}/api/version` ||
 					p.includes("/.well-known/") ||
 					p.startsWith(`${CHAT_ROUTE_ROOT}/admin`);
 				if (!modelFree) {
@@ -221,9 +225,15 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			// path-traversal scanners) before any auth logic. SvelteKit only turns these into a 400 inside
 			// resolve(); a redirect thrown by the login branch below would reach them first. Upstream
 			// chat-ui does the same.
+			let decodedPathname: string;
 			try {
-				decodeURIComponent(event.url.pathname);
+				decodedPathname = decodeURIComponent(event.url.pathname);
 			} catch {
+				return errorResponse(400, "Malformed URI");
+			}
+			// The URL parser reads a backslash as a path separator, so a path holding one is refused, as
+			// upstream chat-ui does.
+			if (decodedPathname.includes("\\")) {
 				return errorResponse(400, "Malformed URI");
 			}
 
@@ -256,6 +266,7 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			try {
 				auth = await authenticateRequest(event.request.headers, event.cookies, event.url, isApi);
 			} catch (e) {
+				if (e instanceof UnknownApiToken) return errorResponse(401, e.message);
 				// Only a request with no usable session gets here: one holding a cookie never mints.
 				if (!(e instanceof GuestSessionMintRefused)) throw e;
 				const refused = errorResponse(429, e.message);
@@ -298,6 +309,9 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				if (
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/login`) &&
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/healthcheck`) &&
+					// Public by design, and update.sh reads it with no session to learn what it is moving from.
+					routePath !== `${CHAT_ROUTE_ROOT}/api/version` &&
+					routePath !== `${CHAT_ROUTE_ROOT}/manifest.webmanifest` &&
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/admin`) &&
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/api/auth`)
 				) {
@@ -323,38 +337,12 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				if (accountFlags) updateRequestContext({ accountFlags });
 			}
 
-			// Trust the resolver's isAdmin — it already ORs user.isAdmin, the same-instance
-			// in-memory grant, AND the durable ADMIN_PROOF_COOKIE (instance-independent). Recomputing
-			// from adminTokenManager alone here would drop the cookie grant on serverless.
+			// The account's own stored admin flag, as the resolver read it.
 			event.locals.isAdmin = auth.isAdmin;
 
-			// CSRF protection
-			const requestContentType = event.request.headers.get("content-type")?.split(";")[0] ?? "";
-			/** https://developer.mozilla.org/en-US/docs/Web/HTML/Element/form#attr-enctype */
-			const nativeFormContentTypes = [
-				"multipart/form-data",
-				"application/x-www-form-urlencoded",
-				"text/plain",
-			];
-
-			if (event.request.method === "POST") {
-				if (nativeFormContentTypes.includes(requestContentType)) {
-					const origin = event.request.headers.get("origin");
-
-					if (!origin) {
-						return errorResponse(403, "Non-JSON form requests need to have an origin");
-					}
-
-					const validOrigins = [
-						new URL(event.request.url).host,
-						...(config.PUBLIC_ORIGIN ? [new URL(config.PUBLIC_ORIGIN).host] : []),
-					];
-
-					if (!validOrigins.includes(new URL(origin).host)) {
-						return errorResponse(403, "Invalid referer for POST request");
-					}
-				}
-			}
+			// Writes from another site (crossSite.ts).
+			const refusal = crossSiteRefusal(event.request, config.PUBLIC_ORIGIN || undefined);
+			if (refusal) return errorResponse(403, refusal);
 
 			// A request that MINTED a session hands the browser that cookie, whatever its
 			// method. This is what lets auth.ts avoid (IP, User-Agent) coalescing: a cookie-less GET that

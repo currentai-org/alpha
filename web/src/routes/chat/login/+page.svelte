@@ -17,7 +17,19 @@
 	import { base } from "$lib/chat/paths";
 	import { authClient, passkeyOptionsSettled } from "$lib/chat/authClient";
 	import { brandOf } from "$lib/chat/brand";
-	import { SIGN_UP_CLOSED_CODE, SIGN_UP_CLOSED_MESSAGE } from "$lib/chat/signUpClosed";
+	import {
+		SETUP_CODE_CODE,
+		SETUP_CODE_HEADER,
+		SETUP_CODE_MESSAGE,
+		SIGN_UP_CLOSED_CODE,
+		SIGN_UP_CLOSED_MESSAGE,
+	} from "$lib/chat/signUpClosed";
+	import {
+		CODE_TRIES_CODE,
+		CODE_TRIES_MESSAGE,
+		PASSWORD_TRIES_CODE,
+		PASSWORD_TRIES_MESSAGE,
+	} from "$lib/chat/passwordTries";
 	import { friendlyAuthErrorMessage, friendlyOrgSignInError, friendlyPasskeyError } from "$lib/chat/authErrorMessages";
 	// The only way to interrupt an in-flight passkey ceremony (navigator.credentials.get())
 	// is SimpleWebAuthn's own abort singleton — startAuthentication() (called inside Better Auth's
@@ -48,6 +60,9 @@
 	// the first account on a mailless self-host closes password sign-up, unless the operator
 	// set ALPHA_OPEN_SIGNUP=true. The page and the server's refusal share their words (signUpClosed.ts).
 	const signUpClosed = $derived(passwordMode && data.signUpClosed);
+	// The first account on a self-host with no mailer needs the setup code deploy/setup.sh printed.
+	const askSetupCode = $derived(passwordMode && creating && data.setupCodeNeeded);
+	let setupCode = $state("");
 
 	// The routes after email, passkey always among them: four sit as a 2×2 grid, three in one row.
 	const alternateCount = $derived(
@@ -234,14 +249,18 @@
 	// for a person reading it. Map the ones we know; fall back to the raw message for anything else
 	// rather than inventing a blanket "something went wrong" that hides real detail.
 	const RATE_LIMITED = "rate-limited";
-	const DEAD_CODE_ERRORS = new Set(["OTP expired", "Too many attempts", RATE_LIMITED]);
+	const DEAD_CODE_ERRORS = new Set(["OTP expired", "Too many attempts", RATE_LIMITED, CODE_TRIES_CODE]);
 	// The rate limiter answers a burst of tries with a 429 before email-otp sees the code,
 	// and that code is spent by the time the limit lifts, so it is a dead code too.
-	function otpErrorKey(error: { status?: number; message?: string }): string | undefined {
+	// The account's own pause on wrong codes (CODE_TRIES_CODE) is a 429 too, but waits longer than a minute.
+	function otpErrorKey(error: { status?: number; code?: string; message?: string }): string | undefined {
+		if (error.code === CODE_TRIES_CODE) return CODE_TRIES_CODE;
 		return error.status === 429 ? RATE_LIMITED : error.message;
 	}
 	function friendlyOtpError(message: string | undefined): string {
 		switch (message) {
+			case CODE_TRIES_CODE:
+				return CODE_TRIES_MESSAGE;
 			case RATE_LIMITED:
 				return "Too many tries in a row, so that code no longer works. Wait a minute, then send a new code below.";
 			case "OTP expired":
@@ -287,6 +306,7 @@
 
 	// Better Auth's error codes for the email-and-password routes, in words a person can act on.
 	function friendlyPasswordError(error: { code?: string; message?: string; status?: number }): string {
+		if (error.code === PASSWORD_TRIES_CODE) return PASSWORD_TRIES_MESSAGE;
 		if (error.status === 429) return "Too many tries in a row. Wait a minute, then try again.";
 		switch (error.code) {
 			case "INVALID_EMAIL_OR_PASSWORD":
@@ -301,6 +321,8 @@
 			// an account already exists on a self-host with no mailer (selfHostSignUp.ts).
 			case SIGN_UP_CLOSED_CODE:
 				return SIGN_UP_CLOSED_MESSAGE;
+			case SETUP_CODE_CODE:
+				return SETUP_CODE_MESSAGE;
 			default:
 				return error.message ?? "Couldn't sign you in.";
 		}
@@ -319,7 +341,10 @@
 			}
 			email = trimmed;
 			const { error } = creating
-				? await authClient.signUp.email({ email: trimmed, password, name: trimmed.split("@")[0] })
+				? await authClient.signUp.email(
+						{ email: trimmed, password, name: trimmed.split("@")[0] },
+						setupCode.trim() ? { headers: { [SETUP_CODE_HEADER]: setupCode.trim() } } : undefined,
+					)
 				: await authClient.signIn.email({ email: trimmed, password });
 			if (error) {
 				errorMsg = friendlyPasswordError(error);
@@ -477,6 +502,18 @@
 							size="lg"
 							placeholder={creating ? "A password of 8 or more characters" : "Password"}
 						/>
+						{#if askSetupCode}
+							<label for="signin-setup-code" class="sr-only">Setup code</label>
+							<Input
+								id="signin-setup-code"
+								required
+								autocomplete="off"
+								bind:value={setupCode}
+								disabled={!!busy}
+								size="lg"
+								placeholder="Setup code from deploy/setup.sh"
+							/>
+						{/if}
 						<Button type="submit" variant="primary" size="lg" casing="sentence" block disabled={!!busy || !hydrated}>
 							{@render icon(ICONS.mail)}
 							{busy === "password" ? (creating ? "Creating your account…" : "Signing you in…") : creating ? "Create account" : "Sign in with email"}

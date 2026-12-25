@@ -1,0 +1,153 @@
+# The one-key install against a real model, once a night: deploy/setup.sh with only a Mistral key,
+# deploy/compose.yaml as it writes it, and Mistral's API answering (.github/deploy-real-model-smoke.sh).
+# A member signs in, and gets an answer to a plain question, to one that searched the web and cites a
+# source, and to one about a document attached to the turn. Asked for a long task, which this install cannot
+# run, it names the operator's Code sandbox. Every other self-host job runs a mock model.
+#
+# Two jobs. real-model runs this commit's web image, built in the job, as the other deploy/ jobs do.
+# published-image runs what a self-hoster gets: the latest release tag's own deploy/ and the image that tag
+# published on ghcr.io, nothing built here. It fails when the tag has no image. A manual run with release_tag
+# runs that job alone, on that tag.
+#
+# Spend, per job: four turns and their side calls, priced from web's token accounting at above-list rates; a job
+# over $0.25 fails, and every job prints its figure in its summary. Each runs at most once a day.
+#
+# The key is CHAT_MODEL_API_KEY in the qa config, a spend-limited key of its own, read from Doppler with
+# DOPPLER_TOKEN_QA, which the `qa` environment holds and admits main alone. The published-image job hands
+# it to a release tag's scripts; only the release process can create or move a v* tag.
+name: Self-host, one key, real model
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+    inputs:
+      task_model_unset:
+        description: "Leave TASK_MODEL unset, so side calls and the support check run on the first listed model"
+        type: boolean
+        default: false
+      release_tag:
+        description: "Run only the published-image job, on this release tag, e.g. v0.3.0-preview.49"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: selfhost-real-model
+  cancel-in-progress: false
+
+jobs:
+  real-model:
+    name: the one-key install signs a member in and answers chat, web search and an upload
+    if: ${{ !inputs.release_tag }}
+    environment: qa
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+      - name: Read the Mistral key
+        id: key
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN_QA }}
+        run: |
+          KEY=$(doppler secrets get CHAT_MODEL_API_KEY --plain 2>/dev/null || true)
+          if [ -z "$KEY" ]; then
+            echo "::error title=no key::the qa config needs CHAT_MODEL_API_KEY, read with DOPPLER_TOKEN_QA"
+            exit 1
+          fi
+          echo "::add-mask::$KEY"
+          echo "key=$KEY" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: This commit's image for the stack, and a check that the pinned one is published
+        uses: ./.github/actions/compose-image
+      - name: The one-key install answers, for real
+        env:
+          MISTRAL_API_KEY: ${{ steps.key.outputs.key }}
+          TASK_MODEL_UNSET: ${{ inputs.task_model_unset && '1' || '' }}
+        run: ./.github/deploy-real-model-smoke.sh
+
+  published-image:
+    name: the latest release's published image does the same, from that release's own files
+    environment: qa
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      # From this commit, before the release's files replace it.
+      - uses: ./.github/actions/docker-hub-mirror
+
+      # Before the key is read, so a release with no image costs nothing.
+      - name: The release has a published image
+        id: release
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          tag=$RELEASE_TAG
+          # The suffix setting puts v1.2.0-preview.3 before v1.2.0.
+          [ -n "$tag" ] || tag=$(git -c versionsort.suffix=- tag -l 'v[0-9]*' --sort=-v:refname | head -n 1)
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+            echo "::error title=no such release::'$tag' is not a release tag of this repository"
+            exit 1
+          fi
+          image=ghcr.io/$GITHUB_REPOSITORY:${tag#v}
+          for try in 1 2 3; do
+            digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}') && break
+            digest=
+            [ "$try" = 3 ] || sleep 10
+          done
+          if [ -z "$digest" ]; then
+            echo "::error title=no published image::$tag is released, but $image can't be read, so its self-host install can't start. For a tag under an hour old, image.yml may still be running."
+            exit 1
+          fi
+          echo "release $tag: $image@$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo "tag=$tag"; echo "image=$image"; echo "digest=$digest"; } >> "$GITHUB_OUTPUT"
+
+      - name: The release's own files, whose compose.yaml names that image
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          IMAGE: ${{ steps.release.outputs.image }}
+        run: |
+          git checkout -q --detach "refs/tags/$TAG"
+          pinned=$(grep -oE '\$\{ALPHA_IMAGE:-[^}]+\}' deploy/compose.yaml | sort -u)
+          if [ "$pinned" != "\${ALPHA_IMAGE:-$IMAGE}" ]; then
+            echo "::error title=wrong image::deploy/compose.yaml at $TAG names ${pinned:-no image}, not $IMAGE"
+            exit 1
+          fi
+
+      - uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+      - name: Read the Mistral key
+        id: key
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN_QA }}
+        run: |
+          KEY=$(doppler secrets get CHAT_MODEL_API_KEY --plain 2>/dev/null || true)
+          if [ -z "$KEY" ]; then
+            echo "::error title=no key::the qa config needs CHAT_MODEL_API_KEY, read with DOPPLER_TOKEN_QA"
+            exit 1
+          fi
+          echo "::add-mask::$KEY"
+          echo "key=$KEY" >> "$GITHUB_OUTPUT"
+
+      - name: The release's one-key install answers, for real
+        env:
+          MISTRAL_API_KEY: ${{ steps.key.outputs.key }}
+          TASK_MODEL_UNSET: ${{ inputs.task_model_unset && '1' || '' }}
+        run: ./.github/deploy-real-model-smoke.sh
+
+      - name: The stack ran the published image
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}
+          DIGEST: ${{ steps.release.outputs.digest }}
+        run: docker image inspect "$IMAGE" --format '{{join .RepoDigests "\n"}}' | grep -F "@$DIGEST"

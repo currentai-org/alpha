@@ -25,4 +25,7 @@ export interface User extends Timestamps {
 	// set per request from the session like emailVerified and never stored on this row.
 	role?: string;
 	isEarlyAccess?: boolean;
+	// The Open WebUI user id this account was imported from (openWebUiImport/importer.ts). The model
+	// gateway is told this id rather than ours, so it keeps counting the person it already knew.
+	openWebUiUserId?: string;
 }

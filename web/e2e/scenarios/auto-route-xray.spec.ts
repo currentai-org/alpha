@@ -30,7 +30,7 @@ async function openChat(
 ) {
 	await setFlagOverridesWhereKeyed(context, baseURL, { 'auto-routing': true });
 	// Auto routes around a model marked busy, and a preview's marks outlast the turns that wrote them:
-	// a preview whose SEA-LION v4.8 was marked busy would keep every later run of the Vietnamese tests
+	// a preview whose SEA-LION v5 was marked busy would keep every later run of the Vietnamese tests
 	// below on Mistral Medium. These tests are about where Auto sends a draft, so they read
 	// a fresh busy scope of their own; auto-skips-busy-model.spec.ts covers the marks themselves.
 	if (process.env.E2E_FAULT_INJECT_TOKEN) {
@@ -87,7 +87,7 @@ async function storedTurn(page: Page, answer: Locator): Promise<Stored | undefin
 }
 
 /**
- *  Auto sends this to SEA-LION v4.8 mid-chat, off Mistral Medium (routing.spec.ts). Chinese no
+ *  Auto sends this to SEA-LION v5 mid-chat, off Mistral Medium (routing.spec.ts). Chinese no
  *  longer moves Auto: with GLM 5.2 gone it stays on Medium. Auto routes around a model its
  *  circuit breaker holds busy, so openChat gives these tests a fresh busy scope when fault injection is on.
  */
@@ -184,7 +184,7 @@ test(
 		);
 		const firstStored = await storedTurn(page, first);
 
-		// Vietnamese moves Auto from Mistral Medium to SEA-LION v4.8 (routing.spec.ts);
+		// Vietnamese moves Auto from Mistral Medium to SEA-LION v5 (routing.spec.ts);
 		// Catalan stays on Medium. The send awaits the PATCH that switches the conversation. The
 		// composer had cleared its draft by then, and Auto's choice with it. Auto decides once the draft has
 		// rested 350 ms, and the pill then reads "Auto · <family>": send after that, as a person would.

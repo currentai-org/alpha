@@ -2,7 +2,9 @@
 # script, run unmodified from a starting release's own checkout, must move a deploy/ stack with data in it
 # to this build, report serving it without a rollback, and keep both conversations
 # (.github/deploy-update-walk.sh). The starting releases are the newest tag before this build, which most
-# hosts run, and the oldest that ships update.sh; the stacks are the default one, the agent profile,
+# hosts run, and the oldest that ships update.sh; the stacks are the default one, the same one with guest
+# chat off, as the README leaves it, one that never names AUTOMATIC_LOGIN and moves from the last release
+# whose guests chat by default, the agent profile,
 # whose image is built on the host and so takes a path a plain stack never does, and a selfhost/ stack on
 # the published image, moved by selfhost/update.sh (a link to deploy/update.sh) from the newest release.
 #
@@ -33,7 +35,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # A shipped stack has guest chat off; this workflow's stacks are chatted with as guests, so it turns it on.
+  # A shipped stack has guest chat off; every stack here but the members and unset ones is chatted with as a guest, so this turns it on.
   # Compose reads the job's environment ahead of .env.
   AUTOMATIC_LOGIN: "false"
 
@@ -77,11 +79,13 @@ jobs:
           if [ "$EVENT" = merge_group ]; then
             legs='[]'
           elif [ "$full" = true ]; then
-            legs=$(jq -cn --arg p "$previous" --arg o "$oldest" '[
+            legs=$(jq -cn --arg p "$previous" --arg o "$oldest" --arg g "$guest_default" '[
               {label: "the newest release, default stack", from: $p, stack: "default"},
+              {label: "the newest release, members only", from: $p, stack: "members"},
               {label: "the newest release, agent profile", from: $p, stack: "agent"},
               {label: "the newest release, selfhost/ on the published image", from: $p, stack: "selfhost"},
-              {label: "the oldest release with update.sh, default stack", from: $o, stack: "default"}
+              {label: "the oldest release with update.sh, default stack", from: $o, stack: "default"},
+              {label: "the last release with guest chat on by default, .env unchanged", from: $g, stack: "unset"}
             ] | unique_by([.from, .stack])')
           else
             legs=$(jq -cn --arg p "$previous" '[{label: "the newest release, default stack", from: $p, stack: "default"}]')
@@ -111,6 +115,22 @@ jobs:
           fetch-depth: 0
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
+
+      # The agent stack chats as a guest, so it is public and its sandbox runs under gVisor, as deploy/README.md
+      # tells a public stack's operator. Before the registry, since registering runsc restarts Docker.
+      - name: Install gVisor (agent stack)
+        if: matrix.stack == 'agent'
+        run: |
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor --yes -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+            | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq runsc
+          sudo runsc install
+          sudo systemctl restart docker
+          docker info --format '{{json .Runtimes}}'
 
       # This build's image is served from here; update.sh pulls it by digest. A step, not a job service:
       # services are pulled before any step, so before the mirror is set.

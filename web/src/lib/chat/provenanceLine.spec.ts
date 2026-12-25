@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { catalog } from "./routing/catalog";
+import { setStandIns } from "./routing/standIns";
 import { provenanceLine, ranOn } from "./provenanceLine";
 
 describe("provenanceLine — the whole record the answer footer abbreviates", () => {
@@ -118,5 +120,16 @@ describe("ranOn — X-ray's \"Where it ran\", read from the turn's routing recor
 		expect(ranOn(undefined)).toBeUndefined();
 		expect(ranOn("https://unvetted.example/v1")).toBeUndefined();
 		expect(ranOn(undefined, "")).toBeUndefined();
+	});
+});
+
+// A turn from before a stand-in recorded the configured id, which that version answered.
+describe("provenanceLine for an answer from before a stand-in", () => {
+	afterEach(() => setStandIns([]));
+
+	it("names the version the turn recorded, not the sibling now answering for it", () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		setStandIns([{ id: bielik.gatewayId!, answeredBy: bielik.gatewayId!.replace(/v3\.\d+/, "v3.9") }]);
+		expect(provenanceLine({ modelId: bielik.gatewayId! })).not.toMatch(/v3\.9/i);
 	});
 });

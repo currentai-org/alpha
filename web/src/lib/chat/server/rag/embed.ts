@@ -18,7 +18,7 @@ import {
 	multilingualEmbeddingEndpointUrl,
 } from "./env";
 import { logger } from "$lib/chat/server/logger";
-import { replayAwareFetch } from "$lib/chat/server/openaiClient";
+import { upstreamFetch } from "$lib/chat/server/upstreamFetch";
 import { failOpenDeparture } from "$lib/chat/server/failOpen";
 import { queryEmbedCache, EmbedCache } from "./embedCache";
 
@@ -74,7 +74,7 @@ export async function embedText(
 	const timer = setTimeout(() => ac.abort(), timeoutMs);
 	try {
 		const billTo = embeddingBillTo();
-		const res = await replayAwareFetch(url, {
+		const res = await upstreamFetch(url, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
@@ -85,7 +85,7 @@ export async function embedText(
 			},
 			body: JSON.stringify({ inputs: input }),
 			signal: ac.signal,
-		}, { liveOnMiss: true });
+		});
 		if (!res.ok) {
 			logger.warn({ status: res.status }, "[rag] embedding endpoint non-OK; skipping local store");
 			failOpenDeparture("embed", "non-ok", { status: res.status });
@@ -149,7 +149,7 @@ export async function embedTexts(
 	const timer = setTimeout(() => ac.abort(), timeoutMs);
 	try {
 		const billTo = embeddingBillTo();
-		const res = await replayAwareFetch(url, {
+		const res = await upstreamFetch(url, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
@@ -158,7 +158,7 @@ export async function embedTexts(
 			},
 			body: JSON.stringify({ inputs }),
 			signal: ac.signal,
-		}, { liveOnMiss: true });
+		});
 		if (!res.ok) {
 			logger.warn(
 				{ status: res.status, n: inputs.length },

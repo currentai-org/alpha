@@ -9,7 +9,8 @@
 //   - otherwise back off with full jitter (AWS, "Exponential Backoff And Jitter"), via utils/backoff.ts.
 // The one rule added here: a wait is taken only when the retry can still answer inside the turn's
 // deadline. A wait that cannot fit gives up at once, so the reader sees the busy notice now rather
-// than after a pause that was always going to end the same way.
+// than after a pause that was always going to end the same way. A 502 is the exception: it can come
+// from a proxy in front of the host that names a fixed wait, so one that cannot fit gives way to our own.
 
 import { jitteredDelay } from "$lib/chat/utils/backoff";
 
@@ -214,11 +215,12 @@ function decideRetry(
 	if (!isRetryable(err)) return { retry: false, reason: "not-retryable" };
 	if (attempt + 1 >= policy.maxAttempts) return { retry: false, reason: "attempts-spent" };
 	const now = opts.now ?? Date.now();
-	const asked = retryAfterMs(err, now);
+	const fits = (ms: number) => opts.deadlineAt === undefined || now + ms + policy.reserveMs <= opts.deadlineAt;
+	const named = retryAfterMs(err, now);
+	const asked = named !== undefined && statusOf(err) === 502 && !fits(named) ? undefined : named;
 	const delayMs =
 		asked ?? jitteredDelay(attempt, { baseMs: policy.baseMs, maxMs: policy.maxMs, random: opts.random });
-	if (opts.deadlineAt !== undefined && now + delayMs + policy.reserveMs > opts.deadlineAt)
-		return { retry: false, reason: "past-deadline" };
+	if (!fits(delayMs)) return { retry: false, reason: "past-deadline" };
 	return { retry: true, delayMs, hostAsked: asked !== undefined };
 }
 

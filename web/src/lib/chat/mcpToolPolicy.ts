@@ -2,7 +2,8 @@
 // stored with their settings as `mcpToolPolicies`, keyed by the tool's `server__tool` name.
 //
 //   allow  runs without the confirmation card, write tools included.
-//   ask    the default: a tool that can change something waits for the card; a read-only one runs.
+//   ask    the default: a tool that can change something, or reach outside its server, waits for the card;
+//          a read-only, closed-world one runs.
 //   block  never runs, and is not offered to the model at all.
 export const MCP_TOOL_POLICIES = ["allow", "ask", "block"] as const;
 

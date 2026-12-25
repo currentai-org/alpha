@@ -42,7 +42,12 @@ function stripBrackets(hostname: string): string {
 // it is checked exactly as the mapped form is.
 const NAT64_SUBNET = new Address6("64:ff9b::/96");
 const SIX_TO_FOUR_SUBNET = new Address6("2002::/16");
+// The deprecated IPv4-compatible form (::a.b.c.d) also carries an IPv4 in its last 32 bits.
+const V4_COMPATIBLE_SUBNET = new Address6("::/96");
 const IPV6_MULTICAST = new Address6("ff00::/8");
+// Ranges a site's own network routes: deprecated site-local (fec0::/10) and local-use NAT64
+// (64:ff9b:1::/48, RFC 8215), whose gateway reaches that site's private IPv4 space.
+const IPV6_SITE_RANGES = [new Address6("fec0::/10"), new Address6("64:ff9b:1::/48")];
 
 function v4FromGroups(hi: string, lo: string): Address4 {
 	const n = (parseInt(hi, 16) << 16) | parseInt(lo, 16);
@@ -56,6 +61,7 @@ function mappedV4(addr: Address6): Address4 | null {
 		const g = addr.canonicalForm().split(":");
 		if (addr.isInSubnet(NAT64_SUBNET)) return v4FromGroups(g[6], g[7]);
 		if (addr.isInSubnet(SIX_TO_FOUR_SUBNET)) return v4FromGroups(g[1], g[2]);
+		if (addr.isInSubnet(V4_COMPATIBLE_SUBNET)) return v4FromGroups(g[6], g[7]);
 		return null;
 	} catch {
 		return null;
@@ -79,6 +85,7 @@ function isUnsafeIp(address: string): boolean {
 		// The unspecified address reaches localhost, exactly as 0.0.0.0 does.
 		if (addr.correctForm() === "::") return true;
 		if (addr.isInSubnet(IPV6_ULA)) return true;
+		if (IPV6_SITE_RANGES.some((subnet) => addr.isInSubnet(subnet))) return true;
 		if (addr.isInSubnet(IPV6_MULTICAST)) return true;
 		return addr.isLoopback() || addr.isLinkLocal();
 	}
@@ -192,6 +199,26 @@ export function isValidUrlStrict(urlString: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+/**
+ * Whether `hostname` is, or resolves to, an address the strict fetch refuses (isUnsafeIpStrict). For a
+ * check before saving a URL, so the admin sees the refusal then; ssrfStrictFetch still checks each address
+ * it connects to. A name that does not resolve is not refused here: the fetch fails on it later.
+ */
+export async function resolvesToStrictUnsafe(
+	hostname: string,
+	lookup: (host: string) => Promise<{ address: string }[]> = (host) => dns.promises.lookup(host, { all: true })
+): Promise<boolean> {
+	const host = stripBrackets(hostname.toLowerCase()).replace(/\.$/, "");
+	if (isIP(host)) return isUnsafeIpStrict(host);
+	let addresses: { address: string }[];
+	try {
+		addresses = await lookup(host);
+	} catch {
+		return false;
+	}
+	return addresses.some((a) => isUnsafeIpStrict(a.address));
 }
 
 /**

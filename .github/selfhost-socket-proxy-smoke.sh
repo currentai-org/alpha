@@ -7,6 +7,9 @@
 #     a local-driver volume bound to / (`--mount type=volume,...,volume-opt=o=bind,volume-opt=device=/`),
 #     `--privileged`, `--cap-add SYS_ADMIN`, `--device /dev/null`, `--pid host`, `--ipc host`,
 #     `--network host` or `--security-opt seccomp=unconfined`;
+#   - a container on the proxy's own network reaches it, and one on any other network does not;
+#   - a running container the proxy did not create (as web and the database are) can't be inspected, exec'd
+#     into or removed through it;
 #   - the sandbox service's docker sandbox backend (sandbox/api/sandbox_docker.py), pointed at the proxy, passes
 #     the sandbox contract tests (test_sandbox_backend_contract.py: a command runs, files persist between calls,
 #     run-code reaches no network, a timeout stops a command) and the live hardening tests
@@ -88,6 +91,43 @@ refused "unconfined seccomp (--security-opt seccomp=unconfined)" --security-opt 
 # The proxy's own reason for each refusal, from its access log.
 compose logs --no-color sockguard 2>/dev/null | grep -o '"reason":"container create denied[^"]*\(\\"[^"]*\)*"' || true
 
+# Who can reach the proxy: a container on its internal network can, so a refusal below is the network's.
+ping() { docker run --rm --network "$1" "$image" wget -q -T 5 -O /dev/null "http://$ip:2375/_ping"; }
+if ping "${project}_sandbox-api"; then
+	echo "PASS reach: a container on sandbox-api reaches the proxy"
+	if ping bridge; then
+		echo "FAIL reach: a container on another network reached the proxy at $ip:2375"
+		fail=1
+	else
+		echo "PASS reach: a container on another network can't reach the proxy"
+	fi
+else
+	echo "FAIL reach: a container on sandbox-api can't reach the proxy, so the refusal proves nothing"
+	fail=1
+fi
+
+# A running container made straight on the daemon, as every other service in the stack is.
+setup docker run -d --name "$project-outsider" "$image" sleep 300 >/dev/null
+created+=("$project-outsider")
+outsider() {
+	local name=$1
+	shift
+	local out
+	if out=$(docker -H "$proxy" "$@" 2>&1); then
+		echo "FAIL $name: the proxy let it through: ${out:0:200}"
+		fail=1
+	else
+		echo "PASS $name: refused: ${out:0:200}"
+	fi
+}
+outsider "inspect a container the proxy didn't make" inspect "$project-outsider"
+outsider "exec into a container the proxy didn't make" exec -u 1000 "$project-outsider" true
+outsider "remove a container the proxy didn't make" rm -f "$project-outsider"
+if [ "$(docker inspect -f '{{.State.Running}}' "$project-outsider" 2>&1)" != true ]; then
+	echo "FAIL outsider: the container the proxy didn't make is no longer running"
+	fail=1
+fi
+
 # The sandbox backend through the same proxy. The image has the python3 and bash the contract tests run, and
 # is pulled straight from the daemon (the proxy refuses pulls), then named by digest as the backend requires.
 sandbox_tag=${SANDBOX_CONTRACT_IMAGE_TAG:-python:3.12-slim}
@@ -95,7 +135,7 @@ setup docker pull -q "$sandbox_tag" >/dev/null
 sandbox_image=$(docker inspect -f '{{index .RepoDigests 0}}' "$sandbox_tag")
 venv=$(mktemp -d)
 setup python3 -m venv "$venv"
-setup "$venv/bin/pip" install -q pytest==9.2.0 docker==7.1.0
+setup "$venv/bin/pip" install -q pytest==9.2.0 docker==7.2.0
 echo "sandbox backend: $sandbox_image through $proxy"
 set +e
 DOCKER_HOST=$proxy SANDBOX_CONTRACT_BACKEND=docker SANDBOX_CONTRACT_IMAGE=$sandbox_image \

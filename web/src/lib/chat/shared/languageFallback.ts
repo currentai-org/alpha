@@ -203,6 +203,21 @@ function buildProfiles(raw: RawProfiles): Profiles {
 const RAW = languageProfiles as { profiles: RawProfiles };
 const PROFILES = buildProfiles(RAW.profiles);
 
+/** Every profile's score for the text, nearest first; null when the text is too short to score. */
+function scoreProfiles(text: string, profiles: Profiles): (readonly [code: string, score: number])[] | null {
+	if ((text.match(/[\p{L}']+/gu) ?? []).length < MIN_WORDS) return null;
+	const grams = trigrams(text);
+	if (grams.length < MIN_TRIGRAMS) return null;
+	return profiles
+		.map(([code, m]) => [code, grams.reduce((acc, g) => acc + (m.get(g) ?? UNSEEN), 0) / grams.length] as const)
+		.sort((a, b) => b[1] - a[1]);
+}
+
+/** The profiled language the text is nearest to, or null when it is too short to say. */
+export function nearestProfile(text: string): string | null {
+	return scoreProfiles(text, PROFILES)?.[0][0] ?? null;
+}
+
 /** The target the nearest profile counts as, and how far it beats the nearest profile of any other
  *  target. Null when the text is too short to score, the nearest profile is a control, or no rival exists. */
 function rankByTrigrams<T extends string>(
@@ -210,12 +225,8 @@ function rankByTrigrams<T extends string>(
 	targets: Readonly<Record<string, T>>,
 	profiles: Profiles
 ): { target: T; margin: number } | null {
-	if ((text.match(/[\p{L}']+/gu) ?? []).length < MIN_WORDS) return null;
-	const grams = trigrams(text);
-	if (grams.length < MIN_TRIGRAMS) return null;
-	const scores = profiles
-		.map(([code, m]) => [code, grams.reduce((acc, g) => acc + (m.get(g) ?? UNSEEN), 0) / grams.length] as const)
-		.sort((a, b) => b[1] - a[1]);
+	const scores = scoreProfiles(text, profiles);
+	if (!scores) return null;
 	const target = targets[scores[0][0]];
 	if (!target) return null;
 	const rival = scores.find(([code]) => targets[code] !== target);

@@ -41,12 +41,6 @@ export const GET: RequestHandler = async ({ params, locals, getClientAddress, re
 		logger.info({ reason: "tts_canned_clip" }, "[read-aloud] canned clip, synthesis skipped");
 		throw redirect(302, CANNED_READ_ALOUD_CLIP, { external: false });
 	}
-	// A clip sealed in a scenario turn that replayed its model calls gets the same canned clip, so a
-	// scenario run never bills a live synthesis (readAloudSpeech.ts, `replayed`). Production never seals one.
-	if (clip.replayed) {
-		logger.info({ reason: "replayed_turn" }, "[read-aloud] canned clip, synthesis skipped");
-		throw redirect(302, CANNED_READ_ALOUD_CLIP, { external: false });
-	}
 
 	// The voice is logged beside the language, so Axiom can show which voice read a clip.
 	const voice = kokoroVoice(clip.language);

@@ -20,6 +20,7 @@ import {
 	type InferenceConfig,
 } from "../../../../../config/inference";
 import { deployEnvName } from "../../../server/runtimeEnv.js";
+import { detectedTagFor } from "../../routing/languages";
 import { extraEndpointEnv } from "./openWebUiAliases";
 
 /** The highest extra-endpoint number models.ts reads (filedExtraEndpoints). */
@@ -52,6 +53,8 @@ export type OperatorModels = {
 	config: InferenceConfig;
 	/** Models the file marks tool-capable (`model_info.supports_function_calling`). */
 	toolModels: string[];
+	/** Detected language tag to the model its messages go to (`roles.languages`). */
+	languageModels: Record<string, string>;
 	/** The env values the file sets. An empty string clears a setting. */
 	env: Record<string, string>;
 	/** Env vars that held a value before the file replaced them, names only. */
@@ -133,6 +136,22 @@ function loadOperatorModels(
 		}
 	}
 
+	const languageModels: Record<string, string> = {};
+	for (const [code, model] of Object.entries(roles.languages)) {
+		const tag = detectedTagFor(code);
+		if (!tag) {
+			fail(path, `roles.languages names ${code}, which is not a language code Alpha can detect. Use the language's three-letter ISO 639-3 code, such as yor for Yoruba.`);
+			continue;
+		}
+		if (tag in languageModels) {
+			fail(path, `roles.languages names one language twice: ${code} is also ${tag}.`);
+		}
+		if (!picker.includes(model)) {
+			fail(path, `roles.languages sends ${code} to ${model}, which is not in roles.picker. Alpha sends messages only to models it offers.`);
+		}
+		languageModels[tag] = model;
+	}
+
 	const keyOf = (name: string) => {
 		const prov = config.providers.find((p) => p.name === name)!;
 		// The file names its key variables, and SvelteKit's $env carries only the variables src/env.ts
@@ -183,7 +202,7 @@ function loadOperatorModels(
 	};
 	const replaced = REPLACED_ENV.filter((k) => (env[k] ?? "").trim() && env[k] !== out[k]);
 	const toolModels = config.model_list.filter((m) => m.model_info.supports_function_calling === true).map((m) => m.model_name);
-	return { path, config, env: out, replaced, toolModels };
+	return { path, config, env: out, replaced, toolModels, languageModels };
 }
 
 // The loaded file's tool-capable models, for the catalog. An OpenAI-compatible server's `/models` says
@@ -193,6 +212,13 @@ let operatorToolModels: ReadonlySet<string> = new Set();
 /** Whether the operator's models file marks `modelId` tool-capable. */
 export function operatorMarksTools(modelId: string): boolean {
 	return operatorToolModels.has(modelId);
+}
+
+let languageModels: Readonly<Record<string, string>> = {};
+
+/** The models the operator's file sends each language to, by detected tag; empty when it names none. */
+export function operatorLanguageModels(): Readonly<Record<string, string>> {
+	return languageModels;
 }
 
 /**
@@ -208,5 +234,6 @@ export function applyOperatorModels(
 	const loaded = loadOperatorModels(path, env, read);
 	Object.assign(env, loaded.env);
 	operatorToolModels = new Set(loaded.toolModels);
+	languageModels = loaded.languageModels;
 	return loaded;
 }

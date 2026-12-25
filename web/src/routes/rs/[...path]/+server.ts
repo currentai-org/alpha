@@ -1,4 +1,5 @@
 import { env } from '$env/dynamic/private';
+import { env as publicEnv } from '$env/dynamic/public';
 import { posthogAssetsHost, posthogIngestHost } from '$lib/posthogUpstream';
 import type { RequestHandler } from './$types';
 
@@ -11,8 +12,13 @@ import type { RequestHandler } from './$types';
 // SECURITY: the upstreams come from deployment config (POSTHOG_INGEST_HOST, absolute https only, see
 // posthogUpstream.js) and are never derived from the request, so this can only forward to the
 // deployment's own PostHog — it is not an open proxy / SSRF surface. `/static/*` (JS bundle, recorder,
-// surveys) and `/array/*` (remote config `config.js`) go to the assets host; everything else
-// (`/e`, `/i/v0/e`, `/flags`, `/decide`, `/report`) to ingestion.
+// surveys) and `/array/*` (remote config `config.js`) go to the assets host; everything else to ingestion.
+// With no PUBLIC_POSTHOG_KEY the app sends no analytics, so every path here is a 404.
+
+// The paths posthog-js calls from a browser, plus the CSP report endpoint (cspReportEndpoint.js). Anything else
+// is a 404. Check a new posthog-js major against this: its paths are the `endpointFor('api' | 'assets', …)` calls.
+const SDK_PATH =
+	/^(static|array|e|i|s|flags|report|api\/(surveys|product_tours|web_experiments|early_access_features|conversations\/v1\/widget))(\/|$)/;
 
 // Always dynamic; never prerender this route. And don't 308-redirect posthog's `/rs/e/`
 // (trailing slash) — proxy it exactly as sent.
@@ -45,6 +51,8 @@ const handler: RequestHandler = async ({ url, request }) => {
 	// Exact path after `/rs/`, trailing slash preserved. String-concat onto a fixed host literal so
 	// the path can never redirect the request to another origin.
 	const rest = url.pathname.replace(/^\/rs\/?/, '');
+	if (!publicEnv.PUBLIC_POSTHOG_KEY || !SDK_PATH.test(rest))
+		return new Response(null, { status: 404 });
 	const ingest = posthogIngestHost(env);
 	const host =
 		rest.startsWith('static/') || rest.startsWith('array/') ? posthogAssetsHost(ingest) : ingest;

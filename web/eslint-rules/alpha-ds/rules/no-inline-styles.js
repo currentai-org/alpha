@@ -2,6 +2,14 @@
 // custom property is allowed (`style:--progress={pct}`) — that is how runtime values feed tokens.
 import { docsUrl } from '../utils.js';
 
+/**
+ * A style attribute that sets only custom properties: `--name: value` declarations separated by `;`, with an
+ * optional trailing `;`. Each repeat starts at a required `;`, which no value can contain, so there is one way
+ * to split the text and the match takes linear time on any attribute.
+ */
+export const CUSTOM_PROPERTIES_ONLY =
+	/^style="\s*--[\w-]+\s*:[^;]+(?:;\s*--[\w-]+\s*:[^;]+)*;?\s*"$/;
+
 /** @type {import('eslint').Rule.RuleModule} */
 export default {
 	meta: {
@@ -23,7 +31,7 @@ export default {
 			SvelteAttribute(node) {
 				if (node.key?.name !== 'style' || node.parent?.parent?.kind === 'component') return;
 				const text = context.sourceCode.getText(node);
-				const onlyCustom = /^style="(\s*--[\w-]+\s*:[^;]+;?)+\s*"$/.test(text);
+				const onlyCustom = CUSTOM_PROPERTIES_ONLY.test(text);
 				if (!onlyCustom) context.report({ node, messageId: 'attribute' });
 			},
 			SvelteStyleDirective(node) {

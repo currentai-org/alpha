@@ -14,6 +14,8 @@ export type GETModelsResponse = Array<{
 	description?: string;
 	/** One measured weak spot for the picker to show, from modelWeakSpots.ts. */
 	knownWeakSpot?: string;
+	/** A listed minor-version sibling answering for this id when the gateway no longer lists it. */
+	answeredBy?: string;
 	logoUrl?: string;
 	providers?: Array<{ provider: string } & Record<string, unknown>>;
 	promptExamples?: { title: string; prompt: string }[];
@@ -29,15 +31,7 @@ export type GETModelsResponse = Array<{
 	isRouter: boolean;
 }>;
 
-export type GETOldModelsResponse = Array<{
-	id: string;
-	name: string;
-	displayName: string;
-	transferTo?: string;
-}>;
-
 export interface FeatureFlags {
-	enableAssistants: boolean;
 	loginEnabled: boolean;
 	// Whether sign-in is MANDATORY (config.AUTOMATIC_LOGIN === "true"), distinct from loginEnabled (is
 	// sign-in merely configured/offered). handle.ts's two server-side force-login gates require BOTH, so
@@ -45,6 +39,8 @@ export interface FeatureFlags {
 	// a login redirect (requireAuthUser) MUST check both fields too, or it forces sign-in on a deployment
 	// that only offers it.
 	automaticLogin: boolean;
+	/** The no-data demo (server/demo.ts): every chat is temporary and a banner says nothing is kept. */
+	demo: boolean;
 	isAdmin: boolean;
 	transcriptionEnabled: boolean;
 	/** A CSAM scanner is configured, so uploads can be accepted and the attach control shows. */
@@ -70,6 +66,8 @@ export interface FeatureFlags {
 	streamFollowEnabled: boolean;
 	/** Where the status links lead (statusPage.ts statusPageUrl()); null on a self-host with no STATUS_PAGE_URL, and then no link shows. */
 	statusPageUrl: string | null;
+	/** ALPHA_EDITION is "selfhost" (edition.ts selfHostEdition()): the operator, not us, keeps the backups. */
+	selfHost: boolean;
 	/** May this signed-in account share read-only chat links (share-links flag)? */
 	shareLinksEnabled: boolean;
 	/** May this caller tag chats? Signed in, since a tag is kept on the account. */
@@ -79,6 +77,8 @@ export interface FeatureFlags {
 	/** May this visitor enroll or unlock a history key here (history-key-enrollment flag, and a
 	 *  deployment with custodial storage)? Guests get only the silent device key. */
 	historyKeyEnabled: boolean;
+	/** May they make a new history key: the above, and new chats are sealed here (history-seal-writes)? */
+	historyKeyCreatable: boolean;
 	// May this caller see their own stored files (custodialStorageGate.ts)? Per-user, not
 	// deployment-wide. Drives the settings nav "Storage" tab; the page 404s on the same gate.
 	custodialStorageEnabled: boolean;
@@ -101,6 +101,8 @@ export interface FeatureFlags {
 	autoRoutingEnabled: boolean;
 	// A self-host's model for large tasks (AUTO_LARGE_TASK_MODEL), when Auto has no catalogued model to rank.
 	autoLargeTaskModel?: string;
+	// A self-host's model for each language, by detected tag (roles.languages in its models file).
+	autoLanguageModels: Readonly<Record<string, string>>;
 	// Auto picks again inside a turn its first choice did not answer (autoRepickGate.ts).
 	autoRepickEnabled: boolean;
 	// Each listed model's wait for a first word before Auto asks another, in ms; empty while off.

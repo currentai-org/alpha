@@ -13,7 +13,7 @@ output "data_volume_id" {
 }
 
 output "parameters" {
-  description = "The parameters each host reads, which release.sh writes. Names only."
+  description = "The parameters each host may read (modules/bot/outputs.tf). Names only."
   value       = { for k, b in module.bot : k => b.parameters }
 }
 
@@ -27,4 +27,8 @@ output "secrets_key" {
 
 output "snapshot_policy_id" {
   value = { for k, b in module.bot : k => b.snapshot_policy_id }
+}
+
+output "fixed_address" {
+  value = { for k, b in module.bot : k => b.fixed_address }
 }

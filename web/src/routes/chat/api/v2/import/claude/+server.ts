@@ -34,6 +34,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		unchanged: r.conversations.unchanged,
 		skipped: r.conversations.skipped.length,
 		messages: r.messages.stored,
+		split: r.split.length,
 		refused: r.sealRefused ?? null,
 	};
 	// Counts only: the conversations' words and titles never reach the log.

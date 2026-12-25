@@ -1,4 +1,5 @@
 import { error, type RequestHandler } from "@sveltejs/kit";
+import { isMinorSibling } from "$lib/chat/routing/modelVersion";
 import { saveConversationMessages, snapshotConversation } from "$lib/chat/server/chat/conversationWrites";
 import { json } from "$lib/chat/server/api/utils/json";
 import { ObjectId } from "bson";
@@ -20,13 +21,8 @@ import { parseVerdict } from "$lib/chat/server/compareVerdict";
 import { earlierTurns, earlierTurnsBlock, type EarlierTurn } from "$lib/chat/server/secondOpinionContext";
 import { prepareTurnMedia } from "$lib/chat/server/chat/prepareTurnMedia";
 import { multimodalEnabled } from "$lib/chat/server/textOnly";
-import {
-	resolveBusyScope,
-	resolveFaultInjection,
-	resolveReplayMode,
-} from "$lib/chat/server/textGeneration/faultInjection";
+import { resolveBusyScope, resolveFaultInjection } from "$lib/chat/server/textGeneration/faultInjection";
 import { busyModels } from "$lib/chat/server/modelBusy";
-import { updateRequestContext } from "$lib/chat/server/requestContext";
 import { panelModelReadsImages } from "$lib/chat/server/panelImages";
 import type { EndpointMessage } from "$lib/chat/server/endpoints/types";
 import {
@@ -118,7 +114,7 @@ type PanelistResult = {
 	answer: string | null;
 	reason: PanelistReason;
 	status?: number;
-	served: { backend?: string; provider?: string };
+	served: { backend?: string; provider?: string; servedModel?: string };
 };
 
 /**
@@ -194,7 +190,7 @@ async function askPanelist(
 	let failure: { kind: "ceiling" | "error"; status?: number } | undefined;
 	// Where the call ran, from its own response's routing record only, so the take can name its host.
 	// onServed fires more than once; later fields fill in, never blank out, earlier ones.
-	const served: { backend?: string; provider?: string } = {};
+	const served: { backend?: string; provider?: string; servedModel?: string } = {};
 	try {
 		const raw = await withTimeout(
 			getReturnFromGenerator(
@@ -231,9 +227,12 @@ async function askPanelist(
 					// "auto" lets the HF router pick a backend that actually serves each model, restoring the working panel.
 					provider: "auto",
 					onFailure: (kind, status) => (failure = { kind, status }),
-					onServed: ({ backend, provider }) => {
+					onServed: ({ backend, provider, model }) => {
 						if (backend) served.backend = backend;
 						if (provider) served.provider = provider;
+						// A sibling standing in for this seat's id asks for its own; the take names it. Only a
+						// minor-version sibling counts: a dated or provider-suffixed id is the seat's own model.
+						if (model && isMinorSibling(modelId, model)) served.servedModel = model;
 					},
 					locals,
 				})
@@ -307,12 +306,6 @@ async function questionAttachments(
 export const POST: RequestHandler = async ({ request, locals, getClientAddress }) => {
 	requireAuth(locals);
 	const fault = await resolveFaultInjection(request);
-	// A scenario run's panel replays like its turn does (conversation/[id]/+server.ts): each panelist
-	// and the aggregator read the mode from the request's context, so a recorded panel calls no model.
-	// Without it every run's panel went live, two GLM-5.2 calls each on the provider whose concurrency
-	// units production shares (hfProviderPin.ts). Null for every real request.
-	const replayMode = await resolveReplayMode(request);
-	if (replayMode) updateRequestContext({ replayMode });
 
 	// The compare/second-opinion token's HF Inference-Providers permission is granted org-scoped
 	// ("on behalf of" the organisation), not user-scoped — so every call on this route needs
@@ -441,6 +434,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 					answer: string;
 					backend?: string;
 					provider?: string;
+					servedModel?: string;
 				};
 				const landed: (Take | null)[] = new Array(seats.length).fill(null);
 				// How each panelist ended, by index; a slot still undefined when the wait closes was cut off by

@@ -1,4 +1,5 @@
-# Compose's `web` service: the image's own start (scripts/serve.mjs), which applies the migrations, then serves chat.
+# Compose's `web` service: the image's own start (scripts/serve.mjs), then serves chat. The migrate hook Job
+# (migrate-job.yaml) has applied the migrations before any web pod of the release starts.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -8,7 +9,9 @@ metadata:
     {{- include "alpha.labels" . | nindent 4 }}
     app.kubernetes.io/component: web
 spec:
+  {{- if not .Values.web.autoscaling.enabled }}
   replicas: {{ .Values.web.replicas }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "alpha.selectorLabels" . | nindent 6 }}

@@ -1,6 +1,10 @@
-# Security updates only, but for the compose files' images. Every other ecosystem below allows no
+# Security updates only, but for the compose files' images and the app image's base. Every other entry below allows no
 # version-update pull requests, so Dependabot opens one only for a dependency with a published advisory. "Dependabot security updates" must also be on in
 # the repository's Code security settings, or nothing opens at all.
+#
+# Security updates come as one pull request for each of npm, pip and actions, and the image updates start at 04:00 UTC,
+# outside working hours in Europe and the Americas. A pull request here runs about 90 jobs, and all the organisation's
+# repositories share 60 runners, so several at once keep everyone else's checks waiting.
 #
 # The cooldown sits on every entry so a version update, if a limit is ever raised above zero, waits a week
 # after a release before it is proposed. GitHub does not apply cooldown to security updates.
@@ -11,6 +15,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
     cooldown:
       default-days: 7
   - package-ecosystem: pip
@@ -20,6 +29,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
+    groups:
+      pip-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
     cooldown:
       default-days: 7
   - package-ecosystem: github-actions
@@ -27,11 +41,31 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
     cooldown:
       default-days: 7
+  # The app image's base images (web/Dockerfile), one pull request at a time: an image carries no advisory, so
+  # a security-only entry would never move them, and a stale base fails the release image's vulnerability gate.
+  - package-ecosystem: docker
+    directory: /web
+    schedule:
+      interval: weekly
+      time: "04:00"
+    open-pull-requests-limit: 1
+    cooldown:
+      default-days: 7
+    # A Node major moves by hand. Dependabot offers lines that are not LTS (25 never became one), and its pull
+    # request moves only the build stages, while the last stage runs distroless/nodejs24: dependencies installed
+    # on one major would run on another. Move both images and .nvmrc together, to an LTS line.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directories:
-      - /web
       - /sandbox/deploy
       - /selfhost/datasette
       - /storage-backup
@@ -44,13 +78,21 @@ updates:
   # included. An image carries no advisory, so a security-only entry would never move a pin; this one opens
   # version updates, a new digest for the same tag among them, and each goes through the self-host CI like
   # any pull request. Postgres stays on its major: a new major cannot read the old one's data volume.
+  # They come as one pull request a month for both directories, since each one runs the whole self-host CI. An image
+  # whose release notes name a security fix that matters here doesn't wait for it: move its tag and digest by hand, in
+  # a pull request of its own.
   - package-ecosystem: docker-compose
     directories:
       - /selfhost
       - /deploy
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+      interval: monthly
+      time: "04:00"
+    open-pull-requests-limit: 1
+    groups:
+      compose-images:
+        patterns:
+          - "*"
     cooldown:
       default-days: 7
     ignore:
