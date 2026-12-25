@@ -30,9 +30,10 @@ seven images have one.
     `knowledge.kiwix` that is not the only gap: they have no recipe, so no machine can build them with this
     script yet.
 
-  Alpha's own image, which is not in the profile, built in a median of 96.1 s over three builds. Not all of
-  that is building: packing the finished image and loading it into Docker took 28.1 s of it, and `vite build`
-  44.9 s.
+  Alpha's own image, which is not in the profile, built in a median of 109.6 s over three builds. Not all of
+  that is building: packing the finished image and loading it into Docker took 29.3 s, and `vite build`
+  53.4 s. The machine is shared, so times drift: four earlier sets of three builds on it the same day, while
+  the script was being fixed, had medians of 92.7, 96.1, 95.1 and 109.9 s.
 
 A total for the profile needs three things: recipes for SearXNG and Kiwix, a first run of the four untried
 ones, and a machine with open network access.

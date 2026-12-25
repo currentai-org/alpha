@@ -1,7 +1,7 @@
 {
- "date": "2026-12-25T05:46:07+00:00",
+ "date": "2026-12-25T06:31:55+00:00",
  "profile": "local-inference-demo",
- "commit": "052ad154bc45aaa02e50fcfb57eb41bc39d42077",
+ "commit": "fe054731e1fb75e85c1f79c75d308d19ffdea221",
  "dirty": false,
  "machine": {
   "cpus": 4,
@@ -18,13 +18,13 @@
  "network": {
   "Docker Hub": {
    "bytes": 29842182,
-   "seconds": 1.31,
-   "mbit_per_s": 181.7
+   "seconds": 0.81,
+   "mbit_per_s": 294.6
   },
   "npm": {
    "bytes": 4376902,
-   "seconds": 0.11,
-   "mbit_per_s": 316.9
+   "seconds": 0.08,
+   "mbit_per_s": 461.1
   }
  },
  "conditions": {
@@ -38,7 +38,7 @@
     "agents.sandbox"
    ],
    "source": "this repository",
-   "ref": "052ad154bc45aaa02e50fcfb57eb41bc39d42077",
+   "ref": "fe054731e1fb75e85c1f79c75d308d19ffdea221",
    "runs": [],
    "finished_steps": [
     {
@@ -49,45 +49,45 @@
     {
      "name": "[internal] load metadata for docker.io/library/python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e",
      "start": 0.01,
-     "seconds": 1.51
+     "seconds": 1.36
     },
     {
      "name": "[context proxyca] load .dockerignore",
-     "start": 0.02,
+     "start": 0.01,
      "seconds": 0.01
     },
     {
      "name": "[internal] load .dockerignore",
-     "start": 1.52,
+     "start": 1.37,
      "seconds": 0.01
     },
     {
      "name": "[internal] load build context",
-     "start": 1.54,
-     "seconds": 0.02
+     "start": 1.39,
+     "seconds": 0.03
     },
     {
      "name": "[seccomp 1/6] FROM docker.io/library/python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e",
-     "start": 1.54,
-     "seconds": 2.66
+     "start": 1.39,
+     "seconds": 2.16
     },
     {
      "name": "[context proxyca] load from client",
-     "start": 1.54,
+     "start": 1.39,
      "seconds": 0.02
     },
     {
      "name": "[seccomp 2/6] COPY --from=proxyca ca.crt /etc/proxyca/ca.crt",
-     "start": 4.2,
-     "seconds": 0.12
+     "start": 3.56,
+     "seconds": 0.13
     },
     {
      "name": "[seccomp 3/6] RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/* && echo 'Acquire::https::CAInfo \"/etc/proxyca/ca.crt\";' > /etc/apt/apt.conf.d/99proxyca",
-     "start": 4.33,
-     "seconds": 0.26
+     "start": 3.68,
+     "seconds": 0.12
     }
    ],
-   "not_built": "step `[seccomp 4/6] RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libseccomp-dev && rm -r` failed: Invalid response from proxy: HTTP/1.1 403 Forbidden (agent proxy: no rule or network setting allows this host) Content-Type: text/plain; charset=utf-8 X-Content-Type-Options: nosniff Content-Length / E: Unable to locate package libseccomp-dev"
+   "not_built": "a step could not download something it needs: `[seccomp 4/6] RUN`"
   },
   {
    "id": "inference.llama-cpp",
@@ -154,11 +154,11 @@
    "id": "base.alpha",
    "blocks": [],
    "source": "this repository",
-   "ref": "052ad154bc45aaa02e50fcfb57eb41bc39d42077",
+   "ref": "fe054731e1fb75e85c1f79c75d308d19ffdea221",
    "runs": [
     {
-     "seconds": 96.1,
-     "image_bytes": 1281244854,
+     "seconds": 118.2,
+     "image_bytes": 1281280756,
      "buildkit": "v0.35.2",
      "steps": [
       {
@@ -167,312 +167,312 @@
        "seconds": 0.01
       },
       {
-       "name": "[internal] load metadata for docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
-       "start": 0.01,
-       "seconds": 1.57
+       "name": "[context gitmeta] load .dockerignore",
+       "start": 0.02,
+       "seconds": 0.02
       },
       {
        "name": "[internal] load metadata for gcr.io/distroless/nodejs24-debian13:latest@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55",
-       "start": 0.01,
-       "seconds": 0.94
+       "start": 0.02,
+       "seconds": 0.86
       },
       {
-       "name": "[context gitmeta] load .dockerignore",
-       "start": 0.01,
-       "seconds": 0.03
+       "name": "[internal] load metadata for docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
+       "start": 0.02,
+       "seconds": 1.21
       },
       {
        "name": "[context proxyca] load .dockerignore",
-       "start": 0.01,
-       "seconds": 0.03
+       "start": 0.02,
+       "seconds": 0.02
       },
       {
        "name": "[context proxyca] load from client",
-       "start": 1.58,
+       "start": 1.24,
        "seconds": 0.02
       },
       {
        "name": "[stage-3 1/5] FROM gcr.io/distroless/nodejs24-debian13:latest@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55",
-       "start": 1.58,
-       "seconds": 3.71
+       "start": 1.24,
+       "seconds": 3.4
       },
       {
        "name": "[context gitmeta] load from client",
-       "start": 1.58,
-       "seconds": 0.06
-      },
-      {
-       "name": "[internal] load build context",
-       "start": 1.58,
-       "seconds": 0.66
+       "start": 1.24,
+       "seconds": 0.09
       },
       {
        "name": "[build  1/13] FROM docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
-       "start": 1.58,
-       "seconds": 3.34
-      },
-      {
-       "name": "[build  2/13] COPY --from=proxyca ca.crt /etc/proxyca/ca.crt",
-       "start": 4.92,
-       "seconds": 0.32
-      },
-      {
-       "name": "[build  3/13] WORKDIR /app",
-       "start": 5.24,
-       "seconds": 0.01
-      },
-      {
-       "name": "[build  4/13] COPY package.json ./",
-       "start": 5.25,
-       "seconds": 0.01
-      },
-      {
-       "name": "[build  5/13] RUN corepack enable && corepack install",
-       "start": 5.26,
-       "seconds": 0.62
-      },
-      {
-       "name": "[build  6/13] COPY . .",
-       "start": 5.89,
-       "seconds": 0.22
-      },
-      {
-       "name": "[build  7/13] RUN pnpm install --frozen-lockfile --filter aipotluck-web...",
-       "start": 6.11,
-       "seconds": 13.2
-      },
-      {
-       "name": "[prod-deps 7/8] RUN pnpm install --frozen-lockfile --prod --filter aipotluck-web...",
-       "start": 6.12,
-       "seconds": 8.15
-      },
-      {
-       "name": "[prod-deps 8/8] RUN mkdir -p /data/files",
-       "start": 14.27,
-       "seconds": 0.66
-      },
-      {
-       "name": "[build  8/13] WORKDIR /app/web",
-       "start": 19.32,
-       "seconds": 0.71
-      },
-      {
-       "name": "[stage-3 2/5] COPY --from=prod-deps /app /app",
-       "start": 19.59,
-       "seconds": 5.43
-      },
-      {
-       "name": "[build  9/13] RUN pnpm exec vite build",
-       "start": 20.03,
-       "seconds": 46.61
-      },
-      {
-       "name": "[build 10/13] RUN pnpm build:operator-cli",
-       "start": 66.64,
-       "seconds": 1.29
-      },
-      {
-       "name": "[build 11/13] COPY --from=gitmeta .gi[t]/HEAD* .gi[t]/packed-refs* /gitmeta/",
-       "start": 67.93,
-       "seconds": 0.01
-      },
-      {
-       "name": "[build 12/13] COPY --from=gitmeta .gi[t]/refs/head[s] /gitmeta/refs/heads/",
-       "start": 67.94,
-       "seconds": 0.0
-      },
-      {
-       "name": "[build 13/13] RUN node scripts/write-git-info.mjs /gitmeta",
-       "start": 67.95,
-       "seconds": 0.1
-      },
-      {
-       "name": "[stage-3 3/5] COPY --from=build /app/web/build /app/web/build",
-       "start": 68.36,
-       "seconds": 0.56
-      },
-      {
-       "name": "[stage-3 4/5] COPY --from=prod-deps --chown=1000:1000 /data/files /data/files",
-       "start": 68.92,
-       "seconds": 0.02
-      },
-      {
-       "name": "[stage-3 5/5] WORKDIR /app/web",
-       "start": 68.94,
-       "seconds": 0.01
-      },
-      {
-       "name": "exporting to oci image format",
-       "start": 68.95,
-       "seconds": 26.93
-      },
-      {
-       "name": "importing to docker",
-       "start": 95.88,
-       "seconds": 0.01
-      }
-     ]
-    },
-    {
-     "seconds": 95.3,
-     "image_bytes": 1281248801,
-     "buildkit": "v0.35.2",
-     "steps": [
-      {
-       "name": "[internal] load build definition from Dockerfile",
-       "start": 0.0,
-       "seconds": 0.01
-      },
-      {
-       "name": "[internal] load metadata for gcr.io/distroless/nodejs24-debian13:latest@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55",
-       "start": 0.01,
-       "seconds": 0.98
-      },
-      {
-       "name": "[context proxyca] load .dockerignore",
-       "start": 0.01,
-       "seconds": 0.01
-      },
-      {
-       "name": "[context gitmeta] load .dockerignore",
-       "start": 0.01,
-       "seconds": 0.01
-      },
-      {
-       "name": "[internal] load metadata for docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
-       "start": 0.01,
-       "seconds": 1.27
-      },
-      {
-       "name": "[context proxyca] load from client",
-       "start": 1.29,
-       "seconds": 0.03
-      },
-      {
-       "name": "[stage-3 1/5] FROM gcr.io/distroless/nodejs24-debian13:latest@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55",
-       "start": 1.29,
-       "seconds": 3.39
-      },
-      {
-       "name": "[build  1/13] FROM docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
-       "start": 1.29,
-       "seconds": 3.22
+       "start": 1.24,
+       "seconds": 3.25
       },
       {
        "name": "[internal] load build context",
-       "start": 1.29,
-       "seconds": 0.9
-      },
-      {
-       "name": "[context gitmeta] load from client",
-       "start": 1.29,
-       "seconds": 0.2
+       "start": 1.24,
+       "seconds": 0.88
       },
       {
        "name": "[build  2/13] COPY --from=proxyca ca.crt /etc/proxyca/ca.crt",
-       "start": 4.52,
+       "start": 4.5,
        "seconds": 0.31
       },
       {
        "name": "[build  3/13] WORKDIR /app",
-       "start": 4.82,
+       "start": 4.81,
        "seconds": 0.01
       },
       {
        "name": "[build  4/13] COPY package.json ./",
-       "start": 4.83,
+       "start": 4.82,
        "seconds": 0.01
       },
       {
        "name": "[build  5/13] RUN corepack enable && corepack install",
-       "start": 4.84,
-       "seconds": 0.58
+       "start": 4.82,
+       "seconds": 0.66
       },
       {
        "name": "[build  6/13] COPY . .",
-       "start": 5.42,
-       "seconds": 0.19
+       "start": 5.48,
+       "seconds": 0.2
       },
       {
        "name": "[build  7/13] RUN pnpm install --frozen-lockfile --filter aipotluck-web...",
-       "start": 5.61,
-       "seconds": 12.7
+       "start": 5.69,
+       "seconds": 14.15
       },
       {
        "name": "[prod-deps 7/8] RUN pnpm install --frozen-lockfile --prod --filter aipotluck-web...",
-       "start": 5.61,
-       "seconds": 7.34
+       "start": 5.69,
+       "seconds": 8.44
       },
       {
        "name": "[prod-deps 8/8] RUN mkdir -p /data/files",
-       "start": 12.95,
-       "seconds": 0.62
+       "start": 14.13,
+       "seconds": 0.75
       },
       {
        "name": "[stage-3 2/5] COPY --from=prod-deps /app /app",
-       "start": 17.9,
-       "seconds": 3.69
+       "start": 19.64,
+       "seconds": 4.1
       },
       {
        "name": "[build  8/13] WORKDIR /app/web",
-       "start": 18.32,
-       "seconds": 0.8
+       "start": 19.84,
+       "seconds": 1.0
       },
       {
        "name": "[build  9/13] RUN pnpm exec vite build",
-       "start": 19.11,
-       "seconds": 44.94
+       "start": 20.84,
+       "seconds": 54.63
       },
       {
        "name": "[build 10/13] RUN pnpm build:operator-cli",
-       "start": 64.05,
-       "seconds": 1.54
+       "start": 75.47,
+       "seconds": 1.84
       },
       {
        "name": "[build 11/13] COPY --from=gitmeta .gi[t]/HEAD* .gi[t]/packed-refs* /gitmeta/",
-       "start": 65.59,
+       "start": 77.31,
        "seconds": 0.02
       },
       {
        "name": "[build 12/13] COPY --from=gitmeta .gi[t]/refs/head[s] /gitmeta/refs/heads/",
-       "start": 65.61,
+       "start": 77.33,
        "seconds": 0.01
       },
       {
        "name": "[build 13/13] RUN node scripts/write-git-info.mjs /gitmeta",
-       "start": 65.62,
+       "start": 77.34,
        "seconds": 0.12
       },
       {
        "name": "[stage-3 3/5] COPY --from=build /app/web/build /app/web/build",
-       "start": 66.13,
-       "seconds": 0.73
+       "start": 77.91,
+       "seconds": 1.53
       },
       {
        "name": "[stage-3 4/5] COPY --from=prod-deps --chown=1000:1000 /data/files /data/files",
-       "start": 66.86,
-       "seconds": 0.03
+       "start": 79.44,
+       "seconds": 0.02
       },
       {
        "name": "[stage-3 5/5] WORKDIR /app/web",
-       "start": 66.89,
+       "start": 79.46,
        "seconds": 0.01
       },
       {
        "name": "exporting to oci image format",
-       "start": 66.9,
-       "seconds": 28.09
+       "start": 79.48,
+       "seconds": 38.39
       },
       {
        "name": "importing to docker",
-       "start": 94.99,
+       "start": 117.87,
        "seconds": 0.01
       }
      ]
     },
     {
-     "seconds": 98.2,
-     "image_bytes": 1281243407,
+     "seconds": 109.6,
+     "image_bytes": 1281277661,
+     "buildkit": "v0.35.2",
+     "steps": [
+      {
+       "name": "[internal] load build definition from Dockerfile",
+       "start": 0.0,
+       "seconds": 0.01
+      },
+      {
+       "name": "[internal] load metadata for gcr.io/distroless/nodejs24-debian13:latest@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55",
+       "start": 0.01,
+       "seconds": 0.81
+      },
+      {
+       "name": "[internal] load metadata for docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
+       "start": 0.01,
+       "seconds": 1.3
+      },
+      {
+       "name": "[context proxyca] load .dockerignore",
+       "start": 0.01,
+       "seconds": 0.02
+      },
+      {
+       "name": "[context gitmeta] load .dockerignore",
+       "start": 0.01,
+       "seconds": 0.02
+      },
+      {
+       "name": "[context proxyca] load from client",
+       "start": 1.32,
+       "seconds": 0.04
+      },
+      {
+       "name": "[stage-3 1/5] FROM gcr.io/distroless/nodejs24-debian13:latest@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55",
+       "start": 1.32,
+       "seconds": 3.51
+      },
+      {
+       "name": "[internal] load build context",
+       "start": 1.32,
+       "seconds": 0.99
+      },
+      {
+       "name": "[build  1/13] FROM docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
+       "start": 1.32,
+       "seconds": 4.19
+      },
+      {
+       "name": "[context gitmeta] load from client",
+       "start": 1.32,
+       "seconds": 0.18
+      },
+      {
+       "name": "[build  2/13] COPY --from=proxyca ca.crt /etc/proxyca/ca.crt",
+       "start": 5.52,
+       "seconds": 0.36
+      },
+      {
+       "name": "[build  3/13] WORKDIR /app",
+       "start": 5.88,
+       "seconds": 0.01
+      },
+      {
+       "name": "[build  4/13] COPY package.json ./",
+       "start": 5.89,
+       "seconds": 0.01
+      },
+      {
+       "name": "[build  5/13] RUN corepack enable && corepack install",
+       "start": 5.9,
+       "seconds": 0.79
+      },
+      {
+       "name": "[build  6/13] COPY . .",
+       "start": 6.68,
+       "seconds": 0.24
+      },
+      {
+       "name": "[build  7/13] RUN pnpm install --frozen-lockfile --filter aipotluck-web...",
+       "start": 6.93,
+       "seconds": 15.92
+      },
+      {
+       "name": "[prod-deps 7/8] RUN pnpm install --frozen-lockfile --prod --filter aipotluck-web...",
+       "start": 6.93,
+       "seconds": 9.5
+      },
+      {
+       "name": "[prod-deps 8/8] RUN mkdir -p /data/files",
+       "start": 16.43,
+       "seconds": 0.73
+      },
+      {
+       "name": "[stage-3 2/5] COPY --from=prod-deps /app /app",
+       "start": 22.83,
+       "seconds": 4.49
+      },
+      {
+       "name": "[build  8/13] WORKDIR /app/web",
+       "start": 22.85,
+       "seconds": 1.03
+      },
+      {
+       "name": "[build  9/13] RUN pnpm exec vite build",
+       "start": 23.88,
+       "seconds": 53.42
+      },
+      {
+       "name": "[build 10/13] RUN pnpm build:operator-cli",
+       "start": 77.3,
+       "seconds": 1.43
+      },
+      {
+       "name": "[build 11/13] COPY --from=gitmeta .gi[t]/HEAD* .gi[t]/packed-refs* /gitmeta/",
+       "start": 78.73,
+       "seconds": 0.01
+      },
+      {
+       "name": "[build 12/13] COPY --from=gitmeta .gi[t]/refs/head[s] /gitmeta/refs/heads/",
+       "start": 78.74,
+       "seconds": 0.01
+      },
+      {
+       "name": "[build 13/13] RUN node scripts/write-git-info.mjs /gitmeta",
+       "start": 78.75,
+       "seconds": 0.12
+      },
+      {
+       "name": "[stage-3 3/5] COPY --from=build /app/web/build /app/web/build",
+       "start": 79.26,
+       "seconds": 0.67
+      },
+      {
+       "name": "[stage-3 4/5] COPY --from=prod-deps --chown=1000:1000 /data/files /data/files",
+       "start": 79.93,
+       "seconds": 0.03
+      },
+      {
+       "name": "[stage-3 5/5] WORKDIR /app/web",
+       "start": 79.96,
+       "seconds": 0.01
+      },
+      {
+       "name": "exporting to oci image format",
+       "start": 79.97,
+       "seconds": 29.28
+      },
+      {
+       "name": "importing to docker",
+       "start": 109.25,
+       "seconds": 0.01
+      }
+     ]
+    },
+    {
+     "seconds": 100.8,
+     "image_bytes": 1281277870,
      "buildkit": "v0.35.2",
      "steps": [
       {
@@ -483,17 +483,17 @@
       {
        "name": "[internal] load metadata for docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
        "start": 0.01,
-       "seconds": 1.24
+       "seconds": 1.51
+      },
+      {
+       "name": "[internal] load metadata for gcr.io/distroless/nodejs24-debian13:latest@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55",
+       "start": 0.01,
+       "seconds": 0.96
       },
       {
        "name": "[context gitmeta] load .dockerignore",
        "start": 0.01,
        "seconds": 0.01
-      },
-      {
-       "name": "[internal] load metadata for gcr.io/distroless/nodejs24-debian13:latest@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55",
-       "start": 0.01,
-       "seconds": 0.9
       },
       {
        "name": "[context proxyca] load .dockerignore",
@@ -502,128 +502,128 @@
       },
       {
        "name": "[context proxyca] load from client",
-       "start": 1.26,
-       "seconds": 0.04
-      },
-      {
-       "name": "[internal] load build context",
-       "start": 1.26,
-       "seconds": 0.63
-      },
-      {
-       "name": "[context gitmeta] load from client",
-       "start": 1.26,
-       "seconds": 0.05
+       "start": 1.53,
+       "seconds": 0.07
       },
       {
        "name": "[build  1/13] FROM docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7",
-       "start": 1.26,
-       "seconds": 3.18
+       "start": 1.53,
+       "seconds": 3.58
+      },
+      {
+       "name": "[internal] load build context",
+       "start": 1.53,
+       "seconds": 0.71
       },
       {
        "name": "[stage-3 1/5] FROM gcr.io/distroless/nodejs24-debian13:latest@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55",
-       "start": 1.26,
-       "seconds": 3.71
+       "start": 1.53,
+       "seconds": 3.23
+      },
+      {
+       "name": "[context gitmeta] load from client",
+       "start": 1.53,
+       "seconds": 0.07
       },
       {
        "name": "[build  2/13] COPY --from=proxyca ca.crt /etc/proxyca/ca.crt",
-       "start": 4.44,
-       "seconds": 0.27
+       "start": 5.12,
+       "seconds": 0.35
       },
       {
        "name": "[build  3/13] WORKDIR /app",
-       "start": 4.71,
+       "start": 5.47,
        "seconds": 0.01
       },
       {
        "name": "[build  4/13] COPY package.json ./",
-       "start": 4.72,
+       "start": 5.48,
        "seconds": 0.01
       },
       {
        "name": "[build  5/13] RUN corepack enable && corepack install",
-       "start": 4.73,
-       "seconds": 0.7
+       "start": 5.49,
+       "seconds": 0.63
       },
       {
        "name": "[build  6/13] COPY . .",
-       "start": 5.43,
-       "seconds": 0.2
+       "start": 6.12,
+       "seconds": 0.23
       },
       {
        "name": "[build  7/13] RUN pnpm install --frozen-lockfile --filter aipotluck-web...",
-       "start": 5.63,
-       "seconds": 13.23
+       "start": 6.35,
+       "seconds": 13.94
       },
       {
        "name": "[prod-deps 7/8] RUN pnpm install --frozen-lockfile --prod --filter aipotluck-web...",
-       "start": 5.63,
-       "seconds": 7.66
+       "start": 6.35,
+       "seconds": 8.9
       },
       {
        "name": "[prod-deps 8/8] RUN mkdir -p /data/files",
-       "start": 13.29,
-       "seconds": 0.68
+       "start": 15.25,
+       "seconds": 0.66
       },
       {
        "name": "[stage-3 2/5] COPY --from=prod-deps /app /app",
-       "start": 18.55,
-       "seconds": 3.52
+       "start": 20.23,
+       "seconds": 3.6
       },
       {
        "name": "[build  8/13] WORKDIR /app/web",
-       "start": 18.86,
-       "seconds": 0.8
+       "start": 20.29,
+       "seconds": 0.88
       },
       {
        "name": "[build  9/13] RUN pnpm exec vite build",
-       "start": 19.66,
-       "seconds": 44.9
+       "start": 21.17,
+       "seconds": 48.24
       },
       {
        "name": "[build 10/13] RUN pnpm build:operator-cli",
-       "start": 64.56,
-       "seconds": 1.45
+       "start": 69.41,
+       "seconds": 1.4
       },
       {
        "name": "[build 11/13] COPY --from=gitmeta .gi[t]/HEAD* .gi[t]/packed-refs* /gitmeta/",
-       "start": 66.01,
+       "start": 70.81,
        "seconds": 0.01
       },
       {
        "name": "[build 12/13] COPY --from=gitmeta .gi[t]/refs/head[s] /gitmeta/refs/heads/",
-       "start": 66.03,
+       "start": 70.82,
        "seconds": 0.01
       },
       {
        "name": "[build 13/13] RUN node scripts/write-git-info.mjs /gitmeta",
-       "start": 66.03,
-       "seconds": 0.11
+       "start": 70.83,
+       "seconds": 0.12
       },
       {
        "name": "[stage-3 3/5] COPY --from=build /app/web/build /app/web/build",
-       "start": 66.51,
-       "seconds": 0.68
+       "start": 71.24,
+       "seconds": 0.74
       },
       {
        "name": "[stage-3 4/5] COPY --from=prod-deps --chown=1000:1000 /data/files /data/files",
-       "start": 67.19,
-       "seconds": 0.02
+       "start": 71.98,
+       "seconds": 0.03
       },
       {
        "name": "[stage-3 5/5] WORKDIR /app/web",
-       "start": 67.21,
+       "start": 72.01,
        "seconds": 0.01
       },
       {
        "name": "exporting to oci image format",
-       "start": 67.22,
-       "seconds": 30.7
+       "start": 72.02,
+       "seconds": 28.47
       },
       {
        "name": "importing to docker",
-       "start": 97.91,
-       "seconds": 0.01
+       "start": 100.49,
+       "seconds": 0.0
       }
      ]
     }
