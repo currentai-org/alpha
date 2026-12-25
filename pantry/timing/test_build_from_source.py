@@ -1,4 +1,4 @@
-"""python3 -m unittest discover kitchen-sink/timing"""
+"""python3 -m unittest discover pantry/timing"""
 import base64
 import contextlib
 import io

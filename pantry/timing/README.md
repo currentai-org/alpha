@@ -5,8 +5,8 @@ that side: it builds the images of [the demo profile](../profiles/local-inferenc
 from an empty build cache, and writes the machine, the download speed, every step and the total.
 
 ```sh
-python3 kitchen-sink/timing/build_from_source.py --list
-python3 kitchen-sink/timing/build_from_source.py --runs 3 --out kitchen-sink/timing/results/<date>-<machine>
+python3 pantry/timing/build_from_source.py --list
+python3 pantry/timing/build_from_source.py --runs 3 --out pantry/timing/results/<date>-<machine>
 ```
 
 It needs Python 3.10, git and Docker with buildx. The top of the script says how it measures. An image it

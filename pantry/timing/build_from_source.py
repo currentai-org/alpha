@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Times building the images of profiles/local-inference-demo.yaml from source, step by step.
 
-    python3 kitchen-sink/timing/build_from_source.py --list
-    python3 kitchen-sink/timing/build_from_source.py --out kitchen-sink/timing/results/my-machine
-    python3 kitchen-sink/timing/build_from_source.py --only agents.sandbox --runs 3 --out ...
-    python3 kitchen-sink/timing/build_from_source.py --only agents.sandbox --reason "why the rest is left out"
+    python3 pantry/timing/build_from_source.py --list
+    python3 pantry/timing/build_from_source.py --out pantry/timing/results/my-machine
+    python3 pantry/timing/build_from_source.py --only agents.sandbox --runs 3 --out ...
+    python3 pantry/timing/build_from_source.py --only agents.sandbox --reason "why the rest is left out"
 
 Writes <out>.json (everything measured) and <out>.md (the same, to read). An image that was not built is
 named there with the reason, and gets no time.
