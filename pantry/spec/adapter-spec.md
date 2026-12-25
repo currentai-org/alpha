@@ -210,5 +210,5 @@ Each is a default so the rest can be written down. None is settled.
   assumes it. Alpha reads only one read-aloud and one transcription server at a time, so there a
   profile picks one.
 - Whether non-OSI model licences, such as SEA-LION v4.8's, can ever enter a release. The reference set
-  does not meet the listing rule today: `model.sea-lion` and `safety.coop` would both fail the licence
-  check as their manifests stand.
+  does not meet the listing rule today: `model.sea-lion` would fail the licence check as its
+  manifest stands.
