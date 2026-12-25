@@ -215,6 +215,7 @@ describe('pull', () => {
 		expect(has(`images/blobs/sha256/${sha(LAYER)}`)).toBe(true);
 		expect(has(`images/blobs/sha256/${sha(ARM_LAYER)}`)).toBe(false);
 		const sums = readFileSync(join(dir, 'SHA256SUMS'), 'utf8').trim().split('\n');
+		expect(sums.pop()).toBe(`# ${sums.length} files`);
 		for (const line of sums) {
 			const [sum, path] = line.split('  ');
 			expect([path, sha(readFileSync(join(dir, path)))]).toEqual([path, sum]);
@@ -302,6 +303,21 @@ describe('pull', () => {
 		expect(readFileSync(join(dir, 'files/a.x/m.gguf'))).toEqual(MODEL);
 	});
 
+	it('leaves no list of hashes when it cannot write a whole one', async () => {
+		mkdirSync(join(dir, 'SHA256SUMS.part'));
+		await expect(run()).rejects.toThrow();
+		expect(has('SHA256SUMS')).toBe(false);
+	});
+
+	it('names the item when a host does not answer', async () => {
+		const r = release({ images: [] });
+		const down: Fetch = () =>
+			Promise.reject(new TypeError('fetch failed', { cause: new Error('refused') }));
+		await expect(
+			pull({ release: r, profile, platform: AMD, dir, loader: '', fetch: down })
+		).rejects.toThrow('file m.gguf: no answer');
+	});
+
 	it('never asks for a file with no hash, and says it is left out', async () => {
 		const r = release({
 			files: [{ name: 'm.gguf', url: 'https://files.example/m.gguf' }],
@@ -379,6 +395,29 @@ describe('load.sh', () => {
 		const { status, stderr } = load();
 		expect([status, has('called')]).toEqual([1, false]);
 		expect(stderr).toContain('nothing was loaded');
+	});
+
+	it.each([
+		['inside a line', (list: string) => list.slice(0, list.indexOf('\n') + 30)],
+		['at a line break', (list: string) => list.slice(0, list.indexOf('\n') + 1)],
+		['just before its last line', (list: string) => list.slice(0, list.lastIndexOf('#'))],
+		['inside its last line', (list: string) => list.slice(0, -4)],
+		['to nothing', () => '']
+	])('does not touch Docker when the list of hashes is cut %s', async (_, cut) => {
+		await run();
+		const list = join(dir, 'SHA256SUMS');
+		writeFileSync(list, cut(readFileSync(list, 'utf8')));
+		const { status, stderr } = load();
+		expect([status, has('called')]).toEqual([1, false]);
+		expect(stderr).toContain('damaged or incomplete');
+	});
+
+	it('does not touch Docker when a line is missing from the middle of the list', async () => {
+		await run();
+		const list = join(dir, 'SHA256SUMS');
+		const lines = readFileSync(list, 'utf8').split('\n');
+		writeFileSync(list, lines.filter((l) => !l.endsWith('m.gguf')).join('\n'));
+		expect([load().status, has('called')]).toEqual([1, false]);
 	});
 
 	it('does not touch Docker when the pull did not finish', async () => {

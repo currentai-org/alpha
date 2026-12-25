@@ -2,7 +2,7 @@
 // pantry/download/README.md is the prose version; pantry/download/load.sh reads the bundle.
 //
 // Nothing reaches its final name before its hash matches the release, so a file that is in place is good,
-// and a run that stopped picks up from there. SHA256SUMS is written last: without it, load.sh refuses.
+// and a run that stopped picks up from there. SHA256SUMS comes last, whole: without it, load.sh refuses.
 
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, rmSync, statSync } from 'node:fs';
@@ -136,7 +136,14 @@ async function download(
 
 	if (want.bytes === undefined || sizeOf(part) < want.bytes) {
 		const have = sizeOf(part);
-		const res = await get(have ? { Range: `bytes=${have}-` } : {});
+		const res = await get(have ? { Range: `bytes=${have}-` } : {}).catch((e: unknown) => {
+			// What fetch throws when it never got an answer; the reason is one level down.
+			if (e instanceof TypeError)
+				throw new Error(`${want.label}: no answer; run it again to carry on`, {
+					cause: e.cause ?? e
+				});
+			throw e;
+		});
 		if (res.status === 416) {
 			await res.body?.cancel();
 			rmSync(part, { force: true });
@@ -175,6 +182,9 @@ async function download(
 				rmSync(part, { force: true });
 				throw e;
 			}
+			// The disk, not the network: running it again would not help.
+			if ((e as NodeJS.ErrnoException).path || (e as NodeJS.ErrnoException).syscall === 'write')
+				throw new Error(`${want.label}: could not write it to disk`, { cause: e });
 			throw new Error(`${want.label}: the download broke off; run it again to carry on`, {
 				cause: e
 			});
@@ -411,12 +421,14 @@ export async function pull(options: PullOptions): Promise<string[]> {
 	await write('IMAGES', images.map((i) => `${i.tag}\n`).join(''));
 	await write('NOT-INCLUDED', missing.map((m) => `${m}\n`).join(''));
 	await write('load.sh', loader);
+	// The last line counts the rest, and the rename means a full disk cannot leave half a list in place.
 	await writeFile(
-		inDir('SHA256SUMS'),
+		inDir('SHA256SUMS.part'),
 		[...sums]
 			.sort(([a], [b]) => (a < b ? -1 : 1))
 			.map(([path, sum]) => `${sum}  ${path}\n`)
-			.join('')
+			.join('') + `# ${sums.size} files\n`
 	);
+	await rename(inDir('SHA256SUMS.part'), inDir('SHA256SUMS'));
 	return missing;
 }

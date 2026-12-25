@@ -1,6 +1,6 @@
 # Download it pre-built
 
-Status: draft, Phase 1. Not built.
+Status: draft, Phase 1. `pull` and `load` work in part: [what they do today](../download/README.md).
 
 A builder picks the blocks they want and gets all of them, built and tested together, in one download.
 No build step, no hunting for model files, and it runs with no internet once it lands.

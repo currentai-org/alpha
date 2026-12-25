@@ -25,8 +25,8 @@ digest, model and data files by hash.
 - **Wrong hash.** Nothing gets its final name before its hash matches. A wrong one is deleted, and `pull` stops.
 - **Stopped halfway.** Run the same command again. It checks what is there and fetches only the rest, from
   the byte where it broke off.
-- **Another machine's platform.** `--platform linux/arm64` on an amd64 machine works: `pull` talks to the
-  registries itself and needs no Docker.
+- **Another machine's platform.** `--platform linux/arm64` fetches for arm64 from an amd64 machine: `pull`
+  talks to the registries itself and needs no Docker.
 
 A release with gaps is refused. Today's only release, 2027.01, is a draft with gaps, so it needs
 `--allow-draft`: that downloads everything with a hash, leaves out the rest and names it. A file with no
@@ -39,6 +39,14 @@ hash is never downloaded.
 
 `docker load` restores tags, not digests, so each image is tagged `bundle-` and the first 16 digits of its
 digest, as `selfhost/bundle.sh` does. `IMAGES` in the bundle lists the tags.
+
+## What has been tested
+
+On linux/amd64 with Docker 29, the whole demo profile was pulled and loaded, and the llama.cpp block answered
+a question with no network. The other blocks were loaded but not started. For arm64, one image was pulled from
+an amd64 machine and its hashes matched.
+
+Not tested: loading or running on arm64, macOS, and Docker before 29.
 
 ## Not done yet
 
