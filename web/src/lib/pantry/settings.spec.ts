@@ -75,6 +75,43 @@ describe('selfHostSettings', () => {
 		]);
 		expect(run({ ALPHA_FLAGS: '+f-x', COMPOSE_PROFILES: 'c' })).toEqual([]);
 	});
+
+	describe('when Alpha will not read ALPHA_FLAGS', () => {
+		const blocks = ['x', 'y', 'z'].map((n) => block(`a.${n}`, 'c'));
+		const warnings = (env: Record<string, string>, flags: Record<string, FlagState>) =>
+			selfHostSettings(profile(flags), blocks, env).warnings;
+		const twoDark: Record<string, FlagState> = { 'a.x': 'dark', 'a.y': 'dark', 'a.z': 'on' };
+		const warning = (names: string) =>
+			`ALPHA_FLAGS: Alpha will not read it, because of ${names} in the env file, so it does not hold back the dark blocks: a.x, a.y`;
+
+		it.each([
+			['a PostHog key', { PUBLIC_POSTHOG_KEY: 'phc_x' }, 'PUBLIC_POSTHOG_KEY'],
+			['the hosted edition', { ALPHA_EDITION: 'hosted' }, 'ALPHA_EDITION'],
+			['the hosted edition in any case', { ALPHA_EDITION: ' Hosted ' }, 'ALPHA_EDITION'],
+			[
+				'both',
+				{ PUBLIC_POSTHOG_KEY: 'phc_x', ALPHA_EDITION: 'hosted' },
+				'PUBLIC_POSTHOG_KEY and ALPHA_EDITION'
+			]
+		])('warns and names the dark blocks with %s', (_, env, names) => {
+			expect(warnings(env, twoDark)).toEqual([warning(names)]);
+		});
+
+		it('says so when the profile has no dark blocks', () => {
+			expect(warnings({ PUBLIC_POSTHOG_KEY: 'phc_x' }, { 'a.x': 'on', 'a.y': 'off' })).toEqual([
+				'ALPHA_FLAGS: Alpha will not read it, because of PUBLIC_POSTHOG_KEY in the env file, so none of its flags apply; the profile has no dark blocks'
+			]);
+		});
+
+		it.each([
+			['neither variable', {}],
+			['an empty key', { PUBLIC_POSTHOG_KEY: '' }],
+			['a blank key', { PUBLIC_POSTHOG_KEY: '  ' }],
+			['another edition', { ALPHA_EDITION: 'selfhost' }]
+		])('stays quiet with %s', (_, env) => {
+			expect(warnings(env, twoDark)).toEqual([]);
+		});
+	});
 });
 
 describe('the settings command', () => {
@@ -115,6 +152,21 @@ describe('the settings command', () => {
 		) as { services: Record<string, { profiles?: string[] }> };
 		const defined = new Set(Object.values(compose.services).flatMap((s) => s.profiles ?? []));
 		expect(printed.filter((p) => !defined.has(p))).toEqual([]);
+	});
+
+	it('still prints the settings with a PostHog key set, warns, and does not print the key', () => {
+		const { code, out, err } = run(
+			'local-inference-demo',
+			[...required.map((v) => `${v}=set`), 'PUBLIC_POSTHOG_KEY="secret-value"'].join('\n')
+		);
+		expect(code).toBe(0);
+		expect(out).toHaveLength(2);
+		const ignored = err.filter((l) => l.startsWith('warning: ALPHA_FLAGS: '));
+		expect(ignored).toHaveLength(1);
+		expect(ignored[0]).toContain('PUBLIC_POSTHOG_KEY');
+		for (const [id, state] of Object.entries(demo.flags))
+			if (state === 'dark') expect(ignored[0]).toContain(id);
+		expect([...out, ...err].join('\n')).not.toContain('secret-value');
 	});
 
 	it('names every unset variable, prints no settings, and never prints a value from the env file', () => {

@@ -20,6 +20,15 @@ export type Settings = Resolution & {
 	composeProfiles: string[];
 };
 
+/** The variables in `env` that stop Alpha reading ALPHA_FLAGS: the tests in `selfHostDefaultsApply` (flags.ts). */
+function alphaFlagsIgnoredBy(env: Readonly<Record<string, string | undefined>>): string[] {
+	const value = (name: string) => (env[name] ?? '').trim();
+	const names: string[] = [];
+	if (value('PUBLIC_POSTHOG_KEY') !== '') names.push('PUBLIC_POSTHOG_KEY');
+	if (value('ALPHA_EDITION').toLowerCase() === 'hosted') names.push('ALPHA_EDITION');
+	return names;
+}
+
 /** `env` is the deployment's env file. Its values decide errors and warnings but never appear in them. */
 export function selfHostSettings(
 	profile: Profile,
@@ -50,6 +59,18 @@ export function selfHostSettings(
 			warnings.push(
 				`${name}: the env file already sets it to something else; merge the two by hand`
 			);
+
+	// A warning, not an error: an operator with PostHog can set the same flags there.
+	const ignoredBy = alphaFlagsIgnoredBy(env);
+	if (ignoredBy.length) {
+		const dark = blocks.filter((b) => profile.flags[b.id] === 'dark').map((b) => b.id);
+		const effect = dark.length
+			? `it does not hold back the dark blocks: ${dark.join(', ')}`
+			: 'none of its flags apply; the profile has no dark blocks';
+		warnings.push(
+			`ALPHA_FLAGS: Alpha will not read it, because of ${ignoredBy.join(' and ')} in the env file, so ${effect}`
+		);
+	}
 
 	return { ...resolution, warnings, composeProfiles };
 }
