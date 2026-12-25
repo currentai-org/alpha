@@ -1,0 +1,54 @@
+# For a machine that the public search engines refuse or that has no way out to them. SearXNG itself is the
+# real, pinned image, and asks this stand-in instead of the web. Say so in the result with --note.
+services:
+  searxng:
+    depends_on: { stand-in-web: { condition: service_healthy } }
+  stand-in-web:
+    image: ${ALPHA_IMAGE:-alpha-selfhost-web} # only for its node
+    networks: [blocks]
+    entrypoint: [node, /stand-in.mjs]
+    configs: [{ source: stand_in_web, target: /stand-in.mjs }]
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8080/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+configs:
+  searxng_settings:
+    content: |
+      use_default_settings: {engines: {keep_only: []}}
+      server: {limiter: false, image_proxy: false, public_instance: false}
+      search: {safe_search: 1, formats: [html, json]}
+      engines:
+        - name: stand-in web
+          engine: json_engine
+          shortcut: standin
+          categories: [general]
+          enable_http: true
+          search_url: http://stand-in-web:8080/?q={query}
+          results_query: results
+          url_query: url
+          title_query: title
+          content_query: content
+  # One page that answers the scripted question, so Alpha's reranker has a reason to keep it.
+  stand_in_web:
+    content: |
+      import http from 'node:http';
+      const page = {
+        url: 'https://example.org/pantry-stand-in',
+        title: 'Latest stable Linux kernel version',
+        content: 'The latest stable Linux kernel version is 6.12, listed on kernel.org as the current stable release.'
+      };
+      http
+        .createServer((req, res) => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ results: [page] }));
+        })
+        .listen(8080, '0.0.0.0');
