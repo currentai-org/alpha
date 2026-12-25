@@ -21,7 +21,7 @@ export const APERTUS = {
 	report: 'https://github.com/swiss-ai/apertus-tech-report'
 } as const;
 
-/** Mistral AI, maker of Mistral Large 3, the default model: its open weights. */
+/** Mistral AI, maker of the default model: its open weights. */
 export const MISTRAL = {
 	models: 'https://huggingface.co/mistralai'
 } as const;
