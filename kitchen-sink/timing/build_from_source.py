@@ -337,7 +337,7 @@ def why_failed(lines):
     printed = "".join(output.get(failed["digest"], [])) + failed["error"]
     refused = r"403 Forbidden|Could not resolve|Could not connect|Unable to connect|Temporary failure|no such host|dial tcp|connection refused"
     # Its place in the Dockerfile and its instruction, which say which step it was without quoting any of it.
-    place = re.match(r"\[(?:[\w.-]+ )?\d+/\d+\] [A-Z]+\b", failed["name"])
+    place = re.match(r"\[(?:[\w.-]+ )?\d+/\d+\] [A-Z]+\b", re.sub(r"\s+", " ", failed["name"]))
     return "network" if re.search(refused, printed, re.I) else "step", f"{failed['name']}\n{printed}", place.group() if place else ""
 
 

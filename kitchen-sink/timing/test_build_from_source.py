@@ -48,7 +48,7 @@ class Steps(unittest.TestCase):
         self.assertEqual(t.why_failed(lines), ("step", "step a\nfine\nE: no such package\nexit", ""))
 
     def test_a_blocked_download_is_told_apart_and_the_step_named_by_its_place(self):
-        failed = {**vertex("a", 1, 2, error="proxyconnect tcp: dial tcp: lookup pxy7"), "name": "[base 4/13] RUN curl http://pxy7"}
+        failed = {**vertex("a", 1, 2, error="proxyconnect tcp: dial tcp: lookup pxy7"), "name": "[base  4/13] RUN curl http://pxy7"}
         why, _, step = t.why_failed([line(failed)])
         self.assertEqual((why, step), ("network", "[base 4/13] RUN"))
 
