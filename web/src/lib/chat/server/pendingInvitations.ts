@@ -79,3 +79,17 @@ export async function pendingInvitationCount(email: string): Promise<number | nu
 		return null;
 	}
 }
+
+/** Cancel an address's pending invitations to one workspace. Throws when the write fails. */
+export async function cancelPendingInvitations(organizationId: string, email: string): Promise<void> {
+	await getDb()
+		.update(invitation)
+		.set({ status: "canceled" })
+		.where(
+			and(
+				eq(invitation.organizationId, organizationId),
+				eq(sql`lower(${invitation.email})`, email.trim().toLowerCase()),
+				eq(invitation.status, "pending")
+			)
+		);
+}

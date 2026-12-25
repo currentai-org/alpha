@@ -1,10 +1,11 @@
 // Better Auth's own SvelteKit catch-all — self-contained, serves every /chat/api/auth/*
 // request directly via auth.handler. Does not touch event.locals; the authenticateRequest bridge in
 // server/auth.ts is what resolves a Better Auth session into the app's existing locals shape.
-import { toSvelteKitHandler } from "better-auth/svelte-kit";
 import { getAuth } from "$lib/chat/server/betterAuth";
 import { workspaceOrgCreationEnabled } from "$lib/chat/server/workspacesGate";
 import { ensureFlagsPolled } from "$lib/chat/server/flags";
+import { demoMode } from "$lib/chat/server/demo";
+import { requestWithVisitorAddress } from "$lib/chat/server/visitorAddress";
 import { error, type RequestEvent } from "@sveltejs/kit";
 
 // getAuth() is a memoized lazy singleton (see betterAuth.ts) — cheap to call per request, and the only
@@ -26,13 +27,19 @@ function organizationRouteBlocked(event: RequestEvent): boolean {
 }
 
 async function handler(event: RequestEvent) {
+	// The no-data demo (demo.ts) keeps no account: every write here (sign-up, sign-in, an emailed code,
+	// a passkey, the start of an OAuth flow) is a POST, so refusing POSTs refuses them all, while a GET
+	// such as get-session still answers "no session" to a client that asks.
+	if (demoMode() && event.request.method === "POST") {
+		error(404, "Not found");
+	}
 	// The org gate reads the flag snapshot synchronously, which answers OFF until this
 	// instance has polled PostHog.
 	await ensureFlagsPolled();
 	if (organizationRouteBlocked(event)) {
 		error(404, "Not found");
 	}
-	return toSvelteKitHandler(getAuth())(event);
+	return getAuth().handler(requestWithVisitorAddress(event));
 }
 
 export const GET = handler;

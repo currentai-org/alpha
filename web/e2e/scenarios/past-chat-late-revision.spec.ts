@@ -58,8 +58,12 @@ for (const q of late) {
 				(r) => r.request().method() === 'POST' && /\/settings\/?$/.test(new URL(r.url()).pathname),
 				{ timeout: 15_000 }
 			);
-			await toggle.click();
-			await expect(toggle).toBeChecked();
+			// A click that lands before the page hydrates does nothing: the server-rendered switch has no
+			// handler yet. Click again until it flips; the guard keeps a slow flip from being undone.
+			await expect(async () => {
+				if (!(await toggle.isChecked())) await toggle.click();
+				await expect(toggle).toBeChecked({ timeout: 2_000 });
+			}, 'the past-chat search switch never turned on').toPass({ timeout: 20_000 });
 			expect((await saved).ok(), 'the switch did not save').toBe(true);
 
 			// 2. The synthetic history, written as this account's own chats.
@@ -98,6 +102,13 @@ for (const q of late) {
 					`;
 					seeded.push(id);
 				}
+
+				// The turn reads the switch from this row. Checked here, so a switch that did not stick fails
+				// as that, not as a model that never searched.
+				const [row] = await sql<{ enabled: boolean | null }[]>`
+					select (doc->>'searchPastChats')::boolean as enabled from settings where user_id = ${shadow.id}
+				`;
+				expect(row?.enabled, 'the saved settings do not have past-chat search on').toBe(true);
 
 				// 3. A new chat asks for the value the long chat ended on.
 				await page.goto(answerShapeEntry(), { waitUntil: 'load' });

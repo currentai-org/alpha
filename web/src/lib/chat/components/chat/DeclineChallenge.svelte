@@ -29,7 +29,7 @@
 		// Same hold as ReportButton: a post-turn resync mid-send would remount this and lose the note.
 		reportActionHoldCount.update((n) => n + 1);
 		try {
-			const res = await fetch(`${base}/conversation/${page.params.id}/report`, {
+			const res = await fetch(`${base}/conversation/${encodeURIComponent(page.params.id ?? "")}/report`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ messageId, reason: "refused", detail: note.trim() || undefined }),

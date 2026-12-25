@@ -306,6 +306,27 @@ describe("narration a tool round writes before its call reaches the reader as re
 		expect(streamed).toBe(final);
 	});
 
+	// Asked where and when an event is and how many days until a date, the model wrote the place and the
+	// date, then called a tool. Shown that text as its own message, it answered with the day count alone.
+	it("the next request leaves out text the reader was not given as the answer, so the model still has to say it", async () => {
+		const sent = stubResponses([
+			narrateThenCall("The fair is in Porto, from 3 to 5 May. Now the days."),
+			answerBody("The fair is in Porto, from 3 to 5 May, 4 days from now."),
+		]);
+		await runTurn({ calculateTool: true });
+		const round = messagesOf(sent[1]).at(-2);
+		expect(round?.tool_calls).toHaveLength(1);
+		expect(round?.content).toBe("");
+	});
+
+	it("the next request keeps text that streamed as the answer", async () => {
+		const answer = "The fair is in Porto, from 3 to 5 May, in the old tram depot by the river. ".repeat(8).trim();
+		const sent = stubResponses([narrateThenCall(answer), answerBody("It is 4 days from now.")]);
+		const { final } = await runTurn({ calculateTool: true });
+		expect(visible(final)).toContain(answer);
+		expect(messagesOf(sent[1]).at(-2)?.content).toBe(answer);
+	});
+
 	it("holds nothing back from a round that answers without calling a tool", async () => {
 		stubResponses([answerBody("It is 4.")]);
 		const { final, streamed } = await runTurn({ calculateTool: true });

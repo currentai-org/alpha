@@ -5,8 +5,10 @@ name: Default image resolves
 # ghcr.io image a compose file under deploy/ or selfhost/ pins (.github/scripts/default-image-resolves.sh).
 # An alpha tag missing past the two hours a tag and its image build may take, or any other missing image,
 # means `docker compose pull` fails for anyone following main, and the run goes red naming the file, line and
-# tag. The README walks build their own image, so they stay green through it; this is the check that does
-# not. It runs on every push to main and hourly, and reads only public things, so it needs no token.
+# tag. Inside those two hours, a failed or cancelled Publish image run for the tag ends the wait, since no image
+# is coming. The README walks build their own image, so they stay green through it; this is the check that does
+# not. It runs on every push to main and hourly, and reads only public things; the job's token only lifts the
+# API rate limit on the workflow-runs read.
 
 on:
   # Every push, not a paths list: a pin can move in any doc, and the job takes seconds.
@@ -18,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: default-image
@@ -37,6 +40,8 @@ jobs:
       - name: Ask the registry for each pinned image
         id: resolve
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: .github/scripts/default-image-resolves.sh
       - name: Name the pin a stranger cannot pull
         if: failure() && steps.resolve.outcome == 'failure'
@@ -47,6 +52,6 @@ jobs:
           AGE: ${{ steps.resolve.outputs.age_hours }}
         run: |
           case "$STATE" in
-            missing) echo "::error title=pinned image missing::main pins $MISSING${AGE:+ (the oldest alpha pin ${AGE}h ago)}, which a stranger cannot pull. The previous step's log names each file and line. Push the release tag, or move the pins back to a published image." ;;
+            missing) echo "::error title=pinned image missing::main pins $MISSING${AGE:+ (the oldest alpha pin ${AGE}h ago)}, which a stranger cannot pull. The previous step's log names each file and line, and any failed Publish image run. Push the release tag, rerun its failed build, or move the pins back to a published image." ;;
             *) echo "::error title=pinned image unread::the pins or the registry could not be read, so a missing image would go unseen. Read the previous step's log." ;;
           esac

@@ -76,9 +76,9 @@
 	$effect(() => {
 		if (!browser || !enabled || userId) return;
 		const guest = historyKeyOwner(null);
-		// Made only on a conversation page; an existing key opens on every page, so the chat list and
+		// Made only on a conversation page, and only where new chats are sealed; an existing key opens on every page, so the chat list and
 		// Search chats can read sealed chats from the landing page too.
-		guestHistoryKeyState(api, thisDeviceLabel(), onConversation)
+		guestHistoryKeyState(api, thisDeviceLabel(), onConversation && page.data.historyKeyCreatable === true)
 			.then((state) => {
 				if (state.kind === 'unlocked') hold(guest, state.unlocked.identity);
 			})

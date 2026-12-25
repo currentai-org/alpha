@@ -14,7 +14,6 @@ import type { PreparedTurnMedia } from "$lib/chat/server/chat/prepareTurnMedia";
 import type { FaultInjectionName } from "./faultInjection";
 import type { LinkedPageState } from "$lib/chat/server/search/linkedUrl";
 import type { HarnessPlan } from "$lib/chat/server/harness";
-import type { NativeGrounding } from "./nativeTools";
 
 export interface TextGenerationContext {
 	model: ProcessedModel;
@@ -104,10 +103,6 @@ export interface TextGenerationContext {
 	/** Called on every update the model's loop yields, keepalives included, before any buffering: the
 	 *  route's ModelGapTracker reads it to time the model's silences between chunks. */
 	onLoopUpdate?: (update: MessageUpdate) => void;
-	/** Written by a native turn when its answer is finished: what its tool calls retrieved,
-	 *  for the route's groundcheck stage, which runs after the output screen. Absent on a scaffolded
-	 *  turn, whose retrieval the route already holds. */
-	nativeGrounding?: NativeGrounding;
 	/** Which named fault (if any) this turn should simulate, resolved once by the route via
 	 *  faultInjection.ts's resolveFaultInjection BEFORE textGeneration runs. Only ever non-null in
 	 *  preview/development with a matching secret header; absent on every real user turn. */

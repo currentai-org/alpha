@@ -55,3 +55,28 @@ export function panelBodyShrink(
 	if (short <= 0) return 0;
 	return Math.max(0, Math.min(short, body - minBody));
 }
+
+/** What the panel gives back, and the fade clearance the thread then scrolls against. */
+export interface PanelFit {
+	shrink: number;
+	clearance: number;
+}
+
+/**
+ * The body shrink and the clearance to scroll with, so an answer's start and footer both fit above the
+ * panel. Normally that is `panelBodyShrink` with the fade's `clearance`, down to `minBody`. When even
+ * that floor can't fit the answer (something above the thread, such as the incident banner, took its
+ * height), the footer reaching the panel's edge matters more than the fade and the roomier body: the
+ * thread drops the fade's clearance and the body may go down to `tightMinBody`.
+ */
+export function panelFit(
+	view: Edges,
+	answer: Edges,
+	body: number,
+	{ clearance, minBody, tightMinBody }: { clearance: number; minBody: number; tightMinBody: number }
+): PanelFit {
+	const wanted = panelBodyShrink(view, answer, clearance, body, 0);
+	if (wanted <= body - minBody)
+		return { shrink: panelBodyShrink(view, answer, clearance, body, minBody), clearance };
+	return { shrink: panelBodyShrink(view, answer, 0, body, tightMinBody), clearance: 0 };
+}

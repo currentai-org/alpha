@@ -97,7 +97,7 @@ describe("sendVerificationOTP", () => {
 
 			expect(fetchMock).not.toHaveBeenCalled();
 			expect(infoMock).toHaveBeenCalledWith(
-				expect.objectContaining({ email: "a@example.org", otp: "123456" }),
+				expect.objectContaining({ email: "a@example.org", code: "123456" }),
 				expect.stringContaining("stub")
 			);
 		},

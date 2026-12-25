@@ -65,12 +65,12 @@
 // messageUpdates.ts) therefore fires and retries on Preview but never on Production.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 export const ENV_MANIFEST = {
-	ADMIN_CLI_LOGIN: {},
-	ADMIN_TOKEN: { secret: true },
-	// brute-force lockout for the admin CLI-token check (validate-token/+server.ts, adminTokenRate.ts) —
-	// unset -> the sized default is correct.
-	ADMIN_TOKEN_MAX_FAILS: {},
-	ADMIN_TOKEN_WINDOW_MIN: {},
+	ADDRESS_HEADER: {
+		desc: "Behind a proxy only: the request header that carries the visitor's address, X-Forwarded-For for most proxies. The Node server (adapter-node) reads it, and the per-address limits count by it. Unset, the address is the connection's own, so behind a proxy everyone counts as one visitor and web logs a warning. Leave it unset with no proxy, where anyone could write the header. Not read on Vercel.",
+	},
+	XFF_DEPTH: {
+		desc: "With ADDRESS_HEADER=X-Forwarded-For: how many proxies stand in front of web, so which address from the header's end is the visitor's. Default 1. Read by the Node server only.",
+	},
 	AGENT_GENERATION_TIMEOUT_MS: {
 		desc: "Watchdog for an agent-mode turn, in ms. Default 155000, which is also the ceiling: a larger value is clamped (see deadlineLadder.ts). Needs a redeploy to change.",
 	},
@@ -79,6 +79,10 @@ export const ENV_MANIFEST = {
 	},
 	AGENT_SERVICE_MODEL: {
 		desc: "Model id shown for agent turns. Unset, the agent service reports it at run time.",
+	},
+	AGENT_SERVICE_KEY: {
+		secret: true,
+		desc: "The sandbox service's signing key. Set, the app mints its own token for each call, good for five minutes, in place of AGENT_SERVICE_TOKEN. The compose stacks' sandbox profile sets it from the agent-token volume.",
 	},
 	AGENT_SERVICE_TOKEN: {
 		secret: true,
@@ -89,7 +93,7 @@ export const ENV_MANIFEST = {
 		desc: "Base URL of the sandbox service (sandbox/). An address, not a switch: the one-chat-sandbox flag decides whether chat gets the sandbox, and with this unset chat has no sandbox tools.",
 	},
 	AXIOM_DATASET: {
-		desc: "Axiom dataset the app sends its logs to, alongside stdout. Set together with AXIOM_TOKEN; one without the other is reported on stderr and nothing is shipped. scripts/axiom-alert.mjs queries the same dataset.",
+		desc: "Axiom dataset the app sends its logs to, alongside stdout. Set together with AXIOM_TOKEN; one without the other is reported on stderr and nothing is shipped.",
 	},
 	AXIOM_INGEST_URL: {
 		desc: "Axiom ingest edge URL, when the datasets live on an edge other than Axiom's default. Unset, ingest goes to api.axiom.co.",
@@ -107,7 +111,7 @@ export const ENV_MANIFEST = {
 	},
 	AXIOM_ALERT_QUERY_TOKEN: {
 		secret: true,
-		desc: "Query-only Axiom token for scripts/axiom-alert.mjs and the release-soak scripts. The app does not read it.",
+		desc: "Query-only Axiom token for the checks that watch the hosted site, which run outside this repository. Nothing here reads it.",
 	},
 	AGGREGATOR_MODEL: {
 		desc: "Model that writes the second-opinion verdict. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
@@ -116,7 +120,7 @@ export const ENV_MANIFEST = {
 		desc: "\"true\" allows the app to be embedded in an iframe on other sites. Read at build time by sveltekit.config.js.",
 	},
 	ALLOW_INSECURE_COOKIES: {
-		desc: "\"true\" sends session cookies without the Secure attribute. For local HTTP only.",
+		desc: "\"true\" sends session cookies without the Secure attribute when PUBLIC_ORIGIN is not https. For local HTTP only; an https PUBLIC_ORIGIN always gets Secure cookies.",
 	},
 	ALPHA_ADMIN_EMAILS: {
 		desc: "Self-host only. Addresses (comma- or space-separated) whose account gets the admin role each time it signs in, so a fresh stack gets its first admin without SQL. Counted only when the address is the account's own: verified by a mailed code or the login provider, or the one password account of a mailless stack with closed sign-up. Taking an address off the list removes nothing. A hosted deployment ignores it.",
@@ -125,6 +129,9 @@ export const ENV_MANIFEST = {
 		req: true,
 		bootReq: "production",
 		desc: "Production must set it to \"hosted\": a production deployment without it refuses to boot, because a process with no PUBLIC_POSTHOG_KEY would otherwise read each flag's self-host default. \"hosted\" keeps those defaults off in a process that has no PUBLIC_POSTHOG_KEY on purpose (the unit suites). A self-host sets \"selfhost\": the self-host compose stack does, and it is what lets a self-host in production mode run without Coop (moderation.ts), keep its own MODEL_ALLOWLIST and role models (committedConfigEnv in config/inference.ts), honour CSAM_SCAN=off, and skip our status page and Hugging Face's embedder. A preview or local process leaves it unset, and then a process with no PUBLIC_POSTHOG_KEY reads each flag's self-host default.",
+	},
+	ALPHA_DEMO: {
+		desc: "\"true\" runs the no-data demo (server/demo.ts): no sign-in is offered and Better Auth refuses every POST, every chat is a temporary chat deleted when its tab leaves it or within the hour after an hour idle, and a banner points to running your own Alpha. Unset or anything else, a normal deployment.",
 	},
 	ALPHA_FLAGS: {
 		desc: "Self-hosted only (read when PUBLIC_POSTHOG_KEY is unset). Comma-separated flag overrides: \"+key\" turns a flag on, \"-key\" turns it off, on top of each key's self-host default in flagKeys.ts. Ignored when PostHog is configured.",
@@ -422,7 +429,7 @@ export const ENV_MANIFEST = {
 	// through src/lib/server/runtimeEnv.js, which falls back to the Vercel variable named in its desc, so
 	// all five stay unset on Vercel and no env store changes until the host move sets them.
 	GIT_REF: {
-		desc: "The git branch this deployment was built from (runtimeEnv.js gitRef()). Unset on Vercel, which supplies VERCEL_GIT_COMMIT_REF instead and that is the fallback. Decides the Mistral key lane, the passkey RP ID on develop, the per-PR preview checks and the replay scope, so a host that serves previews must set it.",
+		desc: "The git branch this deployment was built from (runtimeEnv.js gitRef()). Unset on Vercel, which supplies VERCEL_GIT_COMMIT_REF instead and that is the fallback. Decides the Mistral key lane, the passkey RP ID on develop, and the per-PR preview checks, so a host that serves previews must set it.",
 	},
 	GIT_SHA: {
 		desc: "The commit this deployment was built from (runtimeEnv.js gitSha()). Unset on Vercel, which supplies VERCEL_GIT_COMMIT_SHA instead and that is the fallback. Read at build time for PUBLIC_COMMIT_SHA (sveltekit.config.js, which then asks git) and the PostHog source-map release, and at runtime for log lines and the journeys page.",
@@ -497,21 +504,11 @@ export const ENV_MANIFEST = {
 		secret: true,
 		desc: "Test only: shared secret that lets end-to-end tests skip the sign-in code send limit for @example.org addresses on preview and development, and authorizes flag-override cookies on hosted previews. Never set in production.",
 	},
-	REPLAY_DATABASE_URL: {
-		secret: true,
-		desc: "Test only: Postgres URL of the database of recorded model replies that preview scenario runs replay. Read only for requests carrying the fault-inject token. Never set in production. Unset on preview, a replayed turn logs the misconfiguration and runs live.",
-	},
-	ENABLE_ASSISTANTS: {
-		desc: "\"true\" turns on chat-ui's assistants feature.",
-	},
 	ENABLE_CONFIG_MANAGER: {
 		desc: "\"true\" lets admins override configuration at run time.",
 	},
 	ENTITY_SCOPE_MODEL: {
 		desc: "The RAG entity-scope guard's model (CUR-4816). models.ts registers it like any side-call model: on the Mistral side-call lane when MISTRAL_MODELS lists it and side-call-own-lane is on (CUR-5024), otherwise on the compare endpoint (SECOND_OPINION_BASE_URL/API_KEY); unregistered, the guard falls back to the default endpoint and logs an error. On a Vercel deployment config.ts serves ROLE_MODELS in config/inference.ts and ignores this var (CUR-2277); it decides only off Vercel (local dev, CI, evals).",
-	},
-	EXPOSE_API: {
-		desc: "Deprecated upstream chat-ui setting. Setting it only logs a deprecation warning.",
 	},
 	FALLBACK_BASE_URL: {
 		desc: "Host for the backup lane. Unset, the backup lane uses HF_BASE_URL with HF_TOKEN and HF_BILL_TO.",
@@ -548,6 +545,10 @@ export const ENV_MANIFEST = {
 	},
 	SEARCH_CONTACT: {
 		desc: "How the public search engines can reach this install's operator (an email address or a page), sent in their User-Agent; Wikimedia asks every script for one. Unset, the deployment's contactEmail, else this project's repository.",
+	},
+	OPENALEX_API_KEY: {
+		secret: true,
+		desc: "Optional OpenAlex key for scholarly search, free at openalex.org. Unset, OpenAlex answers about 100 searches a day per address, then refuses until midnight UTC while the other engines answer; a key raises that tenfold.",
 	},
 	KIWIX_MODE: {
 		desc: "The older form of WIKIPEDIA_CHAIN, read only while that is unset: only is kiwix, anything else (fallback, the default) is wikipedia,kiwix.",
@@ -605,7 +606,7 @@ export const ENV_MANIFEST = {
 	},
 	FOLKWAYS_TOKEN_GATEWAY: {
 		secret: true,
-		desc: "Token the folkways adapter sends to the folkways service.",
+		desc: "Token the folkways adapter sends to the folkways service. Required outside development: unset in a production build, or with FOLKWAYS_ENVIRONMENT other than development, the adapter sends Folkways nothing.",
 	},
 	FOLKWAYS_UPSTREAM_API_KEY: {
 		secret: true,
@@ -647,13 +648,6 @@ export const ENV_MANIFEST = {
 	},
 	// Google sign-in — optional: unset means Google is simply absent from the
 	// sign-in screen rather than a failure, same posture as OPENID_CLIENT_ID/loginEnabled below.
-	GROUNDCHECK_TOKEN: {
-		secret: true,
-		desc: "Bearer token for the groundcheck service. Set with GROUNDCHECK_URL.",
-	},
-	GROUNDCHECK_URL: {
-		desc: "Base URL of the groundcheck service, which flags unsupported spans in answers. The groundcheck flag decides whether it is used; the flag on with this unset logs a config error and skips the check.",
-	},
 	GOOGLE_CLIENT_ID: {
 		desc: "Google OAuth client id. Set, sign-in offers Google; unset, Google is absent from the sign-in screen.",
 	},
@@ -707,6 +701,9 @@ export const ENV_MANIFEST = {
 		secret: true,
 		desc: "Client secret for GOOGLE_CONNECT_CLIENT_ID. Stays in the web service; the Google connector never sees it.",
 	},
+	GOOGLE_PICKER_API_KEY: {
+		desc: "Self-host only: a browser API key from the same Google Cloud project as GOOGLE_CONNECT_CLIENT_ID, with the Google Picker API enabled. With it, Settings → Connectors offers Choose Drive files, and chat reads only the files picked there. Unset, Drive reads nothing for connections made with drive.file.",
+	},
 	MCP_OAUTH_CLIENTS: {
 		secret: true,
 		desc: 'OAuth apps the operator registered with MCP servers whose sign-in offers no dynamic client registration (GitHub\'s and Slack\'s hosted servers), as a JSON array of {"issuer","client_id","client_secret","scope"}. Each app\'s redirect URI is <PUBLIC_ORIGIN>/chat/api/connectors/mcp/callback. Unset: those servers show "only lets in apps registered with it" in Settings → Connectors; servers with dynamic registration (Linear, Notion) need nothing here.',
@@ -746,9 +743,6 @@ export const ENV_MANIFEST = {
 	LLM_ROUTER_ROUTES_PATH: {
 		desc: "chat-ui router: path to the routes policy JSON file. Config, not a switch: its flag turns the router on.",
 	},
-	LLM_SUMMARIZATION: {
-		desc: "Not read. A feature flag decides whether conversations get generated titles.",
-	},
 	LOCALITY_SEMANTIC_ENABLED: {
 		desc: "\"true\" turns on the embedding-based locality check. Default off.",
 	},
@@ -778,6 +772,10 @@ export const ENV_MANIFEST = {
 	},
 	METRICS_PORT: {
 		desc: "Port for the metrics server. Default 5565.",
+	},
+	METRICS_TOKEN: {
+		secret: true,
+		desc: "Bearer token the /chat/metrics route requires. Unset, that route answers 404; the metrics server on METRICS_PORT is unaffected.",
 	},
 	MOCK_OIDC_CLIENT_ID: {
 		desc: "Test only: client id for a stand-in sign-in provider.",
@@ -984,7 +982,7 @@ export const ENV_MANIFEST = {
 		desc: "PostHog host for the browser. Default the same-origin /rs proxy, which forwards to POSTHOG_INGEST_HOST.",
 	},
 	PUBLIC_POSTHOG_KEY: {
-		desc: "PostHog project token. Public by design (write-only). Unset, analytics are off.",
+		desc: "PostHog project token. Public by design (write-only). Unset, analytics are off. Read at build as well: the page's Content-Security-Policy names PostHog's hosts only when the build had it, so set it for the build, not only at runtime.",
 	},
 	PUBLIC_POSTHOG_LEGACY_KEY: {
 		desc: "The previous PostHog project token, set only while a project move settles (CUR-439). A browser with nothing stored under PUBLIC_POSTHOG_KEY starts from the distinct_id it had under this token (analytics.ts legacyDistinctId), so returning visitors are not counted as new. Unset, or equal to PUBLIC_POSTHOG_KEY, does nothing. Public by design, like the key it replaces.",
@@ -1087,6 +1085,9 @@ export const ENV_MANIFEST = {
 	GUEST_SESSIONS_PER_HOUR_PER_IP: {
 		desc: "New guest sessions one address may start in an hour. Default 600, enough for a venue on one NAT address; an event with more people behind one address raises it. 0 turns the limit off.",
 	},
+	SHARE_LINK_DAYS: {
+		desc: "Days a read-only share link opens for, from when it was made or last updated. Default 30. 0 means links never expire.",
+	},
 	RATE_LIMIT_IP_MULTIPLIER: {
 		desc: "Per-IP limit as a multiple of RATE_LIMIT. Default 200, so 4,000 a minute from one address. 0 turns the per-IP limit off.",
 	},
@@ -1150,6 +1151,18 @@ export const ENV_MANIFEST = {
 	SCENARIO_FAILURES_AXIOM_TOKEN: {
 		secret: true,
 		desc: "CI only: Axiom token for the dataset where failing scenario tests are recorded and read back. The app does not read it.",
+	},
+	SAFETY_SCREEN: {
+		desc: "Which detector screens chat text: \"shieldstral\" (one yes/no call per rule), \"qwen3guard\" (Qwen3Guard-Gen-0.6B in one call for 9 rules, Shieldstral for the child rules, the self-harm rules and anthro), or \"qwen3guard-only\" (Qwen3Guard alone; no crisis message, no child fail-closed, no anthro). Unset: web/config/safetyScreen.ts decides by edition, qwen3guard for ALPHA_EDITION=selfhost and shieldstral otherwise. An unrecognised value is an error and every screen answers unknown. The operator's override, never needed on our hosted deployments (detectors/safetyScreen.ts).",
+	},
+	SAFETY_SCREEN_MAX_WAIT_S: {
+		desc: "Self-host only: the longest the safety screen may hold a message before the turn goes on or is refused, in seconds. Default 25, for a classifier on CPU. At most 100, and under 20 counts as 20. Raise it when the classifier runs on a GPU, where a long paste finishes but takes longer; compose.gpu.yaml sets 100. Hosted Alpha does not read it.",
+	},
+	SAFETY_SCREEN_ON_TIMEOUT: {
+		desc: "Self-host only: what happens to a short message when the safety screen's content checks run out of time. Unset or \"answer\" (the default) answers it without them; \"decline\", or any other value, refuses it as unchecked. Either way the web log writes a SCREEN TIMED OUT line. Hosted Alpha does not read it.",
+	},
+	QWEN3GUARD_URL: {
+		desc: "OpenAI-compatible base URL of the Qwen3Guard-Gen-0.6B endpoint (the self-host compose safety profile's http://qwen3guard:8080). Read when SAFETY_SCREEN resolves to qwen3guard or qwen3guard-only; unset there, every screen answers unknown and a turn fails closed. Privacy note: this endpoint receives the full text of every message.",
 	},
 	SAFETY_SCREEN_TOKEN: {
 		secret: true,
@@ -1253,7 +1266,7 @@ export const ENV_MANIFEST = {
 		desc: "Limits SyftHub sources to one tag.",
 	},
 	TASK_MODEL: {
-		desc: "Model for side calls such as titles, the search classifier and groundcheck. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
+		desc: "Model for side calls such as titles and the search classifier. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
 	},
 	THIRD_OPINION_DISPLAY_NAME: {
 		desc: "Display name of the second second-opinion model.",

@@ -1,0 +1,16 @@
+# CI only: a mailer for selfhost/compose.yaml or deploy/compose.yaml (both name the app service `web`). A
+# self-hoster's `docker compose up` never reads this file; a job or script adds it through COMPOSE_FILE.
+#
+# With no mailer a self-host signs in with email and password and refuses the sign-in code routes, so the
+# specs that sign in by code (web/e2e/selfhost-stack.ts signInByEmailCode) run on a stack booted with this
+# file. Mailpit (MIT) is the test mail server: it accepts SMTP on 1025 from the web container. The specs read
+# the code from the stack's database, and the app sends nothing to their example.org addresses.
+services:
+  mailpit:
+    # v1.33.1, the multi-arch index, pinned by digest.
+    image: axllent/mailpit@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
+
+  web:
+    environment:
+      # Mailpit unless the shell names another SMTP server.
+      SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}

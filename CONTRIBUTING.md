@@ -27,7 +27,8 @@ The model is trunk-based:
   itself, end one in `Release-As: 0.3.0`, then set `versioning` back to `default` and `prerelease` to
   `false`.
 - Each tag gets one container image on GHCR, signed with cosign, with an SBOM and a provenance
-  attestation. The `main` tag is the edge build.
+  attestation. The `main` tag is the edge build. A tag's GitHub release stays a draft until that image is
+  tagged and signed (`.github/workflows/image.yml`), so a release whose image fails is never published.
 - The hosted instance deploys the way a self-hoster would: every merge to `main` deploys to its develop
   host, and a release tag deploys production (`.github/workflows/deploy.yml`).
 - That deploy does not release the hosted worker. After a release tag deploys production, release it

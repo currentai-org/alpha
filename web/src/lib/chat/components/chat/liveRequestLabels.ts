@@ -54,7 +54,7 @@ export function liveModelLabel(opts: {
 	if (!id?.trim()) return UNKNOWN_MODEL_LABEL;
 	// resolveModelIdentity carries the version+size brand (Apertus 1.5 70B, GLM 5.2) and falls back to a
 	// readable name for anything it does not recognise, without inventing a maker.
-	return resolveModelIdentity(id).short || UNKNOWN_MODEL_LABEL;
+	return resolveModelIdentity(id, { recorded: !!opts.measured }).short || UNKNOWN_MODEL_LABEL;
 }
 
 /**
@@ -177,8 +177,8 @@ export function failoverLine(
 	failover: { from: string; to: string; reason: FailoverReason },
 	copy: ChromeCopy = chromeCopy("en")
 ): string {
-	const from = resolveModelIdentity(failover.from).short || copy.theModel;
-	const to = resolveModelIdentity(failover.to).short || copy.theModel;
+	const from = resolveModelIdentity(failover.from, { recorded: true }).short || copy.theModel;
+	const to = resolveModelIdentity(failover.to, { recorded: true }).short || copy.theModel;
 	return copy.failover(from, to, failover.reason === "skipped");
 }
 

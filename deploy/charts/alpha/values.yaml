@@ -5,7 +5,7 @@
 image:
   repository: ghcr.io/currentai-org/alpha
   # The release tag deploy/compose.yaml pins. A digest (sha256:...) in `digest` wins over the tag.
-  tag: "0.3.0-preview.30" # x-release-please-version
+  tag: "0.3.0-preview.51" # x-release-please-version
   digest: ""
   pullPolicy: IfNotPresent
 
@@ -35,6 +35,7 @@ config:
   # "Guest chat", lists what to put in front first.
   AUTOMATIC_LOGIN: "true"
   GUEST_SESSIONS_PER_HOUR_PER_IP: ""
+  SHARE_LINK_DAYS: ""
   PG_POOL_MAX: ""
   CUSTODIAL_STORAGE_BACKEND: s3
   CUSTODIAL_S3_ENDPOINT: ""
@@ -104,7 +105,7 @@ secret:
     - AWS_ACCESS_KEY_ID
     - AWS_SECRET_ACCESS_KEY
   # Every key named here must exist in the remote secret when External Secrets is on. Compose's other secret
-  # variables: AGENT_SERVICE_TOKEN, CONTRIBUTION_IP_PEPPER, CSAM_SCAN_TOKEN, FIRECRAWL_API_KEY,
+  # variables: AGENT_SERVICE_TOKEN, CONTRIBUTION_IP_PEPPER, CSAM_SCAN_TOKEN, FIRECRAWL_API_KEY, OPENALEX_API_KEY,
   # RERANK_ENDPOINT_TOKEN, RERANK_HF_TOKEN, HF_TOKEN, SMTP_URL, READ_ALOUD_API_KEY, TRANSCRIPTION_API_KEY, MCP_SERVERS.
   optionalKeys: []
 
@@ -146,6 +147,12 @@ securityContext:
 
 web:
   replicas: 2
+  # Off: web runs `replicas` pods. On: an HPA scales web on CPU and `replicas` is ignored.
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
   port: 3000
   # Compose's stop_grace_period: the server drains open chat streams and background work on SIGTERM.
   terminationGracePeriodSeconds: 30
@@ -180,6 +187,18 @@ worker:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+
+# The hook Job that applies the database migrations before web and the worker start (templates/migrate-job.yaml).
+migrate:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
 
 networkPolicy:
   enabled: true

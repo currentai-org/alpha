@@ -59,8 +59,14 @@ jobs:
       # through `tofu show -json -config`.
       - name: secrets-out-of-state on its fixtures and on Currentbot's root
         run: bash deploy/aws/standup/secrets-out-of-state.test.sh
+      - name: step 8's state reads and parameter deletion
+        run: bash deploy/aws/standup/step8-currentbot.test.sh
+      - name: who may use Currentbot's dev release role, and on what
+        run: |
+          tofu -chdir=deploy/aws/currentbot/dev-release init -backend=false -input=false
+          tofu -chdir=deploy/aws/currentbot/dev-release test
       # The host's run and reboot-check scripts as OpenTofu renders them, against stub tools.
       - name: Currentbot's host scripts
         run: bash deploy/aws/currentbot/test-host-scripts.sh
-      - name: Currentbot's release pins and the shared-host split's choice of dev's config
-        run: bash deploy/aws/currentbot/pins.test.sh && bash deploy/aws/currentbot/split-shared-host.test.sh && bash deploy/aws/currentbot/release.test.sh
+      - name: Currentbot's release pins, the shared-host split's choice of dev's config, and enable-routing's refusals
+        run: bash deploy/aws/currentbot/pins.test.sh && bash deploy/aws/currentbot/split-shared-host.test.sh && bash deploy/aws/currentbot/release.test.sh && bash deploy/aws/currentbot/enable-routing.test.sh

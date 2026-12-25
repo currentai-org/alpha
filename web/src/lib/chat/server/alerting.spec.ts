@@ -133,6 +133,36 @@ describe("recordProbe", () => {
 		expect(bodyOf(0)).not.toContain("DOWN");
 	});
 
+	it("re-fires a DOWN alert still failing after 30 minutes, and a DEGRADED one only after 6 hours", async () => {
+		vi.useFakeTimers();
+		try {
+			const t0 = new Date("2026-12-18T12:00:00Z").getTime();
+			const at = (ms: number) => vi.setSystemTime(t0 + ms);
+			const degraded = { ...opts, severity: "degraded" as const };
+			at(0);
+			for (let i = 0; i < 3; i++) await recordProbe(KEY, false, degraded);
+			expect(slackCalls()).toHaveLength(1);
+			at(31 * 60_000);
+			await recordProbe(KEY, false, degraded);
+			expect(slackCalls()).toHaveLength(1);
+			at(6 * 60 * 60_000 + 60_000);
+			await recordProbe(KEY, false, degraded);
+			expect(slackCalls()).toHaveLength(2);
+			expect(bodyOf(1)).toContain("DEGRADED");
+
+			rows.clear();
+			fetchMock.mockClear();
+			at(7 * 60 * 60_000);
+			for (let i = 0; i < 3; i++) await recordProbe(KEY, false, opts);
+			at(7 * 60 * 60_000 + 31 * 60_000);
+			await recordProbe(KEY, false, opts);
+			expect(slackCalls()).toHaveLength(2);
+			expect(bodyOf(1)).toContain("DOWN");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("posts a single recovery line and resets when it comes back healthy", async () => {
 		for (let i = 0; i < 3; i++) await recordProbe(KEY, false, opts); // fire
 		fetchMock.mockClear();

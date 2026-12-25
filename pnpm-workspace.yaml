@@ -9,6 +9,17 @@ packages:
 # every non-auth line of .npmrc, both silently. In a workspace it reads them from the root
 # file only, so web/'s and payload/'s former settings are merged here.
 
+# pnpm refuses a version published less than a week ago (10080 minutes), direct or indirect, so that a poisoned
+# release can be found and withdrawn before we take it. pnpm checks this when it writes the lockfile;
+# `--frozen-lockfile`, which CI and the builds use, installs what the lockfile holds. To take a security fix
+# sooner, name that one version and say when to remove the line. .github/scripts/release-age.test.mjs checks both:
+#
+#   minimumReleaseAgeExclude:
+#     # GHSA-xxxx-xxxx-xxxx. Remove after 2030-01-08.
+#     - some-package@1.2.3
+minimumReleaseAge: 10080
+minimumReleaseAgeStrict: true
+
 # Packages allowed to run install-time build scripts. sharp was web/'s until 0.35, which dropped its
 # install script and ships prebuilt @img/* binaries; payload/ still lists it.
 #
@@ -60,12 +71,13 @@ overrides:
   postcss>nanoid: ^3.3.18
   satori>fflate: ^0.7.5
   posthog-js>dompurify: ^3.5.1
-  # Advisories GHSA-h7mg-cq63-vhpq, GHSA-4h7h-rv7c-7m2v and GHSA-3gg2-335m-rxc6; first patched 4.13.16.
-  hono: ^4.13.16
+  # Advisories GHSA-h7mg-cq63-vhpq, GHSA-4h7h-rv7c-7m2v, GHSA-3gg2-335m-rxc6 (first patched 4.13.16) and
+  # GHSA-fchq-xxfc-3c5m (first patched 4.13.26).
+  hono: ^4.13.26
   devalue: ^5.9.4
   # payload's minimatch 3 needs brace-expansion 1; only web's 5.x line is lifted.
   brace-expansion@^5: ^5.0.12
-  # minimatch 11 below 11.0.10 carries GHSA-cf2h-pxjq-68xw and its siblings (eslint, glob, stryker).
+  # minimatch 11 below 11.0.10 carries GHSA-cf2h-pxjq-68xw and its siblings (eslint, glob).
   minimatch@^11: ^11.0.10
   # tar below 8.0.2 carries 21 advisories, and no node-pre-gyp release takes tar 8. Only
   # @vercel/nft (adapter-vercel's file tracer) reaches node-pre-gyp here, and it never runs the install
@@ -97,7 +109,8 @@ overrides:
   # pins postcss-selector-parser 6.0.10 exactly; 6.1.5 fixes it, so only copies below that are raised,
   # and the override can go once typography drops the pin.
   smol-toml: ^1.9.0
-  postcss-selector-parser@^7: ^7.1.6
+  # GHSA-67xj-gfww-g738 raised the 7.x line to 7.1.8.
+  postcss-selector-parser@^7: ^7.1.8
   postcss-selector-parser@<6.1.5: ^6.1.5
   # Security advisory overrides. dompurify 3.5.1 and undici 7.30.1 are
   # raised on the lines above. These sit under payload's @modelcontextprotocol/sdk (zod, express >
@@ -121,6 +134,12 @@ overrides:
   # GHSA-ghv9-86vm-4v8m (cross-spawn, critical; first patched 7.1.0), under execa and the MCP client.
   # GHSA-qxr8-q827-836c (glob; first patched 14.0.6) raised the glob line above.
   cross-spawn@^7: ^7.1.0
+  # GHSA-67qx-9g9r-35qr, GHSA-42h4-gpjh-8xhf, GHSA-qx47-vpjg-465w, GHSA-f3vc-4w2g-4762,
+  # GHSA-5pwf-qwq7-cwxj and GHSA-pvqx-4ghw-x6gp (domutils; first patched 4.1.0). domutils 3 has no fixed
+  # release, and only linkedom's htmlparser2 10 asks for it. linkedom uses that package's Parser alone,
+  # which 12 keeps, so it takes web's copy. Drop that line once linkedom asks for htmlparser2 12.
+  domutils@^4: ^4.1.0
+  linkedom>htmlparser2: ^12.0.0
 
 # web/ and payload/ resolved their peers separately before the merge. Deduping peer dependents across
 # the workspace would hand one app's packages the other's optional peers (better-auth would see

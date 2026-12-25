@@ -128,8 +128,8 @@ const EXCLUDED_TAGS = [
 	// @on-demand specs are too large for any scheduled run (fifty accounts, a hundred live turns), so every
 	// run leaves them out unless SCENARIO_ON_DEMAND=1 asks for them (no-replay-develop.yml's `grep` input).
 	process.env.SCENARIO_ON_DEMAND === '1' ? null : 'on-demand',
-	// @no-replay specs need a live model answer every run, so a PR's run leaves them out and
-	// replays the rest. no-replay-develop.yml runs them live, signed in, against develop.
+	// @no-replay specs need a live model answer every run, so a mock-model run leaves them out and
+	// answers the rest from the mock. no-replay-develop.yml runs them live, signed in, against develop.
 	// Not `@live-…`: every www filter matches `@live` unanchored, so such a tag would join the www set.
 	process.env.SCENARIO_SKIP_LIVE_MODEL === '1' ? 'no-replay' : null,
 	// @real-agent specs need the sandbox service itself, where every other spec gets the in-process

@@ -7,7 +7,6 @@ import { dev } from "$app/env";
 import { initExitHandler, onExit } from "$lib/chat/server/exitHandler";
 import { startProcessKeepalive } from "$lib/chat/server/keepalive";
 import { AbortedGenerations } from "$lib/chat/server/abortedGenerations";
-import { adminTokenManager } from "$lib/chat/server/adminToken";
 import { MetricsServer } from "$lib/chat/server/metrics";
 import { firstKey } from "$lib/chat/server/env/firstKey";
 
@@ -74,13 +73,5 @@ export async function initServer(): Promise<void> {
 			tick: async () => (await import("$lib/chat/server/warm")).warmProcess(),
 		});
 		if (stop) onExit(stop);
-	}
-
-	adminTokenManager.displayToken();
-
-	if (config.EXPOSE_API) {
-		logger.warn(
-			"The EXPOSE_API flag has been deprecated. The API is now required for chat-ui to work."
-		);
 	}
 }

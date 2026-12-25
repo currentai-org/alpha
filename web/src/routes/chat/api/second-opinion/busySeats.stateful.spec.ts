@@ -16,18 +16,18 @@ import { noteFailed } from "$lib/chat/server/modelBusy";
 vi.mock("$lib/chat/server/api/utils/requireAuth", () => ({ requireAuth: vi.fn() }));
 vi.mock("$lib/chat/server/chat/rateLimit", () => ({ enforceRequestRateLimits: vi.fn(async () => {}) }));
 const APERTUS = "swiss-ai/apertus-v1.5-70b";
-const BIELIK = "speakleash/Bielik-11B-v3.0-Instruct";
+const BIELIK = "speakleash/Bielik-11B-v3.2-Instruct";
 const TOKEN = "busy-seats-spec-token";
 vi.mock("$lib/chat/server/models", () => ({
 	models: [
 		{ id: "swiss-ai/apertus-v1.5-70b", displayName: "Apertus" },
-		{ id: "speakleash/Bielik-11B-v3.0-Instruct", displayName: "Bielik" },
+		{ id: "speakleash/Bielik-11B-v3.2-Instruct", displayName: "Bielik" },
 		{ id: "aggregator", displayName: "Aggregator" },
 	],
 }));
 vi.mock("$lib/chat/server/config", () => ({
 	config: {
-		COMPARE_PANEL: "swiss-ai/apertus-v1.5-70b,speakleash/Bielik-11B-v3.0-Instruct",
+		COMPARE_PANEL: "swiss-ai/apertus-v1.5-70b,speakleash/Bielik-11B-v3.2-Instruct",
 		AGGREGATOR_MODEL: "aggregator",
 		E2E_FAULT_INJECT_TOKEN: "busy-seats-spec-token",
 	},

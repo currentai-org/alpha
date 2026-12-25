@@ -1,5 +1,7 @@
 import { modelIdServedAs } from '../../../../config/picker';
 import { HF_PROVIDER_PIN } from '../shared/hfProviderPin';
+import { isMinorSibling, versionedName } from './modelVersion';
+import { standInFor, standingInFor } from './standIns';
 /**
  * Who makes each model Alpha can route to, and who runs it — the facts behind the model picker and
  * the provenance panel. Plain data, safe on client and server.
@@ -339,8 +341,10 @@ const PLANNED_HOSTS: Record<string, OrgId> = {
 	'alia-40b': 'nextbit',
 	'sea-lion-qwen-32b': 'ai-singapore',
 	'sea-lion-gemma-27b': 'ai-singapore',
-	// The gateway serves all three SEA-LIONs from AI Singapore's own API (api_base api.sea-lion.ai).
+	// The gateway serves every SEA-LION from AI Singapore's own API (api_base api.sea-lion.ai).
 	'sea-lion-nemotron-120b': 'ai-singapore',
+	'sea-lion-qwen-v5-27b': 'ai-singapore',
+	'sea-lion-qwen-v5-397b': 'ai-singapore',
 	// The gateway serves Bielik from PLGrid's LLMLab (api_base llmlab.plgrid.pl), run by Cyfronet.
 	'bielik-11b': 'plgrid',
 	'mistral-large': 'mistral',
@@ -386,7 +390,7 @@ export interface CatalogModel {
 	status: ModelStatus;
 	/**
 	 * False for a model a person may pick by hand that Auto never chooses or measures against.
-	 * `'own-languages'` lets Auto choose it only for a draft in one of its `languages`: SEA-LION v4.8
+	 * `'own-languages'` lets Auto choose it only for a draft in one of its `languages`: SEA-LION v5
 	 * is rated above Medium overall, so unscoped it would take every English draft too.
 	 * `'large-tasks'` lets Auto choose it only for a draft the classifier reads as large: Large 4 is rated
 	 * far above Medium, so unscoped it would take every draft and Medium would stop being the default.
@@ -498,6 +502,46 @@ const models: Omit<CatalogModel, 'provider'>[] = [
 		readsImages: false
 	},
 	{
+		// On every site's picker (web/config/picker.ts). Auto may pick it: benchmarks.json rates it from
+		// SEA-HELM and its base model.
+		id: 'sea-lion-qwen-v5-27b',
+		name: 'SEA-LION v5 (Qwen) 27B',
+		family: 'SEA-LION',
+		maker: 'ai-singapore',
+		gatewayId: 'aisingapore/Qwen-SEA-LION-v5-27B',
+		// 27B dense (the model card); not in the EcoLogits registry.
+		footprint: { parametersB: { total: 27 } },
+		tier: 'deep',
+		// Khmer and Lao are not on v5's model card; they are listed on its measured Belebele scores (language-scores.json).
+		languages: ['id', 'ms', 'th', 'vi', 'tl', 'my', 'km', 'lo', 'ta'],
+		alsoGood: ['en', 'zh'],
+		status: 'live',
+		strength: 'The newest SEA-LION, for Southeast Asian languages. It can also read photos.',
+		autoPick: 'own-languages',
+		// Image input: named the colour of a test image on the gateway.
+		readsImages: true
+	},
+	{
+		// On every site's picker (web/config/picker.ts), offered where the gateway lists it: the hosted
+		// production key lists it and not the 27B. Auto may pick it on its measured Belebele scores.
+		id: 'sea-lion-qwen-v5-397b',
+		name: 'SEA-LION v5 (Qwen) 397B',
+		family: 'SEA-LION',
+		maker: 'ai-singapore',
+		gatewayId: 'aisingapore/Qwen-SEA-LION-v5-397B-A17B',
+		// 397B total, 17B active (the model id); not in the EcoLogits registry.
+		footprint: { parametersB: { total: 397, active: 17 } },
+		tier: 'deep',
+		// Khmer and Lao are not on the model card; they are listed on its measured Belebele scores (language-scores.json).
+		languages: ['id', 'ms', 'th', 'vi', 'tl', 'my', 'km', 'lo', 'ta'],
+		alsoGood: ['en', 'zh'],
+		status: 'live',
+		strength: 'The largest SEA-LION v5, for harder questions in Southeast Asian languages. It can also read photos.',
+		autoPick: 'own-languages',
+		// Image input: named the colour of a test image, on the hosted and preview keys.
+		readsImages: true
+	},
+	{
 		// Served by the publicai gateway and the staging router (both list it and answer a test chat).
 		// Auto may pick it: benchmarks.json rates it from its base model and SEA-HELM.
 		id: 'sea-lion-nemotron-120b',
@@ -511,7 +555,7 @@ const models: Omit<CatalogModel, 'provider'>[] = [
 		languages: ['id', 'ms', 'th', 'vi', 'tl', 'my', 'km', 'lo', 'ta'],
 		alsoGood: ['en'],
 		status: 'live',
-		strength: 'The newest and largest SEA-LION, for harder questions in Southeast Asian languages.',
+		strength: 'An earlier, larger SEA-LION, for harder questions in Southeast Asian languages.',
 		autoPick: 'own-languages',
 		// Image input: refused, "is not a multimodal model" (gateway and router).
 		readsImages: false
@@ -535,7 +579,7 @@ const models: Omit<CatalogModel, 'provider'>[] = [
 		name: 'Bielik 11B v3',
 		family: 'Bielik',
 		maker: 'speakleash',
-		gatewayId: 'speakleash/Bielik-11B-v3.0-Instruct',
+		gatewayId: 'speakleash/Bielik-11B-v3.2-Instruct',
 		// 11B dense (the model card); not in the EcoLogits registry.
 		footprint: { parametersB: { total: 11 } },
 		tier: 'balanced',
@@ -658,7 +702,25 @@ export const MODEL_HOSTS: Record<string, OrgId> = {
 	)
 };
 
-export const catalog: CatalogModel[] = models.map((m) => ({ ...m, provider: MODEL_HOSTS[m.id] }));
+/**
+ * The catalog, each entry's `name` read through the deployment's stand-ins (standIns.ts): a model the
+ * gateway serves through a listed minor-version sibling is named at the sibling's version everywhere
+ * the app names it, picker, panels, routing notes and receipts alike.
+ */
+const recordedNames = new Map<string, string>();
+export const catalog: CatalogModel[] = models.map((m) => {
+	const entry = { ...m, provider: MODEL_HOSTS[m.id] };
+	const recorded = m.name;
+	recordedNames.set(m.id, recorded);
+	Object.defineProperty(entry, 'name', {
+		enumerable: true,
+		get: () => {
+			const sibling = standInFor(m.gatewayId);
+			return sibling ? versionedName(recorded, sibling, m.gatewayId) : recorded;
+		}
+	});
+	return entry;
+});
 
 /** Where the provider serving a gateway id is recorded, for provenance on persisted answers. */
 /**
@@ -700,8 +762,28 @@ export function servedIdOf(gatewayId: string | undefined, servedIds: readonly st
 // `mistral-medium-3.5-128b`, and X-ray must not read "Not in Alpha's catalogue yet" for it.
 export function catalogByGatewayId(gatewayId: string | undefined): CatalogModel | undefined {
 	if (!gatewayId) return undefined;
-	const key = catalogKey(gatewayId);
+	// A stand-in's served id resolves to the entry it answers for, so a receipt names it.
+	const key = catalogKey(standingInFor(gatewayId) ?? gatewayId);
 	return catalog.find((m) => m.gatewayId && catalogKey(m.gatewayId) === key);
+}
+
+/**
+ * The entry for an id a turn recorded, named as that id. A sibling's id reads at the sibling's version.
+ * The configured id itself was recorded by an answer from before the stand-in, which that version wrote,
+ * so it keeps the entry's recorded name.
+ */
+export function catalogForAnswer(recordedId?: string): CatalogModel | undefined {
+	if (!recordedId) return undefined;
+	const entry = catalogByGatewayId(recordedId);
+	if (entry) {
+		if (standingInFor(recordedId) || !standInFor(entry.gatewayId)) return entry;
+		return { ...entry, name: recordedNames.get(entry.id) ?? entry.name };
+	}
+	// A sibling's id outlives its stand-in in the turns it wrote: name it at its own version, credited to
+	// the entry it is a minor version of.
+	const kin = catalog.find((m) => m.gatewayId && isMinorSibling(m.gatewayId, recordedId));
+	if (!kin) return undefined;
+	return { ...kin, name: versionedName(recordedNames.get(kin.id) ?? kin.name, recordedId, kin.gatewayId) };
 }
 
 /**

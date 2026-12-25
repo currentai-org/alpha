@@ -7,5 +7,5 @@ carries `PLUM-HERON-4471`; every model reply (titles included) carries `ANSWER-K
 | App | Store | Chats | User canary in dump | Answer canary in dump | Fields holding chat text (rows with user · answer canary) |
 | --- | --- | --- | --- | --- | --- |
 | open-webui | SQLite (`webui.db`) | ok | 50 | 40 | `chat.title` (10 · 0)<br>`chat.chat` (10 · 10)<br>`chat_message.content` (10 · 10)<br>`chat_message.output` (0 · 10) |
-| librechat | MongoDB (`mongodump` archive) | ok | 10 | 20 | `messages.text` (10 · 0)<br>`messages.content.text` (0 · 10)<br>`conversations.title` (0 · 10) |
-| alpha | Postgres (`pg_dump`), image built from this checkout | ok | 10 | 70 | `conversations.doc` (10 · 10)<br>`generation_events.payload` (0 · 19) |
+| librechat | MongoDB (`mongodump` archive) | ok | 10 | 20 | `conversations.title` (0 · 10)<br>`messages.text` (10 · 0)<br>`messages.content.text` (0 · 10) |
+| alpha | Postgres (`pg_dump`), image built from this checkout | ok | 10 | 70 | `conversations.doc` (10 · 10)<br>`generation_events.payload` (0 · 10) |

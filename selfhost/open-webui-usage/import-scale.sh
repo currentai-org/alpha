@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The importer on a real Open WebUI, scaled: seeds it through its API (seed.py --rich), copies the seeded people
 # until there are about SCALE_USERS of them (scale.sql), and imports it into Alpha twice. Fails unless both runs
-# report parity, the first run read every row Postgres holds in the tables it reads, and the second run wrote
-# nothing. Records each run's wall time and peak memory in the job summary.
+# report parity, the first run read every row Postgres holds in the tables it reads and stored every folder,
+# memory, note and share link, and the second run wrote nothing. Records each run's wall time and peak memory in the job summary.
 #
 # Needs OPEN_WEBUI_URL (an empty Open WebUI whose DATA_DIR is $RUNNER_TEMP/owui-data), OWUI_DATABASE_URL (its
 # Postgres), DATABASE_URL (a migrated, empty Alpha database), CUSTODIAL_STORAGE_BACKEND=local and SCALE_USERS.
@@ -35,7 +35,11 @@ chats=$(q 'SELECT count(*) FROM chat')
 rows=$(q 'SELECT count(*) FROM chat_message')
 files=$(q 'SELECT count(*) FROM file')
 tags=$(q 'SELECT count(*) FROM tag')
-echo "source: $users users, $chats chats, $rows message rows, $files files, $tags tags"
+folders=$(q 'SELECT count(*) FROM folder')
+memories=$(q 'SELECT count(*) FROM memory')
+notes=$(q 'SELECT count(*) FROM note')
+shares=$(q 'SELECT count(*) FROM shared_chat')
+echo "source: $users users, $chats chats, $rows message rows, $files files, $tags tags, $folders folders, $memories memories, $notes notes, $shares shares"
 
 run() {
 	local n=$1 code=0
@@ -62,6 +66,15 @@ echo "run 1 $total"
 [[ "$total" == "total: $users users, $chats conversations in,"* ]] || bad "run 1 read other than $users users and $chats chats"
 [ "$(sum "$out/report1.txt" files in)" = "$files" ] || bad "run 1 read $(sum "$out/report1.txt" files in) files, the source holds $files"
 [ "$(sum "$out/report1.txt" tags in)" = "$tags" ] || bad "run 1 read $(sum "$out/report1.txt" tags in) tags, the source holds $tags"
+# Folders, memories, notes and share links: run 1 reads and stores every one the source holds, and run 2
+# changes none of them.
+for kind in folders memories notes shares; do
+	want=${!kind}
+	[ "$want" -gt 0 ] || bad "the seeded source holds no $kind, so this run proves nothing about them"
+	[ "$(sum "$out/report1.txt" "$kind" in)" = "$want" ] || bad "run 1 read $(sum "$out/report1.txt" "$kind" in) $kind, the source holds $want"
+	[ "$(sum "$out/report1.txt" "$kind" stored)" = "$want" ] || bad "run 1 stored $(sum "$out/report1.txt" "$kind" stored) $kind of $want"
+	[ "$(sum "$out/report2.txt" "$kind" updated)" = 0 ] || bad "run 2 updated $(sum "$out/report2.txt" "$kind" updated) $kind; nothing changed at the source"
+done
 changed=$(( $(sum "$out/report2.txt" conversations imported) + $(sum "$out/report2.txt" conversations updated) + $(sum "$out/report2.txt" files imported) ))
 [ "$changed" = 0 ] || bad "run 2 wrote $changed conversations or files; a second import of the same source must write nothing"
 
@@ -69,7 +82,7 @@ metric() { sed -n "s/^[[:space:]]*$2: //p" "$out/time$1.txt"; }
 {
 	echo "### Open WebUI 0.12.5 import at $SCALE_USERS people"
 	echo
-	echo "source: $users people, $chats chats, $rows message rows, $files files, $tags tags"
+	echo "source: $users people, $chats chats, $rows message rows, $files files, $tags tags, $folders folders, $memories memories, $notes notes, $shares shares"
 	echo
 	echo "| run | exit | wall | peak RSS (KB) | conversations imported | unchanged |"
 	echo "| --- | --- | --- | --- | --- | --- |"
@@ -81,4 +94,4 @@ metric() { sed -n "s/^[[:space:]]*$2: //p" "$out/time$1.txt"; }
 } >> "$summary"
 
 if [ "$fail" != 0 ]; then echo "FAIL see above"; exit 1; fi
-echo "PASS both imports report parity, run 1 read every row, run 2 wrote nothing"
+echo "PASS both imports report parity, run 1 read and stored every row, folders, memories, notes and shares included, run 2 wrote nothing"

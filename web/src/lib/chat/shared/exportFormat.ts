@@ -85,7 +85,7 @@ function provenanceLine(message: Message, conversationModelId: string): string {
 	if (!modelId) {
 		return `${sourceClass}\nNo provenance for this answer — nothing reported which model served it.`;
 	}
-	const identity = resolveModelIdentity(modelId);
+	const identity = resolveModelIdentity(modelId, { recorded: true });
 	const backup = servedByBackup(message.routerMetadata, requestedModelId, message.failover)
 		? " (backup — served in place of the primary model)"
 		: "";

@@ -20,6 +20,8 @@ import { postSlackWebhook } from "../../../../scripts/lib/slackWebhook.mjs";
 export const FIRE_THRESHOLD = 3;
 // Don't re-notify an ONGOING outage more often than this.
 const REALERT_MS = 30 * 60_000;
+// A degraded dependency (turns still answer) is re-notified at most this often while it stays degraded.
+const DEGRADED_REALERT_MS = 6 * 60 * 60_000;
 // Consecutive rate-limit TRIPS (not probes) before firing. Higher than FIRE_THRESHOLD —
 // these are discrete per-request events, not spaced-out health checks, so a legitimate retry burst
 // (a flaky connection, a person mashing send) shouldn't page anyone. 5 back-to-back trips from the
@@ -34,9 +36,10 @@ type ProbeOpts = {
 	/** How bad is this for a USER mid-turn, which is not the same as how broken the dependency is.
 	 *  "outage" (default) = the product stops working (no model, no DB, moderation fail-closed).
 	 *  "degraded" = a documented fail-open path absorbs it and turns still answer, just worse (RAG
-	 *  embeddings fall back to regex, the router catalog goes unconsulted). Only the wording differs —
-	 *  same threshold, same debounce — but a channel that shouts DOWN when nothing is down gets muted,
-	 *  and a muted channel is worse than no channel. */
+	 *  embeddings fall back to regex, the router catalog goes unconsulted). It fires at the same threshold
+	 *  but says DEGRADED, and re-fires at most every DEGRADED_REALERT_MS instead of REALERT_MS: a channel
+	 *  that shouts DOWN when nothing is down, or repeats a known degradation all day, gets muted, and a
+	 *  muted channel is worse than no channel. */
 	severity?: "outage" | "degraded";
 };
 
@@ -165,7 +168,7 @@ async function pingDependencyHeartbeat(key: string): Promise<void> {
 
 /** Record one probe outcome for `key` and notify on the healthy↔unhealthy transitions, debounced by the
  *  alert_state row: fires once when consecutiveFailures crosses FIRE_THRESHOLD (re-fires at most every
- *  REALERT_MS while still down), and posts a single recovery line when it comes back. Best-effort — logs
+ *  REALERT_MS while still down, DEGRADED_REALERT_MS for a degraded one), and posts a single recovery line when it comes back. Best-effort — logs
  *  and returns on any error, never throws (callers are warm legs). Pass `healthy=null`-callers should
  *  simply not call this (a skipped probe records nothing). */
 export async function recordProbe(key: string, healthy: boolean, opts: ProbeOpts): Promise<void> {
@@ -199,9 +202,10 @@ export async function recordProbe(key: string, healthy: boolean, opts: ProbeOpts
 
 		// Unhealthy.
 		const failures = prevFailures + 1;
+		const realertMs = opts.severity === "degraded" ? DEGRADED_REALERT_MS : REALERT_MS;
 		const dueToFire =
 			failures >= FIRE_THRESHOLD &&
-			(!wasFiring || !lastFiredAt || now.getTime() - lastFiredAt.getTime() >= REALERT_MS);
+			(!wasFiring || !lastFiredAt || now.getTime() - lastFiredAt.getTime() >= realertMs);
 		await upsert(key, {
 			consecutiveFailures: failures,
 			firing: failures >= FIRE_THRESHOLD ? true : wasFiring,

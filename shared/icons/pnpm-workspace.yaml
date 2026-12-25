@@ -1,3 +1,7 @@
+# A version must be a week old, as in the root pnpm-workspace.yaml, which says how to except a security fix.
+minimumReleaseAge: 10080
+minimumReleaseAgeStrict: true
+
 # Overrides live here because pnpm 11 reads them from this file only, never from package.json.
 # Every one is a dev-only dependency of fantasticon, the icon font build, and each stays inside the
 # major its dependents already ask for. Dependabot cannot lift these transitive versions on its own.

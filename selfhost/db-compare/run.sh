@@ -109,7 +109,9 @@ run_app() {
 		if [ -n "${ALPHA_IMAGE:-}" ]; then dca up -d web; else dca up -d --build web; fi
 		wait_http "http://127.0.0.1:$ALPHA_PORT/chat/healthcheck" 600
 		# Better Auth checks the request's origin against PUBLIC_ORIGIN, so the browser uses that exact host.
-		chats alpha "http://localhost:$ALPHA_PORT" || echo "chats failed" > "$out/$app.status"
+		# The first password account on a self-host with no mailer gives the stack's setup code (chats.mjs).
+		ALPHA_SETUP_CODE=$(bash "$root/deploy/first-sign-up-code.sh" "$alpha_env") \
+			chats alpha "http://localhost:$ALPHA_PORT" || echo "chats failed" > "$out/$app.status"
 		dca exec -T db pg_dump -U alpha alpha > "$out/alpha.dump"
 		dca exec -T db psql -U alpha -d alpha -X -q -v user="$USER_CANARY" -v answer="$ANSWER_CANARY" \
 			< "$here/fields-postgres.sql" > "$out/alpha-fields.tsv"

@@ -29,7 +29,8 @@ jobs:
   compare:
     name: Three apps' stores, compared
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'db-compare'
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       OUT: ${{ github.workspace }}/db-compare-out
@@ -46,7 +47,7 @@ jobs:
         working-directory: web
         run: |
           pnpm install --frozen-lockfile --filter "./web..."
-          pnpm exec playwright install --with-deps chromium
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
       - name: Compare
         shell: bash
         env:

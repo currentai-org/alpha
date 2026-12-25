@@ -3,17 +3,12 @@ import { json } from "$lib/chat/server/api/utils/json";
 import { requireAuth } from "$lib/chat/server/api/utils/requireAuth";
 import { autoRoutingEnabled } from "$lib/chat/server/autoRoutingGate";
 import { clefConfig, clefRoutingEnabled } from "$lib/chat/server/clefRoutingGate";
-import { ClefError, classifyWithClef, clefFetch, takeClefRead } from "$lib/chat/server/clefClassify";
+import { ClefError, classifyWithClef, takeClefRead } from "$lib/chat/server/clefClassify";
 import { logger } from "$lib/chat/server/logger";
-import { resolveReplayMode } from "$lib/chat/server/textGeneration/faultInjection";
 
 // Auto's hosted draft read (routing/clef.ts): the composer posts the draft after a pause in typing and
 // gets back Clef's language, task size and skill probabilities, which it merges over its local read.
 // The key stays here; the browser never sees it. The draft is never logged, only its length.
-//
-// A scenario run's read is answered from the model replay store, keyed like a model answer,
-// so CI does not spend the Clef quota real visitors share. Production never replays: resolveReplayMode
-// needs the fault-inject token, which only preview and development deployments hold.
 //
 // 404 when the `clef-routing` or `auto-routing` flag is off, which the client reads as "stop asking"
 // for the rest of the page's life. 429 past the per-session allowance (clefClassify.ts).
@@ -34,7 +29,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	if (!takeClefRead(String(locals.user?._id ?? locals.sessionId))) error(429, "too many draft reads");
 
 	try {
-		const verdict = await classifyWithClef(text, cfg, clefFetch(await resolveReplayMode(request)));
+		const verdict = await classifyWithClef(text, cfg);
 		logger.debug({ ms: verdict.elapsedMs, chars: text.length, model: verdict.model }, "[clef] draft read");
 		return json(verdict, { headers: { "cache-control": "no-store" } });
 	} catch (e) {

@@ -27,7 +27,8 @@ container cannot reach instance metadata (hop limit 1), so it cannot use the hos
 
 **What the host's role may do.** Read its own SSM parameters (`/currentbot-<env>/*`: one SecureString per secret in `modules/bot/secrets.txt`
 and one plain config), each named by its exact ARN, decrypt them through SSM only, and read its own images from its own
-bucket. Nothing else: no wildcard resource, no other AWS API.
+bucket. Beyond those it has only what the SSM agent needs, writes to its own log group, and metrics in the `Currentbot`
+namespace.
 
 **Where the secrets are, and who can decrypt them.** In SSM only, under its environment's own KMS key, whose policy refuses
 Decrypt (and re-encryption and grants) to every principal but that environment's host role, administrators
@@ -57,6 +58,9 @@ The container's stdout (each turn's model, latency and outcome) goes to the log 
 
 **Who can read it.** Anyone the account lets start an SSM session on the host, or read its volume's snapshots. Both
 volumes use the account's default EBS key.
+
+**One stack per account.** The alerts topic, the GuardDuty rule and the roles have fixed names, and `release.sh` finds
+the host by its `Name` tag. Don't apply a second copy in the same account, in any region.
 
 **Before the first apply.** `AWS_PROFILE=<admin-profile> deploy/aws/currentbot/reach-check.sh` lists every role and
 user already in the account whose own policies would let it run a command or session on the bot's host, write its
@@ -88,11 +92,15 @@ the secrets store, never a whole config. `DOPPLER_CONFIG` may name several confi
 from the first that holds it. The store must hold every secret in `modules/bot/secrets.txt`: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`,
 `LINEAR_API_TOKEN`, `MISTRAL_CHAT_API_KEY`, `NOTION_API_TOKEN`, `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`,
 `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY` (a multi-line PEM; its newlines are kept),
-`OSO_API_KEY` (the Gap Map tools' key), and `TAFEREEL_KEY` and `TAFEREEL_DEPLOY_KEY` (the read-only task-tracker tool,
-which the bot turns on only when both are set). A key the store lacks stops `secrets` with "<KEY> is not in
+`OSO_API_KEY` (the Gap Map tools' key), `TAFEREEL_KEY` and `TAFEREEL_DEPLOY_KEY` (the read-only task-tracker tool,
+which the bot turns on only when both are set), and `CURRENTBOT_ROUTE_APP_ID`, `CURRENTBOT_ROUTE_APP_INSTALLATION_ID` and
+`CURRENTBOT_ROUTE_APP_PRIVATE_KEY` (the GitHub App that opens issues for the coding agent on the repositories in the
+`CURRENTBOT_ROUTE_REPOS` setting; the bot routes tasks only when all three, that setting and the task-tracker pair are set),
+and `AXIOM_QUERY_TOKEN` and `AXIOM_ORG_ID` (a read-only Axiom query token and the organization's id; the bot reads the
+site's logs, as aggregates only, only when both are set). A key the store lacks stops `secrets` with "<KEY> is not in
 <project>/<config>" before it writes the config parameter, except one listed in `modules/bot/optional-secrets.txt`:
-`TAFEREEL_KEY` and `TAFEREEL_DEPLOY_KEY`, and `LINEAR_CLIENT_ID` and `LINEAR_CLIENT_SECRET`, the Linear OAuth client
-pair. With the Linear pair set, the bot mints its
+`TAFEREEL_KEY` and `TAFEREEL_DEPLOY_KEY`, the three `CURRENTBOT_ROUTE_APP_*` keys, the Axiom pair, and `LINEAR_CLIENT_ID` and
+`LINEAR_CLIENT_SECRET`, the Linear OAuth client pair. With the Linear pair set, the bot mints its
 Linear token at every start and refuses to start if that fails; without it, the bot uses `LINEAR_API_TOKEN`. So
 `secrets` skips an optional key the store lacks (an existing parameter is left as it is: delete it to stop using it),
 `PLACEHOLDER=1` writes none of them, and the host's run script starts the bot without an optional parameter that does not
@@ -104,10 +112,29 @@ reaches the container at its next start, so run `release.sh release` after `secr
 `modules/bot/secrets.txt`, then, in this order: the value in the store and a `secrets` run, a step 8 apply (the host's
 policy), and `release.sh run-script`, which shows how the host's run script would change and installs it with
 `INSTALL=1`. The run script refuses to start the bot while any listed parameter that is not optional is missing, so it goes in last.
+`release.sh --env <env> env-names` then says, for each listed secret and setting, whether the running container has it,
+by name only.
+
+`enable-routing.sh --env <env> [tofu args]` runs those steps for task routing (the route App's three keys, the
+tracker's two keys and `CURRENTBOT_ROUTE_REPOS`) and ends with `env-names`. `CHECK=1` writes nothing: it says which
+keys the store holds, shows the plan, the run-script diff and what the container has. `FROM_READ_APP=1` copies the
+route keys from the store's `GITHUB_APP_*` trio, for an App that already holds the issue permission. Before it writes
+anything it refuses a run with no terminal and no `APPLY=1` (step 8 could not ask before applying) and runs `release.sh
+compare`, refusing when the config parameter would lose a setting `CONFIG_DROP_OK` does not name. After the restart it
+reads `status` every 15 s until the bot is healthy, for up to 300 s.
+
+`APPLY=1 enable-routing.sh --env <env> off` turns it off: it takes `CURRENTBOT_ROUTE_REPOS` out of the store and the
+config parameter, restarts the bot and checks that the running bot no longer has it. The keys and the host's policy stay,
+so turning it on again is the same run as before. Issues already opened for the coding agent carry on in GitHub.
 
 The bot's non-secret settings (channels, users, the model) are listed one per line in `modules/bot/config.txt`.
 `secrets` writes the ones the store holds into the single `config` parameter as `KEY=VALUE` lines; each is optional.
-Adding a setting means a line there and a `secrets` run, with no apply.
+Adding a setting means a line there and a `secrets` run, with no apply. `secrets` stops before writing anything when
+the parameter holds a setting the store would drop, and names it: add it to the store, or list it in `CONFIG_DROP_OK`.
+
+`ONLY="<KEY> <KEY>" release.sh --env <env> secrets` writes those parameters and leaves the rest alone (`config` names
+the config parameter). Use it on a live environment: an engineer who cannot decrypt the secrets there cannot compare
+them with the store either, so a full run rewrites every one.
 
 `release.sh` needs no OpenTofu state: it finds the environment's host by its tags (`project=currentbot`,
 `Name=currentbot-<env>`), and reads the bucket and the key from the host's `currentbot:images-bucket` and
@@ -121,8 +148,9 @@ Only an image the bot's own CI signed is released. Its `publish` job, on a push 
 that identity, the bot repository's `.github/workflows/ci.yml` on `refs/heads/main`, issued by GitHub Actions. An image
 named by tag, a local image or an `ARCHIVE` already in the bucket is refused before anything is pulled or sent to the host.
 Only after the signature checks does it pull the image, save it, upload it to the bucket, and have the host load it and
-restart on it. The engineer needs `cosign` and `docker` logged in to `ghcr.io` with `read:packages`. The host never builds
-and never pulls from a registry. `release` prints the first health verdict; `release.sh status` prints the newest.
+restart on it. The engineer needs `cosign` and `docker` logged in to `ghcr.io` with `read:packages`. The host never builds,
+and nothing here has it pull from a registry. The adopted production host is the exception: the bot repository's own release
+script (`replay/pin-prd.sh`) has it pull the verified digest from `ghcr.io`, which is what its `GHCR_PULL_TOKEN` is for. `release` prints the first health verdict; `release.sh status` prints the newest.
 
 The bucket keeps each upload 3 days. A release that ends healthy (or, with placeholder tokens, connected to nothing
 but Slack's refusal) also pins its image (`pins.sh`): a copy under `pinned/` tagged `currentbot:keep=current`, its
@@ -139,6 +167,9 @@ image and then stops with exit 127. `release.sh --env <env> release-script` show
 `INSTALL=1` installs it. That copies one file and restarts nothing. Then run `release` again. `run-script` is a separate
 step, because a newer run script also turns on the log driver, which needs the log group and the host's log permissions.
 
+A dev release can also run from GitHub Actions, with no AWS key and nobody's laptop: [`dev-release/`](dev-release/README.md)
+is the role it uses.
+
 ## A stack from before environments
 
 A stack applied before environments has its resources at the root's top level, and may hold its SSM parameters in
@@ -153,6 +184,8 @@ its header says what each does), without replacing the host or its volume:
 - `revoke` takes dev's `/currentbot/` statement out of the old host's policy once dev has left it. Without it the
   adopt plan drops those grants, and the plan check refuses it (`plan-split-before-revoke.json`);
 - the adopt apply then replaces the hand-made statement with the module's, which names every prd parameter;
+  `adopted.tfvars` also names `GHCR_PULL_TOKEN` in prd's `host_parameters`: that host pulls the bot's image from the
+  registry, and its root reads the token to log in;
 - `prd` moves prd's files onto the volume and installs the module's scripts and units for it.
 
 ## Replacing the host
@@ -163,6 +196,20 @@ state, so a replacement leaves them as they are. The data volume is detached
 from the old host and attached to the new one, which mounts it without formatting, so sessions and the ledger carry
 over. The volume has `prevent_destroy`: a destroy of this root refuses it, and deleting it is a separate, deliberate
 step.
+
+## Taking it down
+
+From the repository root, with the operator's profile:
+
+```sh
+export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>
+deploy/aws/standup/step8-currentbot.sh destroy <guardrail-args>
+deploy/aws/standup/step8-currentbot.sh delete-parameters --env prd
+```
+
+The destroy keeps the data volume and prints the command that deletes it. The parameters were never in state, so
+`delete-parameters` is what removes the bot's secrets and config; it refuses while the environment is still in state
+or its host is still in the account.
 
 ## Checking a new stack
 
@@ -191,6 +238,7 @@ Every alarm goes to one SNS topic per account, `currentbot-alerts` (`alerting.tf
 | `<name>-attached-ebs-check` | the host cannot reach a volume for 3 minutes | nothing: only a person can fix a volume |
 | `<name>-snapshot-failed` | the daily DLM snapshot of the data volume fails | nothing |
 | `<name>-heartbeat` | no healthy report from the bot for 5 minutes, including no report at all | nothing: the heal timer already restarts an unhealthy container |
+| `<name>-withheld` | the guard cut a reply that copied another ticket's text | nothing |
 | GuardDuty rule | a finding of severity 4 or more in the account | nothing |
 
 The heartbeat is the host's `currentbot-<env>-beat` timer: once a minute it sends `Currentbot/Healthy` (1 only for a
@@ -212,7 +260,7 @@ that role in the account, as AWS does for every service-linked role.
 
 Each environment in `slack_alert_envs` (`prd` by default) also posts its alarm changes to a Slack channel, through a
 Slack Workflow Builder webhook trigger whose one variable is `text`. An EventBridge rule per environment matches its
-five alarms, and its target, an API destination, posts `{"text": "Currentbot prd: <alarm> is <state>: <reason>"}`.
+six alarms, and its target, an API destination, posts `{"text": "Currentbot prd: <alarm> is <state>: <reason>"}`.
 No Slack app and no admin approval are needed: anyone who can build a workflow in the channel can make the trigger.
 
 The destination holds the webhook's URL, so `slack-destination.sh` makes it outside OpenTofu and only its ARN reaches
@@ -253,6 +301,20 @@ aws --region "$REGION" cloudwatch get-metric-statistics --namespace Currentbot -
   --end-time "$(date -u +%FT%TZ)" --period 60 --statistics Maximum --query 'Datapoints[].Maximum'
 ```
 
+## A fixed outbound address
+
+`fixed_address = true` in an environment's `bots` entry gives its host an Elastic IP, which a replaced host keeps. Set
+it before naming the address in the Slack app's IP allow-list: Slack refuses the bot's token from any other address.
+`tofu output fixed_address` prints it. Turning it on changes the running host's address, and the bot reconnects to Slack
+by itself.
+
+Where the address was attached by hand, import it before the next apply, with the same arguments the apply takes:
+
+```sh
+tofu import <apply-args> 'module.bot["prd"].aws_eip.host[0]' <eipalloc-id>
+tofu import <apply-args> 'module.bot["prd"].aws_eip_association.host[0]' <eipassoc-id>
+```
+
 ## Restoring the data volume
 
 A snapshot becomes a new volume that the environment adopts in place of the current one, which stays in the account
@@ -275,8 +337,17 @@ tofu import -var region="$REGION" <guardrail-args> 'module.bot["prd"].aws_ebs_vo
 ../standup/step8-currentbot.sh apply <guardrail-args>
 # The old volume is detached now; untag it so the snapshot policy stops taking it.
 aws --region "$REGION" ec2 delete-tags --resources "$old" --tags Key=currentbot-prd-snapshots
-aws --region "$REGION" ec2 start-instances \
-  --instance-ids "$(tofu output -json instance_id | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"])')"
+host=$(tofu output -json instance_id | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"])')
+aws --region "$REGION" ec2 start-instances --instance-ids "$host"
+aws --region "$REGION" ec2 wait instance-running --instance-ids "$host"
+# A running host takes a little longer to answer SSM, which release.sh goes through.
+for _ in $(seq 1 60); do
+  ping=$(aws --region "$REGION" ssm describe-instance-information --filters "Key=InstanceIds,Values=$host" \
+    --query 'InstanceInformationList[0].PingStatus' --output text)
+  [ "$ping" = Online ] && break
+  sleep 5
+done
+[ "$ping" = Online ] || echo "$host is not Online in Systems Manager after 5 minutes" >&2
 ./release.sh --env prd status
 ```
 

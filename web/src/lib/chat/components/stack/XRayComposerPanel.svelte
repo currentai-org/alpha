@@ -9,7 +9,7 @@
 	import PromptView from './PromptView.svelte';
 	import StackXRay from './StackXRay.svelte';
 	import StepByStep from './StepByStep.svelte';
-	import { answerFooterDelta, panelBodyShrink } from './xrayScroll';
+	import { answerFooterDelta, panelFit } from './xrayScroll';
 	import RiScan2Line from '~icons/ri/scan-2-line';
 
 	/**
@@ -61,10 +61,13 @@
 	// would slide under the panel's edge. While it opens, the thread scrolls to keep that footer, the line
 	// X-ray is checked against, above the thread's bottom fade. On a short window scrolling
 	// stops at the answer's start, so the tab bodies give back whatever height the footer is
-	// still short of, down to MIN_BODY_PX.
+	// still short of, down to MIN_BODY_PX. When something above the thread (the incident banner) leaves
+	// too little room even then, the footer drops the fade's clearance and the bodies go down to
+	// TIGHT_MIN_BODY_PX.
 	const OPENING_MS = 1000;
 	const FOOTER_CLEARANCE_PX = 40;
 	const MIN_BODY_PX = 128;
+	const TIGHT_MIN_BODY_PX = 72;
 	onMount(() => {
 		const thread = document.querySelector<HTMLElement>('[data-testid="chat-scroll"]');
 		if (!thread || typeof ResizeObserver === 'undefined') return;
@@ -76,9 +79,15 @@
 			const body = [...(panel?.querySelectorAll<HTMLElement>('.xray-body') ?? [])]
 				.map((b) => b.offsetHeight)
 				.find((h) => h > 0);
-			const shrink = body ? panelBodyShrink(view, box, FOOTER_CLEARANCE_PX, body, MIN_BODY_PX) : 0;
-			if (shrink && body) bodyMax = body - shrink;
-			const delta = answerFooterDelta(view, box, FOOTER_CLEARANCE_PX);
+			const fit = body
+				? panelFit(view, box, body, {
+						clearance: FOOTER_CLEARANCE_PX,
+						minBody: MIN_BODY_PX,
+						tightMinBody: TIGHT_MIN_BODY_PX
+					})
+				: { shrink: 0, clearance: FOOTER_CLEARANCE_PX };
+			if (fit.shrink && body) bodyMax = body - fit.shrink;
+			const delta = answerFooterDelta(view, box, fit.clearance);
 			if (delta) thread.scrollBy({ top: delta });
 		};
 		// Watches the panel too: its tab bodies render after it starts opening, and the height they take

@@ -33,8 +33,8 @@ One Secret holds every secret variable web and the worker read, and only the key
 Under IRSA or Pod Identity, remove `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from `secret.keys`: the app
 reads the bucket through the AWS SDK's default chain, which then takes the role.
 
-The sandbox token is a JWT signed with the sandbox service's `WEBUI_SECRET_KEY`, as compose's `agent-init`
-makes it:
+The sandbox token is a JWT signed with the sandbox service's `WEBUI_SECRET_KEY` (compose's stacks instead give web
+the key as `AGENT_SERVICE_KEY`, and web signs a five-minute token for each call):
 
 ```sh
 python -c 'import jwt,sys; print(jwt.encode({"sub": "alpha-web"}, sys.argv[1], algorithm="HS256"))' "$WEBUI_SECRET_KEY"
@@ -65,5 +65,10 @@ helm install alpha deploy/charts/alpha -f my-values.yaml
 `networkPolicy.egress.database.to`, and either `externalSecrets.remoteKey` or `externalSecrets.enabled: false`
 with `secretValues`. `ci/kind-values.yaml` is a whole working set for a throwaway cluster.
 
-Web applies the database migrations when it starts, and compose starts the worker only after web is healthy.
-Kubernetes has no such ordering: a worker that starts first may fail until web has migrated, and is restarted.
+A hook Job applies the database migrations on every install and upgrade, and Helm creates or updates web and the
+worker only once it has finished (`templates/migrate-job.yaml`). The Job reads only `DATABASE_URL`, from its own hook Secret (or ExternalSecret)
+`<release>-migrate`, so it can run on a first install before the release's own Secret exists. `helm uninstall` leaves
+that hook Secret in place: delete it by hand when you remove a release.
+
+`web.autoscaling.enabled: true` scales web on CPU with an HPA, between `minReplicas` and `maxReplicas`, and needs the
+cluster's metrics server.

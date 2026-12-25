@@ -2,7 +2,8 @@
 // e2e-area: @agent @settings
 //
 // A signed-in person connects their Google account from Settings → Connectors, then asks a question a
-// file in their Drive answers, and the turn calls the connector's read-only Drive search.
+// file in their Drive answers, allows the confirmation card, and the turn calls the connector's read-only
+// Drive search.
 //
 // Google and the connector are answered inside the app under the `google_connector_stub` fault
 // (src/lib/chat/server/connectors/googleE2eStub.ts); everything between them is the real code: the
@@ -27,7 +28,7 @@ const FAULT: FaultInjectionName = 'google_connector_stub';
 const CONSENT_HOST = 'https://accounts-google.e2e.invalid';
 const STUB_EMAIL = 'drive-e2e@example.org';
 const DRIVE_FACT = 'plot 7 waters on Thursdays';
-const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 /** The question e2e/mock-model/fixtures.json answers with a call to the Drive search, then with the fact. */
 const QUESTION = 'What does the allotment rota in my Drive say about plot 7?';
 
@@ -112,7 +113,7 @@ test(
 		await expect(
 			google.locator('[data-connector-google-state="disconnected"]'),
 			'Settings → Connectors does not offer Connect Google to a signed-in person'
-		).toContainText('Gmail, Calendar and Drive', { timeout: 30_000 });
+		).toContainText('the Drive files you choose', { timeout: 30_000 });
 		await testInfo.attach('connect-google', {
 			body: await google.screenshot(),
 			contentType: 'image/png'
@@ -130,15 +131,23 @@ test(
 		// The callback's redirect to Connectors was a hop the fault header did not ride: load the page
 		// again through its route, so it lists the stand-in connector's tools.
 		await page.reload({ waitUntil: 'load' });
-		expect(asked, 'the consent did not ask for Drive read-only').toContain(DRIVE_SCOPE);
+		expect(asked, 'the consent did not ask for Drive files the person picks').toContain(
+			DRIVE_SCOPE
+		);
+		expect(asked, 'the consent asked for the whole Drive').not.toContain(
+			'https://www.googleapis.com/auth/drive.readonly'
+		);
+		// drive.file is the one non-read-only scope: the connector runs read-only, so no tool writes with it.
 		expect(
-			asked.filter((s) => s.startsWith('https://') && !s.endsWith('.readonly')),
+			asked.filter(
+				(s) => s.startsWith('https://') && !s.endsWith('.readonly') && s !== DRIVE_SCOPE
+			),
 			'the consent asked for a scope that could change something'
 		).toEqual([]);
 		await expect(google.locator('[data-connector-google-state="connected"]')).toContainText(
 			`Connected as ${STUB_EMAIL}`
 		);
-		await expect(google).toContainText('Gmail, Calendar and Drive');
+		await expect(google).toContainText('the Drive files you choose');
 		await expect(
 			page.locator('[data-connector-tool="google__search_drive_files"]'),
 			"the connected account's Drive search is not listed, so the refresh or the listing failed"
@@ -159,6 +168,14 @@ test(
 		await composerHydrated(page);
 		await composer.fill(QUESTION);
 		await sendOpensConversation(page, { timeout: 60_000 });
+		// The connector marks its Drive reads open-world, as the real one does, so the search waits for the person.
+		const card = page.locator('[data-agent-confirm-card]').first();
+		await expect(card, 'no confirmation card for the Drive search').toContainText(
+			'search_drive_files on google',
+			{ timeout: 90_000 }
+		);
+		await card.getByRole('button', { name: 'Allow', exact: true }).click();
+		await expect(card).toContainText('— Allowed.', { timeout: 15_000 });
 		const reply = page.locator('[data-message-role="assistant"]').last();
 		await expect(turnDone(reply), 'the Drive question never finished').toBeVisible({
 			timeout: 90_000

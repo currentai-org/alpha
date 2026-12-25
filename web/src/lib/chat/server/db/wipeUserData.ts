@@ -1,7 +1,7 @@
 /**
  * GDPR erasure (Art. 17) for a guest/user — the "clear everything we hold about you" wipe behind the
- * trash-all. Deletes the user's conversation content + settings + session + their rate-limit and
- * contribution rows, plus any local (LAN/self-hosted) inference endpoint they've configured, the
+ * trash-all. Deletes the user's conversation content + settings + session + their rate-limit
+ * rows, plus any local (LAN/self-hosted) inference endpoint they've configured, the
  * person's uploaded files in custodial storage, and their non-child-safety
  * `safety_events` decline records. Two deliberate carve-outs: child-safety `safety_events`, and safety
  * `reports`, which are RETAINED for legal/safety compliance (Art. 17(3)); deleteConversationsCascade detaches
@@ -9,19 +9,21 @@
  * We also can't touch our safety provider's (Coop's) own records — those live in Coop's
  * system and are retained per its compliance.
  *
- * Every table is keyed by the caller's own identifiers — sessionId and/or userId. message_events and
- * contributions are NOT keyed by ipHash here even though both carry one: an IP is shared (campus NAT,
- * carrier CGNAT, a VPN exit), so wiping by it would delete strangers' "Get involved" signups and reset their
- * rate-limit counters. Both writers stamp `userId = user._id ?? sessionId` (rateLimit.ts,
- * api/contribute), so the caller's own rows are reachable without the IP.
+ * Every table is keyed by the caller's own identifiers — sessionId and/or userId. message_events is
+ * NOT keyed by ipHash here even though it carries one: an IP is shared (campus NAT, carrier CGNAT, a VPN
+ * exit), so wiping by it would reset strangers' rate-limit counters. Its writer stamps
+ * `userId = user._id ?? sessionId` (rateLimit.ts), so the caller's own rows are reachable without the IP.
+ *
+ * `contributions` ("Get involved" form rows) is not reached: a row carries no session or account id, so
+ * nothing ties it to the caller. The privacy notice keeps an email given there until the person
+ * withdraws consent or asks for its deletion.
  *
  * An account wipe also deletes the shadow `users` row (see wipeCoverage.spec.ts) and, when
  * it's Better-Auth-backed, the linked Better Auth `account`/`passkey`/`session`/`user` rows — those are
  * keyed by BETTER AUTH'S OWN user.id (stored on the shadow row as `betterAuthUserId`, since it can't be
  * recovered from `_id`, a one-way hash of it — see the comment on that field in types/User.ts). And
- * `token_caches`, if the account ever used the bearer-token API path: keyed by the raw Hugging Face user
- * id (the SAME value as `users.hfUserId`), not by `_id`, matching auth.ts's
- * `tokenCaches.insertOne({ userId: data.id, ... })`.
+ * `token_caches`, which nothing writes now but an older version may have: keyed by the raw Hugging Face
+ * user id (the SAME value as `users.hfUserId`), not by `_id`.
  *
  * The account goes only when the caller asks for it (`deleteAccount`). "Forget everything" clears
  * a signed-in person's data and leaves them signed in to the same account, the way a browser's "clear
@@ -55,7 +57,6 @@ export async function wipeUserData(keys: WipeKeys): Promise<WipeSummary> {
 		conversations: 0,
 		settings: 0,
 		messageEvents: 0,
-		contributions: 0,
 		localInferenceEndpoints: 0,
 		storageLocations: 0,
 		safetyEvents: 0,
@@ -64,7 +65,7 @@ export async function wipeUserData(keys: WipeKeys): Promise<WipeSummary> {
 	};
 	const sid = keys.sessionId;
 	const uid = keys.userId;
-	// The identifiers message_events/contributions stamp as `userId` for this caller.
+	// The identifiers message_events stamps as `userId` for this caller.
 	const ownIds = [uid, sid].filter((v): v is string => !!v);
 	// Which rows each step reaches lives in wipeScope.ts, shared with the confirm panel's preview.
 	const scope = wipeScope(keys);
@@ -233,6 +234,8 @@ export async function wipeUserData(keys: WipeKeys): Promise<WipeSummary> {
 		await db.delete(schema.userGoogleConnections).where(eq(schema.userGoogleConnections.userId, uid));
 		// The person's memory notes (Settings → Memory).
 		await db.delete(schema.memoryNotes).where(eq(schema.memoryNotes.userId, uid));
+		// What an Open WebUI import made of their rows: ids only, but they name the person's old account.
+		await db.delete(schema.openWebUiImportIds).where(eq(schema.openWebUiImportIds.userId, uid));
 		// The person's skills (Settings → Skills); their files go with each skill by cascade.
 		await db.delete(schema.skills).where(eq(schema.skills.userId, uid));
 		// The person's recurring runs. Their pg-boss schedules remove themselves at their next firing, which
@@ -253,16 +256,6 @@ export async function wipeUserData(keys: WipeKeys): Promise<WipeSummary> {
 				.delete(schema.messageEvents)
 				.where(scope.messageEvents)
 				.returning({ id: schema.messageEvents.id })
-		).length;
-	}
-
-	// 4. contributions — same keys, same reason.
-	if (ownIds.length > 0) {
-		summary.contributions = (
-			await db
-				.delete(schema.contributions)
-				.where(scope.contributions)
-				.returning({ id: schema.contributions.id })
 		).length;
 	}
 

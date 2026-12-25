@@ -256,7 +256,7 @@ export async function mcpServersKitForTurn(
 }
 
 /** The MCP kit with a native kit's tools beside it. Each call goes to the kit that defines it, and both
- *  kits' confirmation cards are kept (composeKits keeps only the second kit's).
+ *  kits' confirmation cards are kept.
  *  @internal exported for backgroundTaskKit.spec */
 export function withNativeKit(kit: McpServersKit, native: NativeToolKit): McpServersKit {
 	const names = new Set(native.definitions.map((d) => d.function.name));

@@ -46,6 +46,13 @@ response:
   redact_sensitive_data: true
   deny_verbosity: minimal
 
+# Every container, network and volume this proxy creates carries com.sockguard.owner=alpha-sandbox, lists come
+# back filtered to it, and a call that names any other container (web, the database, every other service in
+# the stack) is refused. So the rules below reach the sandbox's own containers and nothing else, whoever calls.
+ownership:
+  owner: alpha-sandbox
+  label_key: com.sockguard.owner
+
 request_body:
   container_remove:
     allow_force: true
@@ -70,6 +77,9 @@ request_body:
     deny_unconfined_apparmor: true
     require_no_new_privileges: true
     allow_sysctls: false
+    # gVisor, for AGENT_SANDBOX_RUNTIME=runsc. Any other runtime a create names is refused; a create that names
+    # none gets Docker's default.
+    allowed_runtimes: [runsc]
     image_trust:
       mode: "off"
   exec:

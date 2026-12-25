@@ -18,6 +18,10 @@ variable "bots" {
     ami = optional(string, "")
     # A snapshot to create the data volume from (split-shared-host.sh). Read only when the volume is created.
     data_snapshot = optional(string)
+    # One outbound address that outlives the host, for a Slack app whose IP allow-list names it.
+    fixed_address = optional(bool, false)
+    # Parameters only the host's root reads, beside the bot's own (modules/bot, var.host_parameters).
+    host_parameters = optional(list(string), [])
   }))
   default = { prd = {} }
   validation {

@@ -14,6 +14,10 @@ import { installCannedReplies } from './helpers/faultInjection';
 import { composerHydrated } from './helpers/composer';
 import { startChattingPastWelcome } from './helpers/welcome';
 
+/** Matches the chat path under `origin`, with every character of the origin taken literally. */
+const chatUnder = (origin: string) =>
+	new RegExp(`^${origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/chat`);
+
 // global-setup.ts already asserts this is set before any test body runs — no module-scope throw
 // here, since a static tool (knip's Playwright plugin) importing this file to collect tests would
 // break on one.
@@ -923,7 +927,7 @@ test.describe('email-OTP sign-in', () => {
 
 				await clickWhereStill(page.locator('a[href^="/chat"]:visible').first());
 				try {
-					await expect(page).toHaveURL(new RegExp(`^${origin.replace(/\./g, '\\.')}/chat`), {
+					await expect(page).toHaveURL(chatUnder(origin), {
 						timeout: 15_000
 					});
 				} catch (err) {
@@ -952,7 +956,7 @@ test.describe('email-OTP sign-in', () => {
 			});
 
 			await signInWithEmailOtp(page, DATABASE_URL!, freshTestEmail(), { viaNavLink: true });
-			await expect(page).toHaveURL(new RegExp(`^${origin.replace(/\./g, '\\.')}/chat`));
+			await expect(page).toHaveURL(chatUnder(origin));
 			await expect(accountButton(page)).toHaveAccessibleName(/signed in as /i, { timeout: 15_000 });
 		}
 	);

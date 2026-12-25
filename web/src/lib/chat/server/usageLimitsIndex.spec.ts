@@ -79,6 +79,16 @@ describe("every usage limit enforces the number web/config/usageLimits.ts gives 
 		expect(guestSessionsPerHourFrom("0")).toBe(0);
 	});
 
+	it("days a share link opens for: the index's number, and SHARE_LINK_DAYS changes it, an unusable value not", async () => {
+		const { shareLinkDaysFrom } = await import("$lib/chat/server/share/sharedConversations");
+		expect(shareLinkDaysFrom(undefined)).toBe(limits.SHARE_LINK_DAYS);
+		expect(shareLinkDaysFrom("7")).toBe(7);
+		expect(shareLinkDaysFrom("0")).toBe(0);
+		for (const bad of ["", "-1", "1.5", "a week", "999999999"]) {
+			expect(shareLinkDaysFrom(bad), bad).toBe(limits.SHARE_LINK_DAYS);
+		}
+	});
+
 	it("requests a day across the deployment: the index's default, and GLOBAL_DAILY_REQUEST_CAP changes it", async () => {
 		const { globalDailyCapFrom } = await import("$lib/chat/server/chat/rateLimit");
 		expect(globalDailyCapFrom(undefined)).toBe(limits.GLOBAL_DAILY_REQUESTS);

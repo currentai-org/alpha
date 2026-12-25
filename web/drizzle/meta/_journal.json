@@ -414,6 +414,48 @@
       "when": 1796803416500,
       "tag": "0058_conversations_temporary",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796845939252,
+      "tag": "0059_open_webui_import_ids",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797487530889,
+      "tag": "0060_first_sign_in",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797508112679,
+      "tag": "0061_contributions_clear_user_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797755741332,
+      "tag": "0062_contributions_drop_user_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797897579540,
+      "tag": "0063_member_org_user_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798068417429,
+      "tag": "0064_owner_public_keys",
+      "breakpoints": true
     }
   ]
 }

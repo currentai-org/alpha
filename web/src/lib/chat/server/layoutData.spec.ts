@@ -13,6 +13,7 @@ import {
 } from "./layoutData";
 import { CONV_NUM_PER_PAGE } from "$lib/chat/constants/pagination";
 import { dictationEnabled } from "./dictationMode";
+import { selfHostEdition } from "./edition";
 import { csamScanAllowsUploads } from "./storage/csamScan";
 import { thunderboltExportEnabled } from "./dataPortability";
 import { custodialStorageViewEnabledForUser } from "./storage/custodialStorageGate";
@@ -104,6 +105,19 @@ describe("layoutData", () => {
 	});
 
 	// Side-call, compare-panel and backup models are registered `unlisted: true`; none reaches the picker.
+	it("names the listed sibling a model's own lane asks for in its place, and the public schema keeps it", async () => {
+		const { standIn } = await import("./layoutData");
+		const { publicModelsSchema } = await import("./api/publicModel");
+		const sibling = { id: "acme/widget-v1.0-chat", endpoints: [{ modelId: "acme/widget-v1.2-chat" }] };
+		expect(standIn(sibling)).toBe("acme/widget-v1.2-chat");
+		expect(standIn({ id: "acme/widget-v1.0-chat", endpoints: [{}] })).toBeUndefined();
+		expect(standIn({ id: "mistral-large-2512", endpoints: [{ modelId: "mistralai/mistral-large-2512" }] })).toBeUndefined();
+		const [parsed] = publicModelsSchema.parse([
+			{ id: sibling.id, name: sibling.id, displayName: "Widget", answeredBy: "acme/widget-v1.2-chat" },
+		]);
+		expect(parsed.answeredBy).toBe("acme/widget-v1.2-chat");
+	});
+
 	it("getLayoutModels never returns an unlisted model, for any locals", async () => {
 		const locals = createTestLocals();
 		const result = await getLayoutModels(locals);
@@ -216,6 +230,13 @@ describe("layoutData", () => {
 				else process.env[k] = v;
 			}
 		}
+	});
+
+	// The delete dialog's backups sentence reads this, so it shows where /api/version reports a self-host
+	// and nowhere else. Which ALPHA_EDITION values count is edition.ts's, read through the same function.
+	it("getLayoutFeatureFlags.selfHost is selfHostEdition(), the edition /api/version reports", async () => {
+		const flags = await getLayoutFeatureFlags(createTestLocals());
+		expect(flags.selfHost).toBe(selfHostEdition());
 	});
 
 	it("getLayoutUser maps logged-in user", async () => {

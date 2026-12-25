@@ -148,16 +148,26 @@ describe("self-host defaults, PostHog not configured", () => {
 
 	it("with PostHog unset, the safety, access and security flags still awaiting a decision read off, each though its code fallback is on", () => {
 		const awaitingDecision = [
-			"groundcheck", "guard-primary", "self-harm-distress-declines", "mila-sp-output-guard",
-			"guard-history-cap", "document-text-only",
+			"guard-primary", "self-harm-distress-declines", "mila-sp-output-guard",
+			"guard-history-cap",
 		];
 		for (const k of awaitingDecision) expect(flagEnabledOr(k, () => true), k).toBe(false);
 	});
 
-	it("with PostHog unset, document-attachments, workspace-org-creation, stream-follow and mcp-servers read on with nothing configured", () => {
-		for (const k of ["document-attachments", "workspace-org-creation", "stream-follow", "mcp-servers"]) {
+	it("with PostHog unset, document-attachments, workspace-org-creation, stream-follow, mcp-servers and share-links read on with nothing configured", () => {
+		for (const k of ["document-attachments", "workspace-org-creation", "stream-follow", "mcp-servers", "share-links"]) {
 			expect(flagEnabledOr(k, () => false), k).toBe(true);
 		}
+	});
+
+	it("a self-host imports ChatGPT and Claude exports with nothing configured, ALPHA_FLAGS turns each off, and the hosted edition leaves both off", () => {
+		const keys = ["chatgpt-import", "claude-import"];
+		for (const k of keys) expect(flagEnabledOr(k, () => false), k).toBe(true);
+		cfg.ALPHA_FLAGS = keys.map((k) => `-${k}`).join(",");
+		for (const k of keys) expect(flagEnabledOr(k, () => false), `-${k}`).toBe(false);
+		delete cfg.ALPHA_FLAGS;
+		cfg.ALPHA_EDITION = "hosted";
+		for (const k of keys) expect(flagEnabledOr(k, () => false), `${k} on hosted`).toBe(false);
 	});
 
 	it("with PostHog unset, each service-backed flag reads off until its service is configured, then on", () => {
