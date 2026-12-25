@@ -23,7 +23,16 @@ seven images have one.
 ## Results
 
 - [2026-12-25, 4-CPU cloud machine](results/2026-12-25-cloud-4cpu.md). None of the profile's seven images
-  could be built there: the machine's network blocks `deb.debian.org`, which the sandbox image installs
-  packages from, and it could not fetch the other six images' source. Alpha's own image, which is not in the
-  profile, built in a median of 92.7 s over three builds. The question is still open: run the script on a
-  machine with open network access.
+  was built there:
+  - `agents.sandbox` failed, because the machine's network blocks `deb.debian.org`, which the image installs
+    packages from.
+  - The other six were not tried, because the machine could not fetch their source. For `search.searxng` and
+    `knowledge.kiwix` that is not the only gap: they have no recipe, so no machine can build them with this
+    script yet.
+
+  Alpha's own image, which is not in the profile, built in a median of 96.1 s over three builds. Not all of
+  that is building: packing the finished image and loading it into Docker took 28.1 s of it, and `vite build`
+  44.9 s.
+
+A total for the profile needs three things: recipes for SearXNG and Kiwix, a first run of the four untried
+ones, and a machine with open network access.
