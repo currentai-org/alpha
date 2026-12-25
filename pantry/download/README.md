@@ -5,8 +5,8 @@ working part of the [download spec](../spec/download.md).
 
 ```sh
 cd web && pnpm install --frozen-lockfile && cd ..    # once, for pull
-kitchen-sink/download/run.sh pull local-inference-demo --dry-run
-kitchen-sink/download/run.sh pull local-inference-demo --allow-draft ./bundle
+pantry/download/run.sh pull local-inference-demo --dry-run
+pantry/download/run.sh pull local-inference-demo --allow-draft ./bundle
 ```
 
 Then copy `bundle` to the machine that will run it, online or not. That machine needs only Docker:

@@ -1,5 +1,5 @@
 // Downloads what a release lists for a profile into a bundle directory, straight from each upstream.
-// kitchen-sink/download/README.md is the prose version; kitchen-sink/download/load.sh reads the bundle.
+// pantry/download/README.md is the prose version; pantry/download/load.sh reads the bundle.
 //
 // Nothing reaches its final name before its hash matches the release, so a file that is in place is good,
 // and a run that stopped picks up from there. SHA256SUMS is written last: without it, load.sh refuses.

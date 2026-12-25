@@ -30,4 +30,4 @@ if [ -n "${HTTPS_PROXY:-${https_proxy:-}}" ]; then
 	export NODE_USE_ENV_PROXY=1 NODE_OPTIONS="${NODE_OPTIONS:-} --disable-warning=UNDICI-EHPA"
 fi
 cd "$web"
-exec node_modules/.bin/vite-node --config "$here/vite.config.mjs" --options.transformMode.ssr='/.*/' src/lib/kitchenSink/pullMain.ts -- "$caller" "$@"
+exec node_modules/.bin/vite-node --config "$here/vite.config.mjs" --options.transformMode.ssr='/.*/' src/lib/pantry/pullMain.ts -- "$caller" "$@"

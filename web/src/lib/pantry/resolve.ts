@@ -1,4 +1,4 @@
-// Turns a Kitchen Sink profile into Alpha's own switches, and says what stops it from running.
+// Turns a Pantry profile into Alpha's own switches, and says what stops it from running.
 //
 // The output is an ALPHA_FLAGS value (flags.ts, selfHostFlagValue), so a self-hosted deployment needs
 // nothing new to read it. A hosted deployment reads PostHog instead, where the same keys would be set by
@@ -60,7 +60,7 @@ export function resolveProfile(
 	for (const [id, state] of Object.entries(profile.flags)) {
 		const block = byId.get(id);
 		if (!block) {
-			errors.push(`${id}: no such block (a cache miss: add it to kitchen-sink/queue/)`);
+			errors.push(`${id}: no such block (a cache miss: add it to pantry/queue/)`);
 			continue;
 		}
 		if (block.status === 'evicted' && state !== 'off')
@@ -87,12 +87,20 @@ export function resolveProfile(
 					`${id}: ${state}, but ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} unset`
 				);
 		}
-		if (served(state))
+		// Dark means ready: switching any one dark block on must not add an error. So a dark block needs
+		// its requires served already. Dark is not enough, since only one block is switched at a time.
+		if (state !== 'off')
 			for (const r of block.requires)
-				if (!served(profile.flags[r]))
-					errors.push(`${id}: needs ${r} served, but it is ${profile.flags[r] ?? 'not listed'}`);
+				if (!served(profile.flags[r])) {
+					const now = profile.flags[r] ?? 'not listed';
+					errors.push(
+						state === 'dark'
+							? `${id}: dark, but switching it on needs ${r} served, and it is ${now}`
+							: `${id}: needs ${r} served, but it is ${now}`
+					);
+				}
 
-		for (const f of block.alpha.flags) {
+		for (const f of new Set(block.alpha.flags)) {
 			const w = want.get(f) ?? { on: [], off: [] };
 			(served(state) ? w.on : w.off).push(id);
 			want.set(f, w);
@@ -104,6 +112,12 @@ export function resolveProfile(
 		if (w.on.length && w.off.length)
 			errors.push(
 				`flag ${flag}: served by ${w.on.join(', ')} but held back by ${w.off.join(', ')}; one flag cannot do both`
+			);
+		// The same promise for a shared flag: switching one holder on would serve the others too.
+		const dark = w.off.filter((id) => profile.flags[id] === 'dark');
+		if (!w.on.length && dark.length && w.off.length > 1)
+			errors.push(
+				`flag ${flag}: held back by ${w.off.join(', ')}, so ${dark.join(', ')} ${dark.length === 1 ? 'is' : 'are'} dark but cannot be switched on alone`
 			);
 		parts.push(`${w.on.length ? '+' : '-'}${flag}`);
 	}

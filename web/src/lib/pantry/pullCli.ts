@@ -1,10 +1,10 @@
-// The command line behind `kitchen-sink/download/run.sh pull`.
+// The command line behind `pantry/download/run.sh pull`.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { load as loadYaml } from 'js-yaml';
-import { KITCHEN_SINK_DIR, loadBlocks } from './load';
+import { PANTRY_DIR, loadBlocks } from './load';
 import { formatBytes, leftOut, planItems, pull, type Fetch } from './pull';
 import { checkRelease, downloadBytes, Platform, Release } from './release';
 import { Profile } from './schema';
@@ -12,8 +12,8 @@ import { Profile } from './schema';
 const USAGE = `usage: run.sh pull <profile> [--release <release>] [--platform linux/amd64|linux/arm64]
                    [--dry-run] [--allow-draft] <bundle directory>
 
-  <profile>      a name in kitchen-sink/profiles, or a path to a .yaml file
-  --release      a name in kitchen-sink/releases, or a path; the one the profile pins by default
+  <profile>      a name in pantry/profiles, or a path to a .yaml file
+  --release      a name in pantry/releases, or a path; the one the profile pins by default
   --platform     the machine the bundle is for; this one by default
   --dry-run      list what would be downloaded, and download nothing
   --allow-draft  use a release checkRelease refuses, and leave out what it gives no hash for`;
@@ -26,9 +26,7 @@ function read<T>(
 	cwd: string,
 	parse: (d: unknown) => T
 ) {
-	const path = /\.ya?ml$/.test(arg)
-		? resolve(cwd, arg)
-		: join(KITCHEN_SINK_DIR, kind, `${arg}.yaml`);
+	const path = /\.ya?ml$/.test(arg) ? resolve(cwd, arg) : join(PANTRY_DIR, kind, `${arg}.yaml`);
 	if (!existsSync(path)) throw new Refusal(`no such file: ${path}`);
 	return {
 		name: basename(path).replace(/\.ya?ml$/, ''),
@@ -73,11 +71,8 @@ export async function main(argv: string[], { cwd, print, fetch }: Surroundings):
 
 	try {
 		const { name, data: profile } = read('profiles', profileArg, cwd, (d) => Profile.parse(d));
-		const { data: release } = read(
-			'releases',
-			args.values.release ?? profile.kitchen_sink,
-			cwd,
-			(d) => Release.parse(d)
+		const { data: release } = read('releases', args.values.release ?? profile.pantry, cwd, (d) =>
+			Release.parse(d)
 		);
 		// A profile of the caller's own has no total in the release to compare with, and that is fine.
 		const total: Record<Platform, number> = {
@@ -112,8 +107,8 @@ export async function main(argv: string[], { cwd, print, fetch }: Surroundings):
 		print('Not included:');
 		for (const m of missing) print(`  ${m}`);
 
-		if (profile.kitchen_sink !== release.release)
-			throw new Refusal(`${name} pins release ${profile.kitchen_sink}, not ${release.release}`);
+		if (profile.pantry !== release.release)
+			throw new Refusal(`${name} pins release ${profile.pantry}, not ${release.release}`);
 		if (problems.length) {
 			print(`This release is not ready to use (${problems.length} problems):`);
 			for (const p of problems) print(`  ${p}`);
@@ -131,7 +126,7 @@ export async function main(argv: string[], { cwd, print, fetch }: Surroundings):
 			profile,
 			platform: platform.data,
 			dir: bundle,
-			loader: readFileSync(join(KITCHEN_SINK_DIR, 'download/load.sh'), 'utf8'),
+			loader: readFileSync(join(PANTRY_DIR, 'download/load.sh'), 'utf8'),
 			fetch,
 			log: print
 		});

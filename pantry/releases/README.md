@@ -1,7 +1,7 @@
 # Releases
 
 `<YYYY.MM>.yaml` says exactly what to download for each block. The code version is
-`web/src/lib/kitchenSink/release.ts`; change both together. [2027.01](2027.01.yaml) is a draft.
+`web/src/lib/pantry/release.ts`; change both together. [2027.01](2027.01.yaml) is a draft.
 
 | Field                     | What it holds                                                                  |
 | ------------------------- | ------------------------------------------------------------------------------ |

@@ -15,7 +15,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { KITCHEN_SINK_DIR, loadProfile } from './load';
+import { PANTRY_DIR, loadProfile } from './load';
 import { formatBytes, leftOut, planItems, pull, type Fetch } from './pull';
 import { main } from './pullCli';
 import { loadRelease, Release } from './release';
@@ -87,7 +87,7 @@ const release = (change: { files?: object[]; images?: object[]; unknown?: string
 		}
 	});
 const profile: Profile = {
-	kitchen_sink: '2027.01',
+	pantry: '2027.01',
 	base: 'alpha',
 	flags: { 'a.x': 'dark', 'a.off': 'off' }
 };
@@ -174,7 +174,7 @@ const run = (r = release(), lines: string[] = []) =>
 		profile,
 		platform: AMD,
 		dir,
-		loader: readFileSync(join(KITCHEN_SINK_DIR, 'download/load.sh'), 'utf8'),
+		loader: readFileSync(join(PANTRY_DIR, 'download/load.sh'), 'utf8'),
 		fetch: fetchLocal,
 		log: (line) => lines.push(line)
 	});
@@ -424,7 +424,7 @@ describe('the command', () => {
 	it('takes paths to files of your own, and refuses a release the profile does not pin', async () => {
 		writeFileSync(
 			join(dir, 'mine.yaml'),
-			'kitchen_sink: "2027.02"\nbase: alpha\nflags: { agents.sandbox: on }\n'
+			'pantry: "2027.02"\nbase: alpha\nflags: { agents.sandbox: on }\n'
 		);
 		const { code, out } = await cli('mine.yaml', '--release', '2027.01', '--allow-draft', 'bundle');
 		expect(code).toBe(1);
@@ -434,7 +434,7 @@ describe('the command', () => {
 	it('does not count a missing total against a profile of your own', async () => {
 		writeFileSync(
 			join(dir, 'mine.yaml'),
-			'kitchen_sink: "2027.01"\nbase: alpha\nflags: { agents.sandbox: on }\n'
+			'pantry: "2027.01"\nbase: alpha\nflags: { agents.sandbox: on }\n'
 		);
 		const { code, out } = await cli('mine.yaml', '--dry-run');
 		expect(code).toBe(0);
