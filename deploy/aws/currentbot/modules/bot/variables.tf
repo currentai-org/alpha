@@ -39,6 +39,22 @@ variable "data_snapshot" {
   default     = null
 }
 
+variable "fixed_address" {
+  description = "Give the host one Elastic IP, kept when the host is replaced. False: whatever public address the subnet assigns."
+  type        = bool
+  default     = false
+}
+
+variable "host_parameters" {
+  description = "Names under /currentbot-<env>/ that only the host's root reads, such as a registry token for docker login. The host's policy allows them; the bot never gets them and release.sh does not write them."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for k in var.host_parameters : can(regex("^[A-Z][A-Z0-9_]*$", k))])
+    error_message = "host_parameters holds parameter names such as GHCR_PULL_TOKEN: no path and no wildcard."
+  }
+}
+
 variable "ami" {
   description = "Empty: the newest Amazon Linux 2023 for x86_64 at the first apply, then kept (a new one is a -replace)."
   type        = string

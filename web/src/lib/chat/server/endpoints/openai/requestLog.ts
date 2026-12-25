@@ -19,6 +19,8 @@ const PARAM_KEYS = [
 	"frequency_penalty",
 	"presence_penalty",
 	"reasoning_effort",
+	"thinking_token_budget",
+	"reasoning_budget_tokens",
 	"disable_fallbacks",
 	"parallel_tool_calls",
 ] as const;
@@ -28,7 +30,6 @@ const PARAM_KEYS = [
 const HEADER_VALUES = new Set([
 	"chatui-serves-user-answer",
 	"chatui-fault-substitute-model",
-	"chatui-fault-model-replay",
 	"x-use-cache",
 	"user-agent",
 ]);

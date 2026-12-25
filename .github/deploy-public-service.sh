@@ -2,7 +2,7 @@
 # deploy/compose.yaml as a public, guest-open service, and an abuse probe that checks each attack is refused
 # at the layer meant to refuse it. The stack (.github/public-service.compose.yaml) puts an nginx edge in front
 # of web, and Otari (Apache-2.0) between web and the model (aimock), with Alpha sending each guest's session
-# id as `user` (MODEL_GATEWAY_SENDS_USER=true). Five probes, each printed as `PROBE <name> pass|fail`:
+# id as `user` (MODEL_GATEWAY_SENDS_USER=true). Six probes, each printed as `PROBE <name> pass|fail`:
 #
 #   - id-flood: cookie-less requests, each of which would mint a new guest id, are refused by the edge
 #     past its per-address burst, while a guest who already holds a cookie is still served through it;
@@ -15,6 +15,8 @@
 #     it, and a new guest is answered again;
 #   - swept-budget: an end user that spent its budget is swept with the rest and, back again, is still refused,
 #     since Otari keeps a deleted end user's counters;
+#   - visitor-address: two guests at two addresses behind the edge share one new-guest limit while web has no
+#     ADDRESS_HEADER, and web says so once in its log; with the README's two proxy settings each has their own.
 #
 # The explicit-image screen's fail-closed path is deploy-image-screen's job, beside this one.
 #
@@ -43,6 +45,7 @@ export OTARI_ALPHA_KEY OTARI_MASTER_KEY OTARI_PROVIDER_USER_IDENTIFIER_KEY
 } > .env
 export COMPOSE_FILE="compose.yaml:$root/.github/deploy-aimock.compose.yaml:$root/.github/public-service.compose.yaml"
 cleanup() {
+	docker rm -f visitor-a visitor-b > /dev/null 2>&1 || true
 	docker compose logs --no-color web otari edge > "${DEPLOY_PUBLIC_SERVICE_LOG:-/dev/null}" 2>&1 || true
 	docker compose down -v > /dev/null 2>&1 || true
 	rm -f .env
@@ -203,6 +206,38 @@ if [ "$spent_first" = 200 ] && [ "$spent_second" = "403 budget_exceeded" ] && [ 
 	verdict swept-budget pass "an end user's one-request budget: $spent_first, then $spent_second; after the sweep the same id: $spent_after"
 else
 	verdict swept-budget fail "an end user's one-request budget: $spent_first, then $spent_second; after the sweep the same id: $spent_after (want 200, 403 budget_exceeded, 403 budget_exceeded)"
+fi
+
+# --- visitor-address: two containers on the stack's network are two visitors at two addresses, and the edge
+# passes each one's on in X-Forwarded-For. With room for 3 new guests an hour per address, the first visitor
+# takes all 3 and the second asks for one. Without ADDRESS_HEADER the second is refused, which shows the probe
+# can tell; with deploy/README.md's "Behind a proxy" settings it is served. Recreating web leaves the counts
+# in the database, and the two rounds count under different addresses: the edge's, then the visitors' own.
+docker compose run -d --no-deps --name visitor-a --entrypoint sleep edge 900 > /dev/null
+docker compose run -d --no-deps --name visitor-b --entrypoint sleep edge 900 > /dev/null
+# mints VISITOR N: N cookie-less conversations through the edge; prints their HTTP statuses.
+mints() {
+	for _ in $(seq 1 "$2"); do
+		docker exec "$1" curl -s -o /dev/null -w '%{http_code} ' --max-time 20 -H "origin: $EDGE" \
+			-H 'content-type: application/json' -d "{\"model\":\"$model\"}" http://edge:8080/conversation || true
+	done
+}
+echo "GUEST_SESSIONS_PER_HOUR_PER_IP=3" >> .env
+docker compose up -d --wait --wait-timeout 300 web
+shared_a=$(mints visitor-a 4)
+shared_b=$(mints visitor-b 1)
+warned=$(docker compose logs --no-color web 2>/dev/null | grep -c 'ADDRESS_HEADER is unset' || true)
+# The README's lines, read from it, so a change there is what this runs.
+sed -n '/^## Behind a proxy$/,/^## /p' README.md | grep -E '^(ADDRESS_HEADER|XFF_DEPTH)=' >> .env
+docker compose up -d --wait --wait-timeout 300 web
+own_a=$(mints visitor-a 4)
+own_b=$(mints visitor-b 1)
+docker rm -f visitor-a visitor-b > /dev/null
+if [[ "$shared_a" == *429* ]] && [ "$shared_b" = "429 " ] && [ "$warned" = 1 ] &&
+	[ "$own_a" = "200 200 200 429 " ] && [ "$own_b" = "200 " ]; then
+	verdict visitor-address pass "ADDRESS_HEADER unset: first visitor $shared_a, second $shared_b, $warned warning; with the README's settings: first $own_a, second $own_b"
+else
+	verdict visitor-address fail "ADDRESS_HEADER unset: first visitor $shared_a, second $shared_b, $warned warning(s); with the README's settings: first $own_a, second $own_b"
 fi
 
 [ "$failed" = 0 ] || fail "a probe was not refused where the stack says it is (PROBE lines above)"

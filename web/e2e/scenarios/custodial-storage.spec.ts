@@ -839,7 +839,7 @@ test(
 				page.getByText("Couldn't check this message"),
 				'the turn after the attachment was deleted was held as unchecked rather than answered'
 			).toHaveCount(0);
-			// Scenario runs replay recorded answers, so the wording is the harness's; what matters is that one came.
+			// A scenario run's answer can be the mock's, so the wording is not the claim; what matters is that one came.
 			await expect(
 				second,
 				'the turn after the attachment was deleted produced no answer'

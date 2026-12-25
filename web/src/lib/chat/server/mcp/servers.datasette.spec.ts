@@ -87,7 +87,7 @@ describe("a Datasette query in the trace", () => {
 			definition: { type: "function", function: { name: "datasette__execute_sql", parameters: { type: "object", properties: {} } } },
 		} as unknown as ServerTool;
 		const connect = async () => ({
-			tools: [{ name: "execute_sql", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } }],
+			tools: [{ name: "execute_sql", inputSchema: { type: "object" }, annotations: { readOnlyHint: true, openWorldHint: false } }],
 			openaiTools: [],
 			call: async () => ({ kind: "text" as const, text: rows }),
 			close: async () => {},

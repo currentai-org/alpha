@@ -323,9 +323,8 @@ export const account = pgTable(
 		accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
 		refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
 		scope: text("scope"),
-		// Unused: the email/password plugin (the only thing that ever populates this) is not enabled,
-		// because sign-in is passkey and email-OTP only, with no password. Kept because
-		// it's part of Better Auth's core account schema regardless of which plugins are active.
+		// The password hash, on the "credential" row only, written by Better Auth's email-and-password
+		// sign-in. Every write to the row moves updatedAt, which the signed-in-here cookie keys on.
 		password: text("password"),
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -454,6 +453,8 @@ export const member = pgTable(
 	(t) => [
 		index("member_organization_idx").on(t.organizationId),
 		index("member_user_idx").on(t.userId),
+		// Remove deletes one row by its id, so a second row for the same person would keep their access.
+		uniqueIndex("member_org_user_unique").on(t.organizationId, t.userId),
 	]
 );
 
@@ -842,7 +843,7 @@ export const safetyEvents = pgTable(
 		sessionId: text("session_id"),
 		// which gate fired: Coop child-safety, in-app prompt-injection, or Coop content policy.
 		kind: text("kind", {
-			enum: ["child_safety", "prompt_injection", "content_policy", "toxicity"],
+			enum: ["child_safety", "prompt_injection", "content_policy", "toxicity", "screen_unfinished"],
 		}).notNull(),
 		label: text("label"),
 		score: real("score"),
@@ -932,8 +933,9 @@ export type NewReportRow = typeof reports.$inferInsert;
 // ── contributions ("Get involved" capture) ──────────────────────────────────────
 // Public contribution write point — the single place "Stay informed" (subscribe) and
 // "Raise your hand" (contribute) submissions land. Written by saveContribution
-// (db/contributions.ts). Carries an `ip` column holding the pseudonymised client IP (see ipHash.ts),
-// so the per-IP daily cap is counted in the DB.
+// (db/contributions.ts). Carries an `ip_hash` column holding the pseudonymised client IP (see ipHash.ts),
+// so the per-IP daily cap is counted in the DB; the daily sweep (cleanup.ts) clears it once the cap's
+// 24-hour window has passed. Nothing written to a row ties it to a session or an account.
 export const contributions = pgTable(
 	"contributions",
 	{
@@ -952,7 +954,6 @@ export const contributions = pgTable(
 		detail: text("detail"),
 		/** Routing language tag (ISO 639-3, optional variety) of a `data_interest` row. */
 		language: text("language"),
-		userId: text("user_id"),
 		// Keyed HMAC of the client IP, never the raw IP (see db/ipHash.ts) — privacy-first per-IP
 		// daily-cap key. Honest column name so nothing downstream mistakes it for a raw address.
 		ipHash: text("ip_hash"),
@@ -1245,7 +1246,7 @@ export type NewAlertStateRow = typeof alertState.$inferInsert;
 //
 // Keyed on `userId` (the shadow `users.id`), not email. `userId` is the SAME identity space
 // every other per-user content table here keys on
-// (settings.userId, conversations.userId, messageEvents.userId, contributions.userId — all populated
+// (settings.userId, conversations.userId, messageEvents.userId — all populated
 // from `authCondition(locals)`/`locals.user._id.toString()`, never Better Auth's own `user.id`
 // directly, see the `user`/`users` split comment above). Email is a mutable attribute on the Better
 // Auth `user` row, not a stable identity, and — unlike every sibling table — this feature has no
@@ -1621,6 +1622,20 @@ export const ipPepper = pgTable(
 	(t) => [check("ip_pepper_single_row", sql`${t.id} = 1`)]
 );
 
+// ── first_sign_in (which account signed in first on this stack) ───────────────────────────
+// One row, written once (configuredAdmins.ts firstSignedIn): the account that first started a session
+// here, by any sign-in method. On a self-host with no mailer only that account may take admin from a
+// listed address, so deleting it hands the grant to nobody: the column goes null and the row stays.
+export const firstSignIn = pgTable(
+	"first_sign_in",
+	{
+		id: smallint("id").primaryKey().default(1),
+		userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [check("first_sign_in_single_row", sql`${t.id} = 1`)]
+);
+
 // ── memory_notes (a person's memory notes, Settings → Memory) ─────────────────────────────
 // Markdown the person writes, reads and edits. A turn loads the relevant ones before the request
 // (memory/loadNotes.ts), so the model never has to call a tool for them. `every_conversation` loads
@@ -1643,6 +1658,50 @@ export const memoryNotes = pgTable(
 );
 
 export type MemoryNoteRow = typeof memoryNotes.$inferSelect;
+
+// ── open_webui_import_ids (what an Open WebUI import made of each source row) ───────────────────
+// One row per Open WebUI person, chat, memory, note, share or folder an import wrote, naming the Alpha row it
+// became. It is how a rerun finds what it already wrote (a memory note's id is Alpha's own, so nothing
+// else could tell) and whether the source changed since, and how an old Open WebUI id is traced to its Alpha id. For a person (`kind` user)
+// `source_id` is their Open WebUI user id, which the model gateway keeps counting them by
+// (gatewayFallbackGate.ts). Ids only, never content. Cascades with the shadow users row; wipeUserData
+// also deletes these rows on Forget everything.
+export const openWebUiImportIds = pgTable(
+	"open_webui_import_ids",
+	{
+		kind: text("kind").$type<"user" | "chat" | "folder" | "memory" | "note" | "share">().notNull(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		sourceId: text("source_id").notNull(),
+		alphaId: text("alpha_id").notNull(),
+		// A hash of what was written from the source (a memory's text, a note's Markdown, a share's
+		// snapshot), so a rerun can tell a row edited in Open WebUI since from one that was not.
+		sourceHash: text("source_hash"),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [primaryKey({ columns: [t.kind, t.userId, t.sourceId] })]
+);
+
+export type OpenWebUiImportIdRow = typeof openWebUiImportIds.$inferSelect;
+
+// ── owner_public_keys (which public key each person's files and chats are sealed to) ──────────
+// A copy of the public halves of the keys in the file store, compared with it before anything is
+// sealed (storage/publicKeyRecords.ts). Public keys only: nothing here opens a file or a chat.
+export const ownerPublicKeys = pgTable(
+	"owner_public_keys",
+	{
+		// `users:<id>` or `guests:<session id>`, as the file store's folders. No foreign key: a guest has no
+		// users row, and a wipe deletes the row together with the key.
+		owner: text("owner").notNull(),
+		// `file` for the key the server makes, `history` for the one a person's browser makes.
+		purpose: text("purpose").$type<"file" | "history">().notNull(),
+		publicKey: text("public_key").notNull(),
+		recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [primaryKey({ columns: [t.owner, t.purpose] })]
+);
 
 // ── skills, skill_files (a person's skills, Settings → Skills) ───────────────────────────────
 // A skill in the Agent Skills format (shared/skillBundle.ts): SKILL.md kept as uploaded in `source`,

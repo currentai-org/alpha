@@ -27,9 +27,10 @@ wrote, which stay only for retention, migration and deletion.
 
 ## Why it's safe to run strangers' code
 
-- **Fail-closed sandbox.** By default (`AGENT_SANDBOX_BACKEND=e2b`) each conversation's code runs in its own
-  E2B microVM, and a deploy missing the E2B config refuses to boot. The docker backend reaches Docker only
-  through a socket proxy and starts each conversation's container unprivileged on a read-only root. The
+- **Fail-closed sandbox.** By default (`AGENT_SANDBOX_BACKEND=docker`) each conversation's code runs in its own
+  container: the backend reaches Docker only through a socket proxy and starts the container unprivileged on a
+  read-only root, and a deploy missing that config refuses to boot. With `AGENT_SANDBOX_BACKEND=e2b` it runs
+  in its own E2B microVM instead, and a deploy missing the E2B config refuses to boot. The
   host-local runner (`AGENT_SANDBOX_BACKEND=bwrap`) executes under `bwrap` with `$HOME`, the durable store,
   and the app source replaced by empty tmpfs. With the sandbox off, the service refuses to run code.
 - **No network for code** on every backend.
@@ -52,6 +53,20 @@ make test            # offline suite: pytest + coverage
   link to its hosts), and `aws/`, which stands the service up on EC2 beside the E2B hosts.
 - **`deploy/env/`** — the runtime settings (the `[env]` table) the AWS deploy renders each container's env
   from, plus Doppler.
+
+## Run code on E2B instead of Docker
+
+For a public install, where strangers' code should run in microVMs rather than containers on your own host, point
+the service at E2B: E2B's cloud, or your own install of E2B's open-source [infra](https://github.com/e2b-dev/infra).
+
+- `AGENT_SANDBOX_BACKEND=e2b`
+- `E2B_API_URL`: that E2B's API address, and `E2B_API_KEY`: a key for it. The service refuses to start without
+  either.
+- `E2B_TEMPLATE`: a template built from `deploy/e2b-template/`, which carries the guest libraries the tools use.
+  E2B's own `base` template lacks them.
+
+`api/sandbox_e2b.py` is the adapter, and `api/test_sandbox_backend_contract.py` holds it to the same contract as the
+Docker backend.
 
 ## Platform integration
 

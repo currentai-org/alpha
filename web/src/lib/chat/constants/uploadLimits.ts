@@ -132,6 +132,15 @@ export function myFilesFullMessage(): string {
 	return `Your files are full (${formatBytes(CUSTODIAL_MAX_TOTAL_BYTES_PER_USER)}). Delete a file in My files to attach this one.`;
 }
 
+/** The status of a send refused because its attachment could not be stored safely. Its own, so the client
+ *  says the reason on the composer, where the file was. */
+export const ATTACHMENT_NOT_STORED_STATUS = 424;
+
+/** The sentence for that refusal. */
+export function attachmentNotStoredMessage(): string {
+	return "Alpha couldn't store your attachment safely, so it was taken off. Attach it again later, or send your message without it.";
+}
+
 /** What My files can still take: files and bytes under the account's limits. */
 export type MyFilesHeadroom = { files: number; bytes: number };
 

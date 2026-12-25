@@ -3,11 +3,7 @@
 import { test, expect, type Locator, type Page, type Response } from './helpers/test';
 import { chatEntry } from './helpers/chatEntry';
 import { composerHydrated } from './helpers/composer';
-import {
-	installFaultInjectionHeader,
-	installCannedReplies,
-	installModelReplay
-} from './helpers/faultInjection';
+import { installFaultInjectionHeader, installCannedReplies } from './helpers/faultInjection';
 import { journeyStep } from './helpers/journeyStep';
 import { holdForRecording } from './helpers/recording';
 import { startChattingPastWelcome } from './helpers/welcome';
@@ -379,9 +375,8 @@ test(
 		});
 
 		await page.goto(chatEntry(), { waitUntil: 'commit' });
-		// X-ray's components come from what answered, so this needs a model's answer: a canned reply names
-		// none. Recorded, so it costs no model call once harvested.
-		await installModelReplay(page);
+		// X-ray's components come from what answered, so this turn takes a model's answer, not a canned
+		// reply, which names none.
 
 		const composer = page.getByLabel('Message AI Potluck');
 		await composer.click({ timeout: 30_000 });

@@ -66,6 +66,9 @@ export type Message = Partial<Timestamps> & {
 		backend?: string;
 		// The host the request was sent to. Absent on messages persisted before it shipped.
 		lane?: string;
+		// The picked model's id when a minor-version sibling answered for it (`model` names the sibling).
+		// The weak-spot and harness profiles applied were measured on this id, not on the sibling.
+		profilesMeasuredOn?: string;
 		// The Vercel region of the app server that ran the turn (`VERCEL_REGION`, e.g. "fra1").
 		// Absent off Vercel and on messages persisted before it shipped.
 		appRegion?: string;
@@ -253,6 +256,9 @@ export type Message = Partial<Timestamps> & {
 		// The input screen could not run (fail-closed UNKNOWN): the turn was held back unchecked and
 		// nothing was flagged. The badge reads "not checked" rather than naming a classifier.
 		unscreened?: boolean;
+		// A self-host's configured screen did not finish on this turn and the turn was answered
+		// unchecked (failed open). The answer says so. Absent when the operator runs no screen.
+		screenUnfinished?: boolean;
 		// A self-harm rule declined this turn, so it carries crisis support: the Support resources card
 		// shows with it whatever words tripped the rule.
 		support?: boolean;
@@ -457,16 +463,6 @@ export type Message = Partial<Timestamps> & {
 		sourceCount: number;
 	};
 
-	// What groundcheck (groundcheckStage.ts) did to this answer, so the provenance trace can
-	// tell a check that removed claims from one that passed it and one that never ran. Absent when the
-	// check never applied (flag off, nothing retrieved, a decline, a cut-off answer). A sourced answer
-	// that skipped it for code-rendered numbers or a guard's rewrite carries "stood-down".
-	groundcheckNotice?: {
-		outcome: GroundcheckOutcome;
-		/** Claims deleted on a `revised` or `emptied` answer. Absent on answers stamped earlier. */
-		removed?: number;
-	};
-
 	// Independent cross-checks the user opted into, in the order they were requested
 	// (second opinion, then third, …). Each is ANOTHER open model's take on the same
 	// question — neutral triangulation so the user can compare, never a synthesized
@@ -483,6 +479,9 @@ export type Message = Partial<Timestamps> & {
 		 *  when the call reported neither, and then the take says so rather than naming a planned host. */
 		backend?: string;
 		provider?: string;
+		/** The id the call ran under when it differs from `model`: a listed sibling standing in for an
+		 *  allowlisted id the gateway no longer lists. Absent when the model answered under its own id. */
+		servedModel?: string;
 	}[];
 
 	// Panelists the panel listed that gave no take (empty, failed, or still running at the deadline), so a
@@ -570,19 +569,6 @@ export interface AssistedBy {
 	provider?: string;
 	backend?: string;
 }
-
-/** How a groundcheck run ended (groundcheck.ts). "revised" and "emptied" changed the answer; "clean"
- *  and "kept" checked it and left it; the rest never finished a check, so the answer shipped as written. */
-export type GroundcheckOutcome =
-	| "clean"
-	| "revised"
-	| "emptied"
-	| "kept"
-	| "truncated"
-	| "too-many"
-	| "detect-failed"
-	| "revise-failed"
-	| "stood-down";
 
 /** A memory note one turn loaded, as the note under the answer names it (memory/loadNotes.ts). */
 export type LoadedMemoryNote = { id: string; title: string; reason: "every-conversation" | "matched"; matched?: string[] };

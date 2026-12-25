@@ -1,0 +1,13 @@
+diff --git a/web/src/lib/chat/server/accountUsage.ts b/web/src/lib/chat/server/accountUsage.ts
+index 3121d937..0f274569 100644
+--- a/web/src/lib/chat/server/accountUsage.ts
++++ b/web/src/lib/chat/server/accountUsage.ts
+@@ -39,7 +39,7 @@ export type AccountUsage = {
+ export async function getAccountUsage(locals: App.Locals): Promise<AccountUsage> {
+ 	const scope: SQL | undefined = locals.user
+ 		? eq(conversations.userId, String(locals.user._id))
+-		: and(eq(conversations.sessionId, locals.sessionId), isNull(conversations.userId));
++		: eq(conversations.sessionId, locals.sessionId);
+ 
+ 	// A sealed message stores `content` empty and its length as `chars`; a plaintext one has
+ 	// no `chars`, so its `content` is measured.

@@ -174,8 +174,8 @@ test(
 		const conversationId = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1];
 		if (!conversationId) throw new Error(`could not read a conversation id out of ${page.url()}`);
 
-		// What the answer says is not the claim: a PR run replays a recording or a mock answer, so the text
-		// is a model's on a record run and a mock's otherwise. The claim is that the turn answered at all.
+		// What the answer says is not the claim: a PR run's answer can be a mock's, so the text
+		// is not a model's on every run. The claim is that the turn answered at all.
 		await journeyStep(page, 'F2', 3, async () => {
 			await expect
 				.poll(

@@ -1,0 +1,27 @@
+{{- if .Values.web.autoscaling.enabled -}}
+# Web's replica count follows its CPU, between minReplicas and maxReplicas. With this on, the Deployment names no
+# replica count, so an upgrade never resets what the autoscaler chose. Needs the metrics server (EKS: the
+# metrics-server add-on).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "alpha.fullname" . }}-web
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "alpha.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "alpha.fullname" . }}-web
+  minReplicas: {{ .Values.web.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.web.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.web.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}

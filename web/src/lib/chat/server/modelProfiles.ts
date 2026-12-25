@@ -54,8 +54,8 @@ export function splitWireId(wireId: string): { model: string; provider: string |
 	return { model: wireId.slice(0, at), provider: wireId.slice(at + 1).toLowerCase() || undefined };
 }
 
-/** The profile key the installation's own gateway (DEPLOYMENT.gatewayHost) is recorded under, so the
- *  committed file names no host of ours. */
+/** The profile key the installation's own gateway (DEPLOYMENT.gatewayHost, or a host in gatewayAliases
+ *  that reaches it) is recorded under, so the committed file names no host of ours. */
 export const INSTALLATION_GATEWAY_KEY = "gateway:installation-gateway";
 
 /** The profile key for a host that is not the HF router: the probe records those as `gateway:<host>`,
@@ -63,7 +63,8 @@ export const INSTALLATION_GATEWAY_KEY = "gateway:installation-gateway";
 function gatewayProvider(baseURL: string | undefined): string | undefined {
 	try {
 		const host = new URL(baseURL ?? "").hostname.toLowerCase().replace(/\.$/, "");
-		if (host && host === DEPLOYMENT.gatewayHost?.toLowerCase()) return INSTALLATION_GATEWAY_KEY;
+		const gateway = [DEPLOYMENT.gatewayHost, ...(DEPLOYMENT.gatewayAliases ?? [])].map((h) => h?.toLowerCase());
+		if (host && gateway.includes(host)) return INSTALLATION_GATEWAY_KEY;
 		return host ? `gateway:${host}` : undefined;
 	} catch {
 		return undefined;
@@ -155,7 +156,8 @@ const EFFORT_ORDER: readonly Effort[] = ["none", "minimal", "low", "medium", "hi
  * for "none" on a model that rejects it gets the lowest effort the model does accept, instead of a
  * 400: gpt-oss-120b has no off switch and refuses "none". With no provider on the wire id
  * the router picks one, so the rows for every measured provider are consulted and "none" is replaced
- * only when all of them reject it. A model with no rows gets `wanted` unchanged.
+ * only when all of them reject it. An effort above every one the pair accepts becomes its highest.
+ * A model with no rows gets `wanted` unchanged.
  */
 export function acceptedEffort(
 	wireModelId: string,
@@ -171,5 +173,5 @@ export function acceptedEffort(
 	if (wanted === "none" && !rows.every((r) => r.effortNoneRejected)) return wanted;
 	const accepted = EFFORT_ORDER.filter((e) => rows.every((r) => r.efforts.includes(e)));
 	const above = accepted.find((e) => EFFORT_ORDER.indexOf(e) >= EFFORT_ORDER.indexOf(wanted));
-	return above ?? accepted[0] ?? wanted;
+	return above ?? accepted.at(-1) ?? wanted;
 }

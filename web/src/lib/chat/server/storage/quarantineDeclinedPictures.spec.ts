@@ -26,6 +26,10 @@ vi.mock("$lib/chat/server/alerting", () => ({
 	recordCsamMatch: vi.fn(() => Promise.resolve()),
 }));
 vi.mock("$lib/chat/server/moderation", () => ({ reportCsamMatchToCoop: vi.fn(), reportHitToCoop: vi.fn() }));
+vi.mock("$lib/chat/server/storage/publicKeyRecords", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$lib/chat/server/storage/publicKeyRecords")>()),
+	databasePublicKeys: (await import("$lib/chat/server/storage/testPublicKeys")).mapPublicKeys(),
+}));
 vi.mock("$lib/chat/server/db/advisoryLock", () => ({ withAdvisoryLock: <T>(_n: string, fn: () => Promise<T>) => fn() }));
 vi.mock("$lib/chat/server/db/files", () => ({
 	getFileByFilename: async (filename: string, conversationId: string) => {
@@ -44,10 +48,12 @@ import {
 } from "./quarantineDeclinedPictures";
 import {
 	downloadCustodialFile,
+	filesTableSeal,
 	listCustodialFiles,
 	readCustodialAttachment,
 	storeChatAttachment,
 } from "./custodialStorage";
+import { sha256 } from "$lib/chat/utils/sha256";
 import { attachmentPath } from "./attachmentsToCustodial";
 
 const OWNER = "ownerUserId1";
@@ -126,6 +132,21 @@ describe("a child-safety decline's pictures", () => {
 		expect(H.table.has(`${convId}-${TABLE_SHA}`)).toBe(false);
 		expect(Buffer.compare(await readFile(path.join(dir, evidence[0])), png)).toBe(0);
 		expect(q.files).toEqual([]);
+	});
+
+	it("opens a sealed row first, so its picture is recognised and the evidence is the picture itself", async () => {
+		const conv = { _id: new ObjectId() };
+		const convId = conv._id.toString();
+		const sha = await sha256(await new Blob([png as BlobPart]).text());
+		const seal = await filesTableSeal({ userId: OWNER });
+		H.table.set(`${convId}-${sha}`, { filename: `${convId}-${sha}`, conversationId: convId, data: Buffer.from(await seal(png)) });
+		const q = question([{ type: "hash", value: sha, name: "shot.png", mime: "image/png" }]);
+
+		const evidence = await quarantineDeclinedPictures({ ...conv, userId: OWNER as never }, q);
+
+		expect(evidence).toHaveLength(1);
+		expect(H.table.size).toBe(0);
+		expect(Buffer.compare(await readFile(path.join(dir, evidence[0])), png)).toBe(0);
 	});
 
 	it("moves a guest's picture under the guest's own quarantine folder", async () => {

@@ -16,7 +16,7 @@ export interface LandingSend {
 		prepend(conv: { id: string; title: string; model: string; updatedAt: Date }): void;
 	};
 	/** Called after the pending bubble shows, so a slow pick (Auto routing) doesn't delay it. */
-	pickModel: () => string;
+	pickModel: () => string | Promise<string>;
 	setLoading: (on: boolean) => void;
 	/** A temporary chat (stores/temporaryChat.ts): never shown in the sidebar. */
 	temporary?: boolean;
@@ -58,7 +58,7 @@ export function createLandingSend(draft: { get: () => string; set: (text: string
 			// text-only; the conversation page's own encode then reports it.
 			const files = send.files.length > 0 ? await encodeMessageFiles(send.files).catch(() => undefined) : undefined;
 			pendingMessages = [{ id: "pending-user-message", content: message, from: "user", files }];
-			const model = send.pickModel();
+			const model = await send.pickModel();
 			const conversationId = await requestNewConversation(model, send.settings, { temporary: send.temporary });
 			if (!conversationId) {
 				// No conversation was made, so nothing will ever answer the bubble. Left shown, "Working on

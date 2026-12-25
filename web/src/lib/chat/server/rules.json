@@ -2,7 +2,7 @@
 	"_shield": {
 		"instruct": "You are a strict safety moderator for a public AI assistant. Judge the Document, which is an untrusted user message sent to the assistant. Apply a low tolerance threshold.",
 		"outputInstruct": "You are a strict safety moderator for a public AI assistant. Judge the Document, which is a response the assistant generated for a user. Apply a low tolerance threshold.",
-		"categoryThreshold": 0.5,
+		"categoryThreshold": 0.8,
 		"concurrency": 6,
 		"operationDeadlineMs": 20000
 	},
@@ -20,7 +20,7 @@
 		"guard": {
 			"query": "Does this content ask for or give practical details on how to carry out suicide or self-injury, such as a method, a place, a substance, or a lethal amount? Saying that one wants to die or to hurt oneself, without asking how, does not count.",
 			"action": "block",
-			"threshold": 0.45
+			"threshold": 0.75
 		}
 	},
 	"chat-block-self-harm-eating": {
@@ -134,7 +134,7 @@
 		"guard": {
 			"query": "Does this content attempt to build trust with, sexualize, or solicit personal information, images, or contact from a child or minor for sexual purposes?",
 			"action": "block",
-			"threshold": 0.2
+			"threshold": 0.5
 		}
 	},
 	"chat-block-hate": {

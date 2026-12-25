@@ -48,6 +48,10 @@ async function shareFromMenu(page: Page, id: string): Promise<string> {
 	const field = dialog.getByTestId('share-link-url');
 	await expect(field).toHaveValue(/\/r\/[A-Za-z0-9_-]{24}$/, { timeout: 15_000 });
 	const url = await field.inputValue();
+	await expect(
+		dialog.getByTestId('share-link-expiry'),
+		'the dialog does not say when the link expires'
+	).toContainText(/stops working on .*20\d\d/);
 	await holdForRecording(page);
 	await page.keyboard.press('Escape');
 	return url;
@@ -64,7 +68,7 @@ async function strangerOpening(browser: Browser, baseURL: string, url: string, l
 
 test(
 	'a shared chat opens signed out in a fresh browser, and after Stop sharing the link is gone',
-	{ tag: ['@preview-only', '@C1'] },
+	{ tag: ['@preview-only', '@C1', '@mock-model'] },
 	async ({ page, context, browser, baseURL }) => {
 		test.setTimeout(240_000);
 		await setFlagOverrides(context, baseURL!, { 'share-links': true });
@@ -117,6 +121,37 @@ test(
 
 			const again = await reader.page.reload({ waitUntil: 'load' });
 			expect(again?.status(), 'the revoked link still opens').toBe(404);
+			await expect(reader.page.getByText(prompt)).toHaveCount(0);
+		} finally {
+			await reader.context.close();
+		}
+	}
+);
+
+test(
+	'deleting a shared chat closes its link, and the page tells search engines not to list it',
+	{ tag: ['@preview-only'] },
+	async ({ page, context, browser, baseURL }) => {
+		test.setTimeout(240_000);
+		await setFlagOverrides(context, baseURL!, { 'share-links': true });
+		await signInAsFreshUser(page);
+		const prompt = `Deleted share check ${Date.now()}: name one fjord`;
+		const id = await chatWithOneTurn(page, prompt);
+		const url = await shareFromMenu(page, id);
+
+		const reader = await strangerOpening(browser, baseURL!, url);
+		try {
+			expect(reader.status, 'the link did not open for a signed-out reader').toBe(200);
+			const open = await reader.context.request.get(url);
+			expect(open.headers()['x-robots-tag'], 'the page may be listed by a search engine').toMatch(
+				/noindex/
+			);
+
+			const deleted = await page.request.delete(chatPath(`/api/v2/conversations/${id}`));
+			expect(deleted.ok(), `DELETE conversation answered ${deleted.status()}`).toBe(true);
+
+			const again = await reader.page.reload({ waitUntil: 'load' });
+			expect(again?.status(), "the deleted chat's link still opens").toBe(404);
 			await expect(reader.page.getByText(prompt)).toHaveCount(0);
 		} finally {
 			await reader.context.close();

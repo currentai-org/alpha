@@ -150,6 +150,8 @@ export const SELF_HOST_CONDITIONS = {
 	/** CSAM_SCAN=off on a set, non-hosted edition (csamScan.ts, csamScanOptedOut). */
 	"csam-scan-opted-out": (names: string) =>
 		`\`CSAM_SCAN=off\` (with \`ALPHA_EDITION\` set to something other than \`hosted\`) stands in for ${names}`,
+	/** AGENT_SERVICE_KEY set: the app mints its own agent service token (agentService.ts). */
+	"agent-service-key-set": (names: string) => `\`AGENT_SERVICE_KEY\` stands in for ${names}`,
 } as const;
 
 export type FlagSelfHostCondition = keyof typeof SELF_HOST_CONDITIONS;
@@ -395,19 +397,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		whenAbsent: "OFF — only the guard's English distress rules stamp the card",
 		ticket: "CUR-4093",
 	},
-	{
-		key: "groundcheck",
-		scope: "account",
-		codeDefault: "off",
-		selfHost: "off",
-		class: "fix",
-		owner: "chat",
-		expires: "2026-12-31",
-		gates:
-			"deleting claims a grounded answer makes that its sources do not support: the groundcheck detector marks them, a TASK_MODEL call proposes deletions, and code keeps only pure word deletions (groundcheck.ts, called from honestyStream.ts). Production waits on CUR-2556",
-		whenAbsent: "OFF — a grounded answer ships with whatever unsourced claims the model added",
-		ticket: "CUR-2555",
-	},
+
 	{
 		key: "conversation-titles",
 		scope: "account",
@@ -418,7 +408,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		gates:
 			"the model-generated conversation title, one extra call on the first clean turn (conversationTitles.ts, read from textGeneration/title.ts)",
 		whenAbsent:
-			"OFF, unconditionally (CUR-891) — the LLM_SUMMARIZATION mirror only ever mattered for the narrow cold-start window before a first successful PostHog poll, and failing closed there is the safer default",
+			"OFF, also in the cold-start window before a first successful PostHog poll (CUR-891)",
 		ticket: "CUR-258",
 	},
 	{
@@ -750,11 +740,11 @@ export const FLAG_KEYS = defineFlagKeys([
 		scope: "account",
 		specs: { on: "chatgpt-import.spec.ts", off: "chatgpt-import.spec.ts" },
 		codeDefault: "off",
-		selfHost: "off",
+		selfHost: "on",
 		class: "feature",
 		owner: "chat",
 		gates:
-			"the account page's \"Bring your conversations from ChatGPT\" row and its upload route, routes/chat/api/v2/import/chatgpt (readChatGptExport.ts): a ChatGPT data export, with the conversations the person ticked and the details they removed, written into the signed-in account through the Open WebUI importer. Imported history is stored unscreened, so this stays off in production until imported history is screened",
+			"the account page's \"Bring your conversations from ChatGPT\" row and its upload route, routes/chat/api/v2/import/chatgpt (readChatGptExport.ts): a ChatGPT data export, with the conversations the person ticked and the details they removed, written into the signed-in account through the Open WebUI importer. Imported history is stored unscreened, so this stays off in production until imported history is screened. On for a self-host, whose operator can turn it off with ALPHA_FLAGS",
 		whenAbsent: "no row and a 404 from the route. Off when PostHog is unreachable",
 		ticket: "CUR-5311",
 	},
@@ -763,11 +753,11 @@ export const FLAG_KEYS = defineFlagKeys([
 		scope: "account",
 		specs: { on: "claude-import.spec.ts", off: "claude-import.spec.ts" },
 		codeDefault: "off",
-		selfHost: "off",
+		selfHost: "on",
 		class: "feature",
 		owner: "chat",
 		gates:
-			"the account page's \"Bring your conversations from Claude\" row and its upload route, routes/chat/api/v2/import/claude (readClaudeExport.ts): a Claude.ai data export written into the signed-in account through the Open WebUI importer. Imported history is stored unscreened, so this stays off in production until imported history is screened",
+			"the account page's \"Bring your conversations from Claude\" row and its upload route, routes/chat/api/v2/import/claude (readClaudeExport.ts): a Claude.ai data export written into the signed-in account through the Open WebUI importer. Imported history is stored unscreened, so this stays off in production until imported history is screened. On for a self-host, whose operator can turn it off with ALPHA_FLAGS",
 		whenAbsent: "no row and a 404 from the route. Off when PostHog is unreachable",
 		ticket: "CUR-5483",
 	},
@@ -846,21 +836,6 @@ export const FLAG_KEYS = defineFlagKeys([
 		ticket: "CUR-3235",
 	},
 	{
-		key: "document-text-only",
-		// Per account, and read only where `document-attachments` does not select the account.
-		scope: "account",
-		specs: { on: "document-attachments.spec.ts", off: "document-attachments.spec.ts" },
-		codeDefault: "off",
-		selfHost: "off",
-		class: "feature",
-		owner: "chat",
-		gates:
-			"the text-only workaround while pictures in documents cannot be scanned for everyone: a PDF or DOCX from an account outside document-attachments is read for its text in parseRequest.ts, and only a .txt of that text is stored; the original bytes and its pictures are never stored (storage/documentTextOnly.ts)",
-		whenAbsent:
-			"dark — a PDF or DOCX from an account outside document-attachments is refused unopened, as before",
-		ticket: "CUR-987",
-	},
-	{
 		key: "folkways-adapter",
 		scope: "deployment",
 		codeDefault: "env",
@@ -897,7 +872,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		selfHost: "on",
 		owner: "chat",
 		gates:
-			"whether the tools of the operator-configured MCP servers (MCP_SERVERS, mcp/servers.ts), and of servers a signed-in person added in Settings → Connectors (CUR-4016), are offered on a chat turn: in the tool loop for a model that calls tools, through the router pre-pass otherwise. A tool not marked readOnlyHint runs only after the person allows it",
+			"whether the tools of the operator-configured MCP servers (MCP_SERVERS, mcp/servers.ts), and of servers a signed-in person added in Settings → Connectors (CUR-4016), are offered on a chat turn: in the tool loop for a model that calls tools, through the router pre-pass otherwise. A tool not marked readOnlyHint and openWorldHint: false runs only after the person allows it",
 		whenAbsent:
 			"no configured server is contacted and no tool of theirs is offered",
 		ticket: "CUR-3026",
@@ -941,7 +916,10 @@ export const FLAG_KEYS = defineFlagKeys([
 		scope: "account",
 		class: "feature",
 		codeDefault: "on",
-		selfHost: { onWhenEnv: ["SANDBOX_URL", "AGENT_SERVICE_TOKEN"] },
+		selfHost: {
+			onWhenEnv: ["SANDBOX_URL", "AGENT_SERVICE_TOKEN"],
+			satisfiedBy: { AGENT_SERVICE_TOKEN: "agent-service-key-set" },
+		},
 		owner: "chat",
 		gates:
 			"whether a native chat turn gets the conversation's sandbox as MCP tools (sandbox__run_code, run_command, read_file, write_file, write_table, list_files; mcp/sandboxServer.ts), served by the sandbox service at /mcp/ with no network. They run without a confirmation card unless the person set one to ask or never in Settings → Connectors",
@@ -1027,23 +1005,7 @@ export const FLAG_KEYS = defineFlagKeys([
 			"today's wording, \"Answer concisely by default … not a long essay\", which a model can quote back verbatim when it refuses a long-guide request. Enabling it in production is CUR-2127",
 		ticket: "CUR-2126",
 	},
-	{
-		key: "cms-snapshot-seed",
-		scope: "deployment",
-		class: "fix",
-		codeDefault: "off",
-		selfHost: "off",
-		owner: "site",
-		expires: "2026-12-31",
-		gates:
-			"whether a page read the cache has no value for serves the build-time CMS snapshot at once and fetches the live CMS in the background (payload/cached-client.ts, cms-snapshot.json)",
-		// A cold instance has not polled PostHog yet, so this reads its fallback exactly when it matters
-		// most. The deadline in swrFetch is what bounds a cold render either way; this flag only removes
-		// the wait up to it on an instance that has polled.
-		whenAbsent:
-			"a missed read waits on the live CMS for up to the 1s deadline, then gets the snapshot or the last cached value. Enabling it in production is CUR-2248",
-		ticket: "CUR-2099",
-	},
+
 	{
 		key: "auto-routing",
 		scope: "account",
@@ -1129,7 +1091,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		scope: "account",
 		specs: { on: "skills.spec.ts" },
 		codeDefault: "off",
-		selfHost: "off",
+		selfHost: "on",
 		class: "feature",
 		owner: "chat",
 		gates:
@@ -1170,11 +1132,11 @@ export const FLAG_KEYS = defineFlagKeys([
 		scope: "account",
 		specs: { on: "share-link.spec.ts", off: "share-link.spec.ts" },
 		codeDefault: "off",
-		selfHost: "off",
+		selfHost: "on",
 		class: "feature",
 		owner: "chat",
 		gates:
-			"read-only share links (shareLinksGate.ts): the \"Share chat\" row in a conversation's menu, the share API (api/v2/conversations/[id]/share, api/v2/shares), the Shared links list in Settings → Data & privacy, and the signed-out viewer at /r/<id>, which reads the deployment snapshot (CUR-2632)",
+			"read-only share links (shareLinksGate.ts): the \"Share chat\" row in a conversation's menu, the share API (api/v2/conversations/[id]/share, api/v2/shares), the Shared links list in Settings → Data & privacy, the signed-out viewer at /r/<id>, which reads the deployment snapshot, and the redirect from an imported Open WebUI /s/<id> to it (CUR-2632). A link expires after SHARE_LINK_DAYS",
 		whenAbsent:
 			"dark: no Share chat row, the share API and the viewer answer 404, and existing links stop opening until it is back on. Production enable: CUR-4882",
 		ticket: "CUR-2632",
@@ -1188,7 +1150,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		class: "feature",
 		owner: "chat",
 		gates:
-			"enrolling and unlocking the conversation-history key in the browser (historyKeyGate.ts, the browser-key stage of history sealing): a guest's silent device key on the first turn, the signed-in recovery step (recovery key, passkey where PRF works, or accepting loss), the unlock prompt in a browser with no device key, and Settings → Account → Your key. Withheld, with an error logged, on a deployment with no custodial storage",
+			"enrolling and unlocking the conversation-history key in the browser (historyKeyGate.ts, the browser-key stage of history sealing): a guest's silent device key on the first turn, the signed-in recovery step (recovery key, passkey where PRF works, or accepting loss), the unlock prompt in a browser with no device key, and Settings → Account → Your key. Withheld, with an error logged, on a deployment with no custodial storage; making a new key is withheld too while `history-seal-writes` is off or no history MAC key is set",
 		whenAbsent:
 			"dark: no device key is made, no recovery step or unlock prompt shows, and Your key is not in Settings. Nothing is sealed before stage 3, so history reads as it does today. Production enable is its own ticket",
 		ticket: "CUR-4939",

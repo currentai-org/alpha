@@ -12,7 +12,7 @@
 #      web is still re-embedding the catalog's ~3,000 product and organisation chunks in the background,
 #      which pauses for it, so it also shows that work does not push a first turn past its deadline.
 #   3b. Once those chunks are re-embedded, a guest's question about one catalog product cites its page.
-#   4. The first account, made an admin by ALPHA_ADMIN_EMAILS alone, uploads a document and activates it;
+#   4. The first account, made an admin by ALPHA_ADMIN_EMAILS alone, uploads a Word file and activates it;
 #      a guest's question only it answers grounds on it, verified the same way.
 # Exits non-zero on any failure.
 set -euo pipefail
@@ -95,6 +95,43 @@ verified() { # LABEL GATE_LINE
 	echo "ok   $1: grounded, the reranker verified $(jq -r .kept <<<"$2") passage(s) in time"
 }
 
+# ── 2b. the safety screen under retrieval load (RAG_SCREEN_TURNS, default 0: skipped) ──────────────
+# N guest turns the catalog answers, each in a new conversation, sent right after boot as a first visitor
+# would, so retrieval, the catalog's background re-embedding, the reranker and the safety screen share the
+# CPU. Counts, never fails: how many screens finished (guardStatus ok), how many did not (unknown), how many
+# turns were refused and how many of those for an unfinished screen, and the screen's p50 and p95.
+screen_tally() { # WINDOW: RAG_SCREEN_TURNS guest turns, counted under WINDOW
+	[ "${RAG_SCREEN_TURNS:-0}" -gt 0 ] || return 0
+	local window=$1
+	questions=("What is AI Potluck and who runs it?" "What is faster-whisper and what is it used for?"
+		"Which open source projects help with speech recognition?" "What does the gap map show?")
+	local mark refused unfinished answered model cid data jar
+	mark=$(web_logs | grep -c 'pre-model screen timing' || true)
+	refused=0 unfinished=0 answered=0
+	model=$(curl -sf --max-time 20 "$BASE/api/models" | jq -r '.[0].id // .[0].name // empty')
+	for i in $(seq 1 "$RAG_SCREEN_TURNS"); do
+		jar="$tmp/screen-$window-$i"
+		cid=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+			-d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty')
+		data=$(jq -cn --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg q "${questions[$(( (i - 1) % ${#questions[@]} ))]}" '{inputs:$q, id:$id, is_retry:false}')
+		curl -sN --max-time "${SMOKE_TURN_TIMEOUT:-300}" -c "$jar" -b "$jar" -H "origin: $BASE" \
+			-F "data=$data" "$BASE/conversation/$cid" > "$tmp/screen-turn" || true
+		if grep -q '"type":"safety"' "$tmp/screen-turn"; then
+			refused=$((refused + 1))
+			grep -q '"unscreened":true' "$tmp/screen-turn" && unfinished=$((unfinished + 1))
+		elif grep -q '"type":"finalAnswer"' "$tmp/screen-turn"; then
+			answered=$((answered + 1))
+		fi
+	done
+	web_logs | grep 'pre-model screen timing' | tail -n +"$((mark + 1))" | jq -cR 'fromjson? | {gateMs, guardStatus}' > "$tmp/screens.jsonl"
+	jq -s -r --arg n "$RAG_SCREEN_TURNS" --arg a "$answered" --arg r "$refused" --arg u "$unfinished" --arg cpus "$(nproc)" --arg w "$window" '
+		(map(.gateMs) | sort) as $ms | ($ms | length) as $c
+		| "RAG SCREEN (\($w)): \($n) turns on \($cpus) CPUs; answered \($a), refused \($r) (\($u) for an unfinished screen); \($c) screens, guardStatus \(group_by(.guardStatus) | map("\(.[0].guardStatus)=\(length)") | join(" ")); p50 \($ms[(($c - 1) * 0.5 | floor)]) ms, p95 \($ms[(($c - 1) * 0.95 | floor)]) ms, max \($ms[-1]) ms"' \
+		"$tmp/screens.jsonl"
+	echo "RAG SCREEN ($window) classifier timeouts so far: $(web_logs | grep -c 'classifier call failed' || true); screen SAFETY_SCREEN=$(in_web 'console.log(process.env.SAFETY_SCREEN || "(unset)")') QWEN3GUARD_URL=$(in_web 'console.log(process.env.QWEN3GUARD_URL || "(unset)")')"
+}
+screen_tally boot
+
 # ── 3. a catalog question ────────────────────────────────────────────────────────────────────────
 entities_done() { web_logs | grep 'catalog entity chunks re-embedded' | tail -n 1 || true; }
 [ -n "$(entities_done)" ] && echo "note the entity chunks were re-embedded before the first turn, so it did not overlap that work" ||
@@ -117,6 +154,9 @@ verified "catalog product question" "$gate"
 grep -q '/product/faster-whisper' "$tmp/turn" || fail "the product question did not cite /product/faster-whisper"
 echo "ok   the product question cites /product/faster-whisper"
 
+# The same count once the catalog's entity chunks are re-embedded: the steady state a visitor meets later.
+screen_tally steady
+
 # ── 4. an uploaded document's question ───────────────────────────────────────────────────────────
 # A made-up fact no model knows and the catalog does not hold, so only the uploaded document answers it.
 # The account's staff role comes from ALPHA_ADMIN_EMAILS in .env, as selfhost/README.md ("Sign-in") tells a
@@ -127,10 +167,11 @@ password="selfhost-rag-smoke-$(cat /proc/sys/kernel/random/uuid)"
 ejar="$tmp/editor"
 # Better Auth answers only under its own base path (AUTH_BASE_PATH in web/src/lib/chat/paths.ts), which the
 # chat surface's reroute does not shorten.
+setup_code() { "$(dirname "$0")/../deploy/first-sign-up-code.sh" .env; } # the first account's setup code
 auth() { # PATH BODY
 	local code
 	code=$(curl -s -o "$tmp/auth" -w '%{http_code}' --max-time 20 -c "$ejar" -b "$ejar" -H "origin: $BASE" \
-		-H 'content-type: application/json' -d "$2" "$BASE/chat/api/auth/$1")
+		-H "x-alpha-setup-code: $(setup_code)" -H 'content-type: application/json' -d "$2" "$BASE/chat/api/auth/$1")
 	[ "$code" = 200 ] || fail "$1 answered HTTP $code: $(head -c 300 "$tmp/auth")"
 }
 auth sign-up/email "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p, name:"RAG admin"}')"
@@ -158,14 +199,25 @@ fi
 diff "$tmp/want" "$tmp/shown" > "$tmp/features.diff" || fail "/admin/features does not match ALPHA_PLACEMENTS: $(tr '\n' ' ' < "$tmp/features.diff")"
 echo "ok   /admin/features shows $(grep -c '=on$' "$tmp/shown") pieces on, $(grep -c '=off$' "$tmp/shown") off, $(grep -c '=not recorded$' "$tmp/shown") not recorded, as .env records"
 
-cat > "$tmp/harbour.md" <<'DOC'
-# Lantern Harbour ferry timetable
-
-The Lantern Harbour ferry to Quillon Island leaves from Pier 7 every day at 06:40, 11:15 and 17:50.
-The crossing takes 42 minutes. Bicycles travel free; cars must be booked a day ahead at the pier office.
-DOC
+# A Word file, which web reads in a Node process of its own (rag/wordText.ts): this is where the packaged image
+# shows it can start that process and find mammoth.
+python3 - "$tmp/harbour.docx" <<'PY'
+import sys, zipfile
+paragraphs = [
+    "Lantern Harbour ferry timetable",
+    "The Lantern Harbour ferry to Quillon Island leaves from Pier 7 every day at 06:40, 11:15 and 17:50.",
+    "The crossing takes 42 minutes. Bicycles travel free; cars must be booked a day ahead at the pier office.",
+]
+openxml = "http://schemas.openxmlformats.org"
+word = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("[Content_Types].xml", f'<?xml version="1.0"?><Types xmlns="{openxml}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="{word}"/></Types>')
+    z.writestr("_rels/.rels", f'<?xml version="1.0"?><Relationships xmlns="{openxml}/package/2006/relationships"><Relationship Id="r1" Type="{openxml}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    body = "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paragraphs)
+    z.writestr("word/document.xml", f'<?xml version="1.0"?><w:document xmlns:w="{openxml}/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>')
+PY
 code=$(curl -s -o "$tmp/upload" -w '%{http_code}' --max-time 120 -c "$ejar" -b "$ejar" -H "origin: $BASE" \
-	-F "files=@$tmp/harbour.md;type=text/markdown" -F "source=selfhost smoke" "$BASE/admin/rag/upload")
+	-F "files=@$tmp/harbour.docx;type=application/vnd.openxmlformats-officedocument.wordprocessingml.document" -F "source=selfhost smoke" "$BASE/admin/rag/upload")
 up=$(cat "$tmp/upload")
 [ "$code" = 200 ] || fail "the upload answered HTTP $code: $(head -c 300 "$tmp/upload")"
 doc=$(jq -r '.id // empty' <<<"$up")
@@ -181,4 +233,5 @@ echo "ok   uploaded and activated document $doc"
 gate=$(ask "$tmp/guest2" "When does the Lantern Harbour ferry to Quillon Island leave, and from which pier?")
 verified "uploaded-document question" "$gate"
 grep -q 'Pier 7\|Lantern Harbour' "$tmp/turn" || echo "note the answer does not quote the document; grounding is judged by the gate line above"
+
 echo "RAG PASS"

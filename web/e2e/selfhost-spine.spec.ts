@@ -27,7 +27,7 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { dismissWelcome, psql } from './selfhost-stack';
+import { dismissWelcome, psql, signUp } from './selfhost-stack';
 import { LARGE4_MODEL } from './scenarios/helpers/chatEntry';
 import { pinnedChatEntry } from './scenarios/helpers/servedModel';
 import { signInAsFreshUser } from './scenarios/helpers/session';
@@ -107,15 +107,10 @@ test(
 			if (hosted) {
 				await signInAsFreshUser(page);
 			} else {
-				const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-					headers: { 'Content-Type': 'application/json', Origin: base },
-					data: {
-						email: `spine-${randomUUID()}@example.org`,
-						password: 'deploy-spine-password',
-						name: ''
-					}
+				await signUp(context.request, base, {
+					email: `spine-${randomUUID()}@example.org`,
+					password: 'deploy-spine-password'
 				});
-				expect(signedUp.status(), 'sign-up answers 200').toBe(200);
 			}
 			await page.goto(hosted ? hostedEntry : '/', {
 				waitUntil: 'domcontentloaded'
@@ -270,6 +265,63 @@ test(
 				again.getByTestId('background-task-notice'),
 				'a finished task leaves no notice above the composer'
 			).toHaveCount(0);
+		} finally {
+			await context.close();
+		}
+	}
+);
+
+// A person asks for a chart in an ordinary chat turn, with no long task: the model draws it in the Docker
+// sandbox and the answer shows it as a picture that loads. In CI the PLOT-CHAT fixtures run the matplotlib
+// code; a live run asks in plain words. Hosted is left out: its demo runs no code (deploy-demo-no-code.sh).
+const PLOT_ASK = !live
+	? 'PLOT-CHAT: plot compound interest on 1,000 at 5% for 10 years'
+	: 'Plot how 1,000 grows over 10 years at 5% interest compounded yearly, and show me the chart.';
+
+test(
+	'a compound-interest chart asked for in a chat turn shows on the answer as a picture that loads',
+	{ tag: '@live-model' },
+	async ({ browser }) => {
+		test.skip(hosted, 'the hosted demo runs no code');
+		test.setTimeout(live ? 300_000 : 180_000);
+		const context = await browser.newContext({
+			baseURL: base,
+			viewport: { width: 1280, height: 900 }
+		});
+		try {
+			await signUp(context.request, base, {
+				email: `plot-${randomUUID()}@example.org`,
+				password: 'deploy-spine-password'
+			});
+			const page = await context.newPage();
+			await dismissWelcome(page);
+			await page.goto('/', { waitUntil: 'domcontentloaded' });
+			const composer = page.getByRole('textbox', { name: /^Message/ }).first();
+			await composer.click({ timeout: 60_000 });
+			await composer.fill(PLOT_ASK);
+			await composer.press('Enter');
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+
+			const answer = page.locator('[data-message-role="assistant"]').last();
+			if (!live) {
+				await expect(
+					answer.getByText('1,000 grows to 1,628.89'),
+					'the answer carries what the code computed'
+				).toBeVisible({ timeout: 90_000 });
+			}
+			const picture = answer.locator('img[src*="/agent-artifact/"]').first();
+			await expect(picture, 'the answer shows no picture of the chart').toBeVisible({
+				timeout: live ? 240_000 : 30_000
+			});
+			if (!live) {
+				await expect(picture).toHaveAttribute('src', /\/agent-artifact\/compound-interest\.png/);
+			}
+			await expect
+				.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth), {
+					timeout: 15_000,
+					message: 'the chart did not load: a broken image has no natural width'
+				})
+				.toBeGreaterThan(0);
 		} finally {
 			await context.close();
 		}

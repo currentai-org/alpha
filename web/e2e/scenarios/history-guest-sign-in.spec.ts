@@ -75,7 +75,10 @@ test(
 	{ tag: ['@preview-only'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(300_000);
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': true });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
 		await installCannedReplies(page);
 		const canary = `canary-${Date.now().toString(36)}-sedge-ferry`;
 		const id = await guestChat(page, canary);
@@ -100,7 +103,10 @@ test(
 		const other = await browser.newContext({ baseURL });
 		const recoveryKey = await (async () => {
 			try {
-				await setFlagOverrides(other, baseURL!, { 'history-key-enrollment': true });
+				await setFlagOverrides(other, baseURL!, {
+					'history-key-enrollment': true,
+					'history-seal-writes': true
+				});
 				const otherPage = await other.newPage();
 				const welcome = otherPage.getByRole('dialog', { name: 'Welcome to Alpha' });
 				await otherPage.addLocatorHandler(welcome, () => startChattingPastWelcome(welcome));
@@ -113,7 +119,10 @@ test(
 		})();
 
 		// This browser chats as a guest, then signs in to that account and unlocks it.
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': true });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
 		await installCannedReplies(page);
 		const canary = `canary-${Date.now().toString(36)}-alder-weir`;
 		const id = await guestChat(page, canary);

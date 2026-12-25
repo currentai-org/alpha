@@ -12,6 +12,7 @@
 	],
 	"modelRouterHost": "router.stg.example.test",
 	"gatewayHost": "gateway.example.test",
+	"gatewayAliases": ["gateway-proxy.example.test"],
 	"gatewayName": "Example Org's inference gateway",
 	"statusPageUrl": "https://status.example.test",
 	"userAgent": "example.test",

@@ -23,6 +23,14 @@ pricing:
 aliases:
   mistral-large-2610: aimock:mistral-large-2610
 
+# Otari contacts no server of its own: no update check, no feedback, no otari.ai platform link.
+update_check: false
+feedback_enabled: false
+platform_url: ""
+# Nor the daily catalog download from mozilla-ai.github.io: model details come from the catalog bundled with
+# Otari, and prices don't depend on it.
+models_dev_metadata: false
+
 budgets:
   per-person:
     max_budget: "${MONEY_CAP_USD}"

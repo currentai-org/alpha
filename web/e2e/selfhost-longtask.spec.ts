@@ -11,7 +11,7 @@
 import { test, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { dismissWelcome, psql } from './selfhost-stack';
+import { dismissWelcome, psql, signUp } from './selfhost-stack';
 
 const base = (process.env.SELFHOST_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 
@@ -31,15 +31,10 @@ test('a long task started in chat finishes after the tab is closed, and reopenin
 	});
 	try {
 		// The deploy stack signs people up with an email and a password, as the smoke before this does.
-		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-			headers: { 'Content-Type': 'application/json', Origin: base },
-			data: {
-				email: `longtask-${randomUUID()}@example.org`,
-				password: 'deploy-longtask-password',
-				name: ''
-			}
+		await signUp(context.request, base, {
+			email: `longtask-${randomUUID()}@example.org`,
+			password: 'deploy-longtask-password'
 		});
-		expect(signedUp.status(), 'sign-up answers 200').toBe(200);
 
 		const page = await context.newPage();
 		await dismissWelcome(page);
@@ -109,15 +104,10 @@ test('a long task started in chat finishes after the tab is closed, and reopenin
 async function parkATask(
 	context: BrowserContext
 ): Promise<{ conversationId: string; confirmId: string; cardOpenedAt: number }> {
-	const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-		headers: { 'Content-Type': 'application/json', Origin: base },
-		data: {
-			email: `longtask-ask-${randomUUID()}@example.org`,
-			password: 'deploy-longtask-password',
-			name: ''
-		}
+	await signUp(context.request, base, {
+		email: `longtask-ask-${randomUUID()}@example.org`,
+		password: 'deploy-longtask-password'
 	});
-	expect(signedUp.status(), 'sign-up answers 200').toBe(200);
 	const asked = await context.request.post('/settings', {
 		headers: { 'Content-Type': 'application/json', Origin: base },
 		data: { mcpToolPolicies: { sandbox__run_code: 'ask' } }
@@ -196,15 +186,10 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 		viewport: { width: 1280, height: 900 }
 	});
 	try {
-		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-			headers: { 'Content-Type': 'application/json', Origin: base },
-			data: {
-				email: `longtask-ask-${randomUUID()}@example.org`,
-				password: 'deploy-longtask-password',
-				name: ''
-			}
+		await signUp(context.request, base, {
+			email: `longtask-ask-${randomUUID()}@example.org`,
+			password: 'deploy-longtask-password'
 		});
-		expect(signedUp.status(), 'sign-up answers 200').toBe(200);
 		const asked = await context.request.post('/settings', {
 			headers: { 'Content-Type': 'application/json', Origin: base },
 			data: { mcpToolPolicies: { sandbox__run_code: 'ask' } }
@@ -475,15 +460,10 @@ test('a file the model writes in the Docker sandbox shows on the answer and down
 		acceptDownloads: true
 	});
 	try {
-		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-			headers: { 'Content-Type': 'application/json', Origin: base },
-			data: {
-				email: `handback-${randomUUID()}@example.org`,
-				password: 'deploy-longtask-password',
-				name: ''
-			}
+		await signUp(context.request, base, {
+			email: `handback-${randomUUID()}@example.org`,
+			password: 'deploy-longtask-password'
 		});
-		expect(signedUp.status(), 'sign-up answers 200').toBe(200);
 
 		const page = await context.newPage();
 		await dismissWelcome(page);
@@ -535,15 +515,10 @@ test('always allow on a long task card runs the call and the next one without a 
 		viewport: { width: 1280, height: 900 }
 	});
 	try {
-		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-			headers: { 'Content-Type': 'application/json', Origin: base },
-			data: {
-				email: `longtask-always-${randomUUID()}@example.org`,
-				password: 'deploy-longtask-password',
-				name: ''
-			}
+		await signUp(context.request, base, {
+			email: `longtask-always-${randomUUID()}@example.org`,
+			password: 'deploy-longtask-password'
 		});
-		expect(signedUp.status(), 'sign-up answers 200').toBe(200);
 		const asked = await context.request.post('/settings', {
 			headers: { 'Content-Type': 'application/json', Origin: base },
 			data: { mcpToolPolicies: { sandbox__run_code: 'ask' } }

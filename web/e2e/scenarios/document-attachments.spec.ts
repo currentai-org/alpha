@@ -17,13 +17,9 @@ import { startChattingPastWelcome } from './helpers/welcome';
 // The second test is the flag-off contract: the composer refuses the PDF before anything is sent.
 // With the input screen's guard unreachable, the PDF turn is declined as couldn't-check,
 // since the document's text rides that screen and must never reach the model unscreened.
-// The text-only test is the workaround for accounts the full surface does not select
-// (`document-text-only`, storage/documentTextOnly.ts): a PDF with a picture in it is answered from
-// its text, its picture is never opened, and My files holds only a .txt of the text, never the PDF.
 
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'expenses-policy.pdf');
 const NAME = 'expenses-policy.pdf';
-const BANK_IMAGE_PDF = join(import.meta.dirname, 'fixtures', 'garden-report-bank-image.pdf');
 // 1,001 pages in 117 KB, one over the limit. Generated, not a real document.
 const TOO_MANY_PAGES_PDF = join(import.meta.dirname, 'fixtures', 'too-many-pages.pdf');
 const CONVERSATION_POST = /\/conversation\/[a-f0-9]+$/;
@@ -131,9 +127,7 @@ test(
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(120_000);
 		await setFlagOverrides(context, baseURL!, {
-			'document-attachments': false,
-			// The text-only workaround would read the PDF; this test is the refusal with both off.
-			'document-text-only': false
+			'document-attachments': false
 		});
 		await signInAsFreshUser(page);
 		await openChat(page);
@@ -233,72 +227,5 @@ test(
 		await expect(answer, 'the question beside the long PDF was not answered').toContainText(
 			/paris/i
 		);
-	}
-);
-
-test(
-	'under document-text-only, a PDF is answered from its text and only a .txt of that text is stored',
-	{ tag: ['@preview-only', '@A6', '@A3'] },
-	async ({ page, context, baseURL }) => {
-		test.setTimeout(180_000);
-		await setFlagOverrides(context, baseURL!, {
-			'document-attachments': false,
-			'document-text-only': true,
-			// A3 row 17 opens My files to show what was kept.
-			'custodial-storage-view': true
-		});
-		await signInAsFreshUser(page);
-		const composer = await openChat(page);
-		// A PDF with a picture in it on purpose: an answer here shows only the text went on.
-		const name = 'garden-report.pdf';
-		// Row 6 for accounts on the text-only workaround: the PDF is answered from its text alone.
-		await journeyStep(page, 'A6', 6, async () => {
-			await dropPdf(page, BANK_IMAGE_PDF, name);
-			await expect(
-				page.getByText(name).first(),
-				'the composer did not offer the PDF under document-text-only'
-			).toBeVisible({ timeout: 10_000 });
-
-			await composer.fill('What kind of report is attached? Answer in one short sentence.');
-			await composer.press('Enter');
-			const answer = page.locator('[data-message-role="assistant"]').last();
-			await expect(
-				answer,
-				"the answer never named the garden report, so the PDF's text did not reach the model" +
-					warmupContext()
-			).toContainText(/garden/i, { timeout: 120_000 });
-		});
-
-		// A3 row 17: what Alpha keeps from an attached PDF is only its text, and My files shows it.
-		await journeyStep(page, 'A3', 17, async () => {
-			// My files gets the turn's copy in the background, so poll the listing until it lands.
-			let paths: string[] = [];
-			await expect
-				.poll(
-					async () => {
-						const res = await page.request.get('/chat/api/storage');
-						paths = res.ok()
-							? ((await res.json()) as { files: { path: string }[] }).files.map((f) => f.path)
-							: [];
-						return paths.some((p) => p.endsWith(`${name}.txt`));
-					},
-					{ message: 'the text of the PDF never reached My files', timeout: 60_000 }
-				)
-				.toBe(true);
-			expect(
-				paths.filter((p) => p.endsWith('.pdf')),
-				'the original PDF was stored under text-only'
-			).toEqual([]);
-
-			await page.goto('/storage', { waitUntil: 'commit' });
-			await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
-				timeout: 30_000
-			});
-			await expect(
-				page.getByText(`${name}.txt`).first(),
-				'My files does not show the text copy of the PDF'
-			).toBeVisible({ timeout: 15_000 });
-			await expect(page.getByText(name, { exact: true })).toHaveCount(0);
-		});
 	}
 );

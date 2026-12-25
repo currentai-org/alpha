@@ -46,7 +46,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import { AUTO, modelChoice, modelPickRequest } from '$lib/chat/routing/choice';
 	import { catalog, catalogByGatewayId, servedIdOf } from '$lib/chat/routing/catalog';
 	import { nextTurnModel } from '$lib/chat/routing/state';
-	import { goto } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import WelcomeModal from '$lib/chat/components/WelcomeModal.svelte';
 	import GuidedTour from '$lib/chat/components/GuidedTour.svelte';
 	import { tour } from '$lib/chat/tour/tour.svelte';
@@ -114,6 +114,7 @@ Modified by Current AI from huggingface/chat-ui.
 
 	import { isVirtualKeyboard } from '$lib/chat/utils/isVirtualKeyboard';
 	import { requireAuthUser } from '$lib/chat/utils/auth';
+	import { keepSignInDraft, takeSignInDraft } from '$lib/chat/utils/signInDraft';
 	import { tap, error as hapticError } from '$lib/chat/utils/haptics';
 	import { chromeCopy } from "$lib/chat/chromeCopy";
 	import { page } from '$app/state';
@@ -995,6 +996,26 @@ Modified by Current AI from huggingface/chat-ui.
 	function goSignIn() {
 		void goto(`${base}/login?next=${encodeURIComponent(page.url.pathname + page.url.search)}`);
 	}
+	/**
+	 * Keeps the draft while the person is at sign-in (utils/signInDraft.ts). Links are written out in
+	 * full, as they would be sent. A temporary chat's text is not kept: it could come back in a chat
+	 * that is stored.
+	 */
+	export async function keepDraftForSignIn(): Promise<void> {
+		if (temporary || (!page.params.id && $temporaryNext)) return;
+		await keepSignInDraft(page.url.pathname, expandLinks(draft, pastedUrls), files);
+	}
+	// Every way to sign-in from a chat page: Attach files, a notice's button, the account menu's Log in.
+	beforeNavigate(({ to }) => {
+		// eslint-disable-next-line chat-paths/no-chat-path-literal -- a route id, `/chat` on both surfaces
+		if (to?.route.id === '/chat/login') void keepDraftForSignIn();
+	});
+	onMount(() => {
+		const kept = takeSignInDraft(page.url.pathname);
+		if (!kept || draft.trim() || files.length) return;
+		draft = kept.text;
+		files = kept.files;
+	});
 	function askSignInToAttach() {
 		attachmentRefusal.set({ message: m.product_signInToAttach(), fix: 'sign-in' });
 	}
@@ -1551,7 +1572,8 @@ Modified by Current AI from huggingface/chat-ui.
 			{/if}
 			<!-- Temporary chat: the switch on the landing (a new chat only), and what it means
 			     under the composer for as long as the chat is open. -->
-			{#if !page.params.id && !shared}
+			<!-- The no-data demo (server/demo.ts) makes every chat temporary, so it has no switch. -->
+			{#if !page.params.id && !shared && !page.data.demo}
 				<div class="flex justify-center pt-2">
 					<button
 						type="button"
@@ -1564,7 +1586,11 @@ Modified by Current AI from huggingface/chat-ui.
 					</button>
 				</div>
 			{/if}
-			{#if temporary || (!page.params.id && $temporaryNext)}
+			{#if page.data.demo}
+				<p class="pt-1 text-center type-caption text-fg-2" role="status" data-testid="temporary-chat-line">
+					{m.chat_demoTemporaryLine()}
+				</p>
+			{:else if temporary || (!page.params.id && $temporaryNext)}
 				<p class="pt-1 text-center type-caption text-fg-2" role="status" data-testid="temporary-chat-line">
 					{m.chat_temporaryLine()}
 				</p>

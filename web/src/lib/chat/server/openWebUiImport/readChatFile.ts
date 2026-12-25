@@ -62,5 +62,5 @@ export function readOpenWebUiChatFile(text: string, owner: { email: string; name
 			tags: tagIds((e.meta as { tags?: unknown } | undefined)?.tags),
 		};
 	});
-	return { revision, users: [user], chats, messageRows: new Map(), files: [], tags: [] };
+	return { revision, users: [user], chats, messageRows: new Map(), files: [], tags: [], folders: [], memories: [], notes: [], shares: [] };
 }

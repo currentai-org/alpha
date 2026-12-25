@@ -10,7 +10,7 @@
 // - Turn and long-task timeouts: `src/lib/chat/utils/deadlineLadder.ts`. They are derived from each
 //   other and from the platform's own kill, so they move together.
 // - Sandbox CPU, memory and run time: `web/config/sandboxTiers.ts`.
-// - Abuse throttles on sign-in codes and admin tokens (`db/signInCodeRate.ts`, `db/adminTokenRate.ts`),
+// - Abuse throttles on sign-in codes (`db/signInCodeRate.ts`),
 //   which bound an attacker rather than a person's use.
 
 // ---- Chat turns ---------------------------------------------------------------------------------
@@ -61,6 +61,16 @@ export const IP_CEILING_MULTIPLIER = 200;
  * raises it with the env override.
  */
 export const GUEST_SESSIONS_PER_HOUR_PER_IP = 600;
+
+/**
+ * Days a read-only share link opens for, counted from when it was made or last updated. 0 means links
+ * never expire. Env override: `SHARE_LINK_DAYS`. Read by `src/lib/chat/server/share/sharedConversations.ts`.
+ *
+ * A link nobody remembers is the risk: it still opens a chat for whoever finds it in an old thread. 30
+ * days outlasts the conversation a link is usually sent into, matches how long a guest's chat is kept,
+ * and updating the link starts the 30 days again.
+ */
+export const SHARE_LINK_DAYS = 30;
 
 /** Requests a day across the whole deployment. 0 is no cap, and the default: a deployment that pays for
  *  its own compute sets one. Env override: `GLOBAL_DAILY_REQUEST_CAP`. Read by

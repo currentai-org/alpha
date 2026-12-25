@@ -26,7 +26,6 @@
 	],
 	"accounts": {
 		"mistral": "a Mistral API key (console.mistral.ai)",
-		"publicai": "a Public AI Inference Utility key (platform.publicai.co)",
 		"own-model-server": "an OpenAI-compatible model server of your own (its URL and key)",
 		"hf": "a Hugging Face token",
 		"firecrawl": "a Firecrawl API key",
@@ -72,20 +71,6 @@
 					"money": "per token, at Mistral's prices",
 					"data": "turns go to Mistral",
 					"open": "open weight (Large 3 and Small 4, Apache-2.0)",
-					"setup": "setup.sh",
-					"measured_by": "unmeasured"
-				},
-				{
-					"id": "publicai",
-					"where": "saas",
-					"contract": "v1",
-					"what": "Public AI Inference Utility (Apertus)",
-					"keys": [
-						"publicai"
-					],
-					"money": "the utility's own terms",
-					"data": "turns go to the Public AI Inference Utility",
-					"open": "open source (Apertus: weights, data and code)",
 					"setup": "setup.sh",
 					"measured_by": "unmeasured"
 				},
@@ -368,16 +353,16 @@
 					"id": "shieldstral",
 					"where": "local",
 					"contract": "v1",
-					"what": "Shieldstral-1.0-3B on CPU (llama.cpp)",
-					"ram_gb": 4.5,
+					"what": "Qwen3Guard-Gen-0.6B paired with Shieldstral-1.0-3B on CPU (llama.cpp)",
+					"ram_gb": 6,
 					"cpus": 4,
-					"measured_by": "tier1-safety (4.0 to 4.4 GiB; both turns screened in 13 to 17 s)",
+					"measured_by": "tier1-safety (6 GB box, two Shieldstral slots; everyday prose: a one-line message in 4 to 18 s and 20 to 31 s for the first after a start, 250 characters in 17 to 19 s, 500 not finished at the 25 s limit, none killed for memory)",
 					"keys": [],
 					"money": "none",
 					"data": "turns stay on this machine",
 					"open": "open weight (Apache-2.0), a community GGUF",
 					"setup": "setup.sh",
-					"short": "On 2 CPUs the classifier misses its 20 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory."
+					"short": "On 2 CPUs the classifier misses its deadline and the turn goes on unscreened; in 4 GB it is killed for memory."
 				},
 				{
 					"id": "own-endpoint",
@@ -649,7 +634,7 @@
 					"what": "MCP servers you name in MCP_SERVERS, and ones a signed-in person adds in Settings → Connectors",
 					"keys": [],
 					"money": "whatever each server charges",
-					"data": "a turn's tool arguments go to that server; a tool not marked read-only runs only after the person allows it; a guest's turn gets a configured server only when its entry says \"guests\": true",
+					"data": "a turn's tool arguments go to that server; a tool not marked read-only and closed-world runs only after the person allows it; a guest's turn gets a configured server only when its entry says \"guests\": true",
 					"open": "whatever each server is",
 					"setup": "MCP_SERVERS (a JSON array), or Settings → Connectors",
 					"measured_by": "unmeasured"

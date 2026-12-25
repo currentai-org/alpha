@@ -46,6 +46,21 @@ describe("SearXNG as the general-web engine", () => {
 		expect(fromSearxng[0].snippet).toBe("A bold claim from the open web.");
 	});
 
+	it("a SearXNG result whose link names no host is never cited, and the next usable result is", async () => {
+		configValues.SEARXNG_URL = "http://searxng:8080";
+		const results = ["http:///go/v1/AbCd", "/go/v1/AbCd", SEARXNG_PAGE].map((url) => ({
+			url,
+			title: "Self hosted metasearch",
+			content: "About self hosted metasearch.",
+		}));
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: unknown) => okJson(String(input).startsWith("http://searxng:8080/search") ? { results } : {}))
+		);
+		const res = await openSearch("self hosted metasearch", { perEngineTimeoutMs: 500 });
+		expect(res.sources.filter((x) => x.engine === "SearXNG").map((x) => x.url)).toEqual([SEARXNG_PAGE]);
+	});
+
 	it("with FIRECRAWL_API_KEY set, openSearch never asks SearXNG even when SEARXNG_URL is set (Firecrawl keeps the slot)", async () => {
 		configValues.SEARXNG_URL = "http://searxng:8080";
 		configValues.FIRECRAWL_API_KEY = "test-key";

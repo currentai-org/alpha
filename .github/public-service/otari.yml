@@ -36,11 +36,11 @@ budgets:
   guests:
     max_budget: 100
     reset_alignment: calendar_day
-  # The sweep probe's own: one request a day, so the probe can spend an end user's budget, sweep it, and
-  # show the same id is still refused when it comes back (Otari keeps a deleted end user's counters).
+  # The sweep probe's own: one request, so the probe can spend an end user's budget, sweep it, and show the
+  # same id is still refused when it comes back (Otari keeps a deleted end user's counters). It names no
+  # period, so it never resets: a daily one resets under a run that crosses midnight UTC.
   spent-probe:
     request_limit: 1
-    reset_alignment: calendar_day
 
 api_keys:
   alpha:

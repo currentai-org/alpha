@@ -34,6 +34,7 @@ on:
       - 'web/e2e/scenarios/helpers/**'
       - 'web/e2e/scenarios/mock-oidc-sign-in.spec.ts'
       - 'web/e2e/scenarios/org-oidc-sign-in.spec.ts'
+      - 'web/e2e/scenarios/org-oidc-leaver.spec.ts'
       - 'web/e2e/scenarios/social-sign-in.spec.ts'
       - 'web/e2e/scenarios/find-and-tidy-my-chats.spec.ts'
       - 'web/package.json'
@@ -62,7 +63,8 @@ concurrency:
 jobs:
   sign-in-local:
     name: Sign-in walk against a local mock provider
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     services:
       postgres:
@@ -92,7 +94,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Migrate the test database
         run: pnpm db:migrate
-      - run: pnpm exec playwright install --with-deps chromium
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
       - name: Sign-in walk
         # Blocking. Playwright empties its output directory when it starts, and the script's logs sit in
         # test-results/sign-in-local, so point Playwright one level down to keep them.

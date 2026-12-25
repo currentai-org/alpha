@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
 import { zipSync } from 'fflate';
 import { CsamScannerUnreachableError, type CsamScanResult } from './csamScan';
-import { scanFileForCsam, scanTargetForMime, UnscannableFileError } from './embeddedImageScan';
+import { MAX_UNZIPPED_BYTES, scanFileForCsam, scanTargetForMime, UnscannableFileError } from './embeddedImageScan';
 
 const fixture = (name: string) =>
 	readFileSync(fileURLToPath(new URL(`../fixtures/embedded-images/${name}`, import.meta.url)));
@@ -205,5 +205,33 @@ describe('a PDF over the page limit', () => {
 		const bytes = readFileSync(fileURLToPath(new URL('../../../../../e2e/scenarios/fixtures/too-many-pages.pdf', import.meta.url)));
 		const out = scanFileForCsam(blob(bytes), 'p.pdf', 'pdf', { logger: quietLog });
 		await expect(out).rejects.toMatchObject({ notice: "This PDF has more than 1,000 pages, so it wasn't added." });
+	});
+});
+
+describe('one unzip budget for a whole scan', () => {
+	const MB = 1024 * 1024;
+	/** An XML part that expands to about `bytes` from a few kilobytes. */
+	const bigXml = (bytes: number) => new TextEncoder().encode(`<?xml version="1.0"?><a>${'x'.repeat(bytes)}</a>`);
+	const clean = async () => ({ status: 'clean' as const });
+
+	it('counts a nested archive against the same budget as the archive holding it', async () => {
+		const inner = docx({ 'word/big.xml': bigXml(MB) });
+		const outer = docx({ 'word/embeddings/inner.docx': inner, 'word/small.xml': bigXml(MB / 4) });
+		// Leave room for the outer archive's own parts, not for the nested one's as well.
+		const unzipBudget = { bytes: MAX_UNZIPPED_BYTES - MB / 2 };
+		const out = scanFileForCsam(blob(outer), 'a.docx', 'office', { scan: clean, logger: quietLog, unzipBudget });
+		await expect(out).rejects.toBeInstanceOf(UnscannableFileError);
+	});
+
+	it('shares the budget between the files one request scans', async () => {
+		const file = docx({ 'word/big.xml': bigXml(MB) });
+		const unzipBudget = { bytes: 0 };
+		await expect(scanFileForCsam(blob(file), 'a.docx', 'office', { scan: clean, logger: quietLog, unzipBudget })).resolves.toEqual({ status: 'clean' });
+		expect(unzipBudget.bytes).toBeGreaterThan(MB);
+		// What the first file spent counts against the second: with less than one file's worth left, it is refused.
+		unzipBudget.bytes = MAX_UNZIPPED_BYTES - MB / 2;
+		await expect(scanFileForCsam(blob(file), 'b.docx', 'office', { scan: clean, logger: quietLog, unzipBudget })).rejects.toBeInstanceOf(UnscannableFileError);
+		// A file scanned on its own has its own budget.
+		await expect(scanFileForCsam(blob(file), 'c.docx', 'office', { scan: clean, logger: quietLog })).resolves.toEqual({ status: 'clean' });
 	});
 });

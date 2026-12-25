@@ -151,12 +151,10 @@ test(
 	}
 );
 
-// Vietnamese routes to SEA-LION v4.8, which reads no photos (routing.spec.ts), so a photo attached
-// to a Vietnamese question is what moves Auto off it. Chinese and Catalan stay on Mistral Medium, which reads
-// photos. SEA-LION drops out of Auto whenever its circuit breaker marks it busy, and
-// then no switch shows: a red here on a preview with SEA-LION busy is that, not a break.
+// Vietnamese routes to SEA-LION v5 (routing.spec.ts), which reads photos, so a photo on a Vietnamese
+// question stays with the language specialist: no switch line and no "photos not read" notice.
 test(
-	'with Auto choosing, a photo takes the message to a model that reads photos, and the composer says why',
+	'with Auto choosing, a photo on a Vietnamese question stays with SEA-LION, which reads photos',
 	{ tag: ['@preview-only', '@A6'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(90_000);
@@ -178,9 +176,13 @@ test(
 			timeout: 10_000
 		});
 		await expect(
+			page.getByRole('button', { name: /^Model: Auto · SEA-LION/ }),
+			'Auto did not name SEA-LION for a Vietnamese question with a photo'
+		).toBeVisible({ timeout: 15_000 });
+		await expect(
 			page.getByTestId('auto-photo-switch'),
-			'Auto kept a model that cannot read the photo, or switched without saying why'
-		).toContainText('can read the photo you attached', { timeout: 15_000 });
+			'the composer announced a switch, though the language pick reads photos'
+		).toHaveCount(0);
 		await expect(page.getByTestId('photos-not-read')).toHaveCount(0);
 	}
 );

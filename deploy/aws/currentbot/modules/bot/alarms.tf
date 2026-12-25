@@ -100,6 +100,36 @@ resource "aws_cloudwatch_log_group" "bot" {
   retention_in_days = 30
 }
 
+# A reply the guard cut for copying another ticket's text. The guard logs each cut at ERROR under a fixed prefix
+# (currentbot's guard.py, WITHHELD_LOG), naming the tickets and never their text; this counts those lines, and any one
+# in five minutes alarms, so a withhold reaches the alerts channel instead of passing as an answer.
+resource "aws_cloudwatch_log_metric_filter" "withheld" {
+  name           = "${local.name}-withheld"
+  log_group_name = aws_cloudwatch_log_group.bot.name
+  pattern        = "\"currentbot_guard: WITHHELD copied text of another ticket:\""
+  metric_transformation {
+    name          = "${local.name}-withheld"
+    namespace     = local.heartbeat_ns
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "withheld" {
+  alarm_name          = "${local.name}-withheld"
+  alarm_description   = "${local.bot}'s guard cut text copied from another ticket out of a reply; the draft is in withheld.jsonl."
+  namespace           = local.heartbeat_ns
+  metric_name         = aws_cloudwatch_log_metric_filter.withheld.metric_transformation[0].name
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+
 # A backstop, not the control: the container's console carries warnings and errors only, and the bot's own lines name
 # an exception's class, not its text. Upstream Hermes logs up to 500 characters of a failed turn's error detail
 # (gateway/run.py) and a few exception strings, which could in principle quote an address. CloudWatch masks any email

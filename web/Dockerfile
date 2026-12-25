@@ -28,10 +28,13 @@
 # sends only the paths a COPY names, so neither the objects nor the rest of the tree is transferred.
 FROM scratch AS gitmeta
 
-FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS build
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS build
 WORKDIR /app
-# The version in package.json's packageManager field.
-RUN npm install -g pnpm@11.0.8
+# pnpm at the version and sha512 in package.json's packageManager field: corepack refuses a download
+# whose hash differs.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+COPY package.json ./
+RUN corepack enable && corepack install
 COPY . .
 RUN pnpm install --frozen-lockfile --filter aipotluck-web...
 WORKDIR /app/web
@@ -54,9 +57,11 @@ RUN node scripts/write-git-info.mjs /gitmeta
 # Production dependencies only, from the same lockfile: the runtime stage below copies this tree, not
 # the build's, so no dev dependency ships. drizzle-kit and vite's tooling bring esbuild's Go binaries,
 # which carried every Go finding the image scan reported.
-FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS prod-deps
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS prod-deps
 WORKDIR /app
-RUN npm install -g pnpm@11.0.8
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+COPY package.json ./
+RUN corepack enable && corepack install
 COPY . .
 RUN pnpm install --frozen-lockfile --prod --filter aipotluck-web...
 # The one directory the process writes, made here because the image that serves has no shell to run
@@ -64,7 +69,7 @@ RUN pnpm install --frozen-lockfile --prod --filter aipotluck-web...
 RUN mkdir -p /data/files
 
 # The image that serves, and the last stage, so a build with no --target builds it.
-FROM gcr.io/distroless/nodejs24-debian13:latest@sha256:235cae47d37e0ba4ab70a723ed0bfd4f619c04d16d4226371d5d0c71a52f9211
+FROM gcr.io/distroless/nodejs24-debian13:latest@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55
 ARG GIT_SHA=""
 ARG GIT_REF=""
 ARG APP_SURFACE=""

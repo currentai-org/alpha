@@ -29,10 +29,14 @@ const NON_HERMETIC_SERVER_SPECS = [
 // Postgres-backed specs that share one database and use table-wide cleanup.
 // These stay serial (one worker); everything else can run file-parallel.
 const STATEFUL_SERVER_SPECS = [
+	// a listed address becomes admin only on the first account to sign up, through real sign-ups and sign-ins.
+	'src/lib/chat/server/configuredAdmins.stateful.spec.ts',
 	'src/lib/chat/server/api/__tests__/conversations.spec.ts',
 	'src/lib/chat/server/api/__tests__/conversations-message.spec.ts',
 	'src/lib/chat/server/api/__tests__/misc.spec.ts',
 	'src/lib/chat/server/db/__tests__/cleanup.spec.ts',
+	// each owner's recorded public keys, in the real table and under the real lock.
+	'src/lib/chat/server/db/__tests__/publicKeyRecords.spec.ts',
 	// memory notes are scoped to their owner on real SQL, and import never doubles a note.
 	'src/lib/chat/server/db/__tests__/memoryNotes.spec.ts',
 	// skills are scoped to their owner on real SQL, and a re-upload replaces the files.
@@ -44,6 +48,10 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/db/__tests__/walkerRetention.spec.ts',
 	// the owner-key lock, against real Postgres advisory locks.
 	'src/lib/chat/server/db/__tests__/advisoryLock.spec.ts',
+	// the per-account limit on wrong passwords, through the real auth handler and Postgres.
+	'src/lib/chat/server/betterAuth.passwordTries.spec.ts',
+	// sign-in code routes refused on a self-host with no mailer, and answering once it has one.
+	'src/lib/chat/server/betterAuth.codeSignInOff.spec.ts',
 	'src/lib/chat/server/db/__tests__/deleteConversations.spec.ts',
 	'src/lib/chat/server/db/__tests__/generationEvents.spec.ts',
 	'src/lib/chat/server/db/__tests__/wipeUserData.spec.ts',
@@ -72,18 +80,33 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/openWebUiImport/__tests__/importer.spec.ts',
 	// the Open WebUI Postgres source reader agrees with the SQLite one, against real Postgres.
 	'src/lib/chat/server/openWebUiImport/__tests__/readPostgres.spec.ts',
+	// the Open WebUI importer's folders, memories, notes, share links and id map, against real Postgres.
+	'src/lib/chat/server/openWebUiImport/__tests__/personal.spec.ts',
+	// old Open WebUI /c and /s addresses resolve only to the asker's own chat, or a share the import wrote.
+	'src/lib/chat/server/openWebUiImport/__tests__/oldLinks.spec.ts',
 	// the history seal backfill and the unsealed count, against real Postgres.
 	'src/lib/chat/server/chat/sealBackfill.spec.ts',
 	// two owners' history keys stay apart on the real key bucket and advisory lock.
 	'src/routes/chat/api/v2/keys/history/history-key.stateful.spec.ts',
 	// the second-opinion panel skips a seat marked busy under the request's scope, on real alert_state.
 	'src/routes/chat/api/second-opinion/busySeats.stateful.spec.ts',
-	'src/lib/chat/server/endpoints/openai/replayStore.spec.ts',
 	'src/lib/chat/server/betterAuth.accountMerge.spec.ts',
+	// the tokens a provider returns are never readable in the account table, on real rows.
+	'src/lib/chat/server/betterAuth.storedTokens.spec.ts',
 	'src/lib/chat/server/betterAuth.rateLimitStorage.spec.ts',
 	'src/lib/chat/server/betterAuth.selfInvite.spec.ts',
+	// removing a member cancels their other pending invitations to that workspace.
+	'src/lib/chat/server/betterAuth.removedMemberInvites.spec.ts',
+	// an invitation names admin or member, through the plugin and the app's own hook.
+	'src/lib/chat/server/betterAuth.inviteRole.spec.ts',
 	// the mail a real invite sends, through the plugin and the app's own hook.
 	'src/lib/chat/server/betterAuth.invitationMail.spec.ts',
+	// a member's role can be set to admin or member only, through the plugin and the app's own hook.
+	'src/lib/chat/server/betterAuth.memberRole.spec.ts',
+	// one person has at most one membership in a workspace, so Remove ends their access.
+	'src/lib/chat/server/betterAuth.oneMembership.spec.ts',
+	// migration 0063 on a database of its own that already holds duplicate memberships.
+	'src/lib/chat/server/db/__tests__/oneMembershipMigration.spec.ts',
 	'src/lib/chat/server/__tests__/generations.spec.ts',
 	// a probe or turn marks a model down and Auto routes around it, against real alert_state.
 	'src/lib/chat/server/__tests__/autoSkipsDownModel.spec.ts',
@@ -256,18 +279,18 @@ export default defineConfig({
 							// (svelte plugin) serves these fine — turn discovery off for tests.
 							optimizeDeps: {
 								noDiscovery: true,
-								include: []
+								// CommonJS with no .svelte inside, so pre-bundling it is safe; served raw, the
+								// browser finds no default export and every test importing APIClient fails.
+								include: ['bson-objectid']
 							},
 							test: {
 								name: 'client',
 								// Its own group, so it never has to agree with another project's maxWorkers.
 								// vitest 4 throws — before a single test runs — when two projects share a
 								// groupOrder and declare different maxWorkers, and every `test:*` script here
-								// passes `--project=<one>`, so no CI job can reach the two-project case. The one
-								// caller that does is Stryker's dry run (mutation-nightly.yml, which runs the
-								// whole workspace with VITEST_BROWSER=true); it fails on exactly this when server-fast
-								// sets maxWorkers, reporting zero mutants rather
-								// than a config error. Reproduce with two specs and no --project:
+								// passes `--project=<one>`, so no CI job can reach the two-project case; a whole-workspace
+								// run with VITEST_BROWSER=true does, and fails on exactly this when server-fast sets
+								// maxWorkers. Reproduce with two specs and no --project:
 								//   VITEST_BROWSER=true npx vitest run <a .svelte.test.ts> <a server spec>
 								// Browser instances are far heavier than a node worker, so sharing a worker
 								// budget with server-fast was never what we wanted either.
@@ -346,6 +369,7 @@ export default defineConfig({
 						'evals/**/*.{test,spec}.{js,ts}',
 						'scripts/**/*.{test,spec}.{js,ts}',
 						'e2e/__tests__/**/*.{test,spec}.{js,ts}',
+						'eslint-rules/**/*.{test,spec}.{js,ts}',
 						alphaDsSpecs
 					],
 					exclude: [svelteSpecs, alphaDsSvelteSpecs, liveSpecs, ...STATEFUL_SERVER_SPECS],

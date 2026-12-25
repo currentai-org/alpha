@@ -59,7 +59,8 @@ esac
 echo "setup.sh wrote: $(grep -E '^(COMPOSE_PROFILES|RAG_[A-Z_]+|EMBEDDER_IMAGE)=' .env | cut -c1-90 | tr '\n' ' ')" | tee -a "$summary"
 
 # Any image the stack already pulls will do to copy files in and out of its volumes.
-copier=$(docker compose config --images | grep -m1 'ggml-org/llama.cpp')
+# Read whole first: compose exits 255 when grep closes the pipe at its match, and pipefail ends the script there.
+copier=$(grep -m1 'ggml-org/llama.cpp' <<< "$(docker compose config --images)")
 seeded=
 if [ -n "${RAG_MODELS_DIR:-}" ] && [ -d "$RAG_MODELS_DIR/models" ] && [ -d "$RAG_MODELS_DIR/embeddings" ]; then
 	# The cached directories are the volumes: a local volume bound to each, so nothing is copied. `down -v`

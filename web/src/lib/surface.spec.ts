@@ -84,6 +84,10 @@ describe('chatRoutePath on the chat surface', () => {
 		expect(route('/api/favicon')).toBe('/chat/api/favicon');
 	});
 
+	it("routes the installed app's manifest to chat's own route, which names the install's brand", () => {
+		expect(route('/manifest.webmanifest')).toBe('/chat/manifest.webmanifest');
+	});
+
 	// Payload and site-only www post every publish to the chat host at this address; chat answers it
 	// with its own webhook route, never the site's.
 	it("routes the CMS publish webhook to chat's own webhook route", () => {

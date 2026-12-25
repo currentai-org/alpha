@@ -28,7 +28,7 @@ import { failOpenDeparture } from "$lib/chat/server/failOpen";
 import { firstKey } from "$lib/chat/server/env/firstKey";
 import { noteOverridden } from "$lib/chat/server/env/overridden";
 import { hfBillToHeader } from "$lib/chat/server/hfBillTo";
-import { replayAwareFetch } from "$lib/chat/server/openaiClient";
+import { upstreamFetch } from "$lib/chat/server/upstreamFetch";
 
 /** Reflect.get reader for non-committed config keys: they aren't in committed .env, so the
  *  SvelteKit-generated $env type omits them where unset (CI), and direct access fails svelte-check.
@@ -240,12 +240,12 @@ async function rerankCohere(
 			["OPENAI_BASE_URL", config.OPENAI_BASE_URL],
 		]);
 	}
-	const res = await replayAwareFetch(`${base}/rerank`, {
+	const res = await upstreamFetch(`${base}/rerank`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
 		body: JSON.stringify({ model, query, documents }),
 		signal,
-	}, { liveOnMiss: true });
+	});
 	if (!res.ok) {
 		logger.warn({ engine: "rerank-cohere", status: res.status }, "[rerank] cohere non-OK; keeping retrieval order");
 		return null;
@@ -276,7 +276,7 @@ async function rerankHf(
 	// </s></s> is the XLM-RoBERTa pair separator; the cross-encoder reads it as the (query, passage)
 	// pair and emits a single relevance logit → sigmoid score. Validated against the live endpoint.
 	const inputs = documents.map((d) => `${query}</s></s>${d}`);
-	const res = await replayAwareFetch(`${base}/hf-inference/models/${model}`, {
+	const res = await upstreamFetch(`${base}/hf-inference/models/${model}`, {
 		method: "POST",
 		headers: {
 			"Content-Type": "application/json",
@@ -287,7 +287,7 @@ async function rerankHf(
 		},
 		body: JSON.stringify({ inputs }),
 		signal,
-	}, { liveOnMiss: true });
+	});
 	if (!res.ok) {
 		logger.warn({ engine: "rerank-hf", status: res.status }, "[rerank] hf non-OK; keeping retrieval order");
 		return null;
@@ -318,13 +318,13 @@ async function rerankTei(
 	signal: AbortSignal
 ): Promise<RerankResult[] | null> {
 	const url = rerankEndpointUrl();
-	const res = await replayAwareFetch(`${url}/rerank`, {
+	const res = await upstreamFetch(`${url}/rerank`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
 		// raw_scores:false → sigmoid-normalized relevance in [0,1], comparable to the Cohere/HF floors.
 		body: JSON.stringify({ query, texts: documents, raw_scores: false }),
 		signal,
-	}, { liveOnMiss: true });
+	});
 	if (!res.ok) {
 		logger.warn({ engine: "rerank-tei", status: res.status }, "[rerank] tei non-OK; unverified");
 		return null;

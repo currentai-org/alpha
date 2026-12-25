@@ -1,4 +1,4 @@
-// A path whose percent-encoding cannot be decoded is answered 400 by the handle hook BEFORE any auth or
+// A path whose percent-encoding cannot be decoded, or that holds a backslash once decoded, is answered 400 by the handle hook BEFORE any auth or
 // login logic, as upstream chat-ui does. Scanner traffic such as
 // `/chat/..%c0%af..%c0%afetc/passwd` would otherwise reach the OAuth branch, whose thrown redirect
 // becomes an unhandled rejection that kills the process. SvelteKit only produces its own 400 inside resolve(), after
@@ -46,11 +46,12 @@ async function throughHook(pathname: string): Promise<Response> {
 	return handleRequest({ event, resolve } as never);
 }
 
-describe("the handle hook refuses a malformed percent-encoded path before any auth logic", () => {
+describe("the handle hook refuses a malformed path before any auth logic", () => {
 	it.each([
 		"/chat/..%c0%af..%c0%afetc/passwd",
 		"/chat/WEB-INF/web.xml%C0%80.jsp",
 		"/chat/%E0%A4%A",
+		"/chat/conversation/a%5Cb",
 	])("%s answers 400 without reaching auth, the login redirect or the route", async (path) => {
 		const res = await throughHook(path);
 		const auth = await import("$lib/chat/server/auth");

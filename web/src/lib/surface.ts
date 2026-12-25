@@ -65,10 +65,11 @@ const STATIC_ROOT_DIRS = [
 	'logos'
 ] as const;
 
-// A root file: one segment with an extension. `/sitemap.xml` has that shape and is a route, so it is
-// named out (see CHAT_SURFACE_ROOT_PREFIXES).
+// A root file: one segment with an extension. `/sitemap.xml` and `/manifest.webmanifest` have that shape
+// and are routes, so they are named out: the sitemap falls through to chat (see
+// CHAT_SURFACE_ROOT_PREFIXES), and the manifest is chat's own, named for the install's brand.
 const ROOT_FILE = /^\/[^/]+\.[a-z0-9]+$/i;
-const ROUTED_ROOT_FILES = ['/sitemap.xml'];
+const ROUTED_ROOT_FILES = ['/sitemap.xml', '/manifest.webmanifest'];
 
 function underPrefix(pathname: string, prefix: string): boolean {
 	return pathname === prefix || pathname.startsWith(`${prefix}/`);

@@ -39,7 +39,10 @@ const SPAN_WORDS = 6;
 export const WINDOW_WORDS = 60;
 const MAX_NEW = 6;
 
-const WORD_RE = /[\p{L}\p{N}']+/gu;
+// \p{M}: Thai, Khmer, Lao, Burmese and Tamil write vowels and tones as combining marks. Without them a
+// word breaks into one- and two-letter fragments that recur by chance, and an ordinary Thai answer's
+// window looks like a loop (repetitionGuard.ts takes the same pattern).
+const WORD_RE = /[\p{L}\p{M}\p{N}']+/gu;
 const FENCE = "```";
 const THINK_OPEN = "<think>";
 const THINK_CLOSE = "</think>";
@@ -90,7 +93,7 @@ export function createLoopCounter() {
 			const text = carry + token;
 			// Hold back what the next token may finish: a word, a fence marker, a closing tag.
 			let end = text.length;
-			while (end > 0 && /[\p{L}\p{N}'`]/u.test(text[end - 1])) end--;
+			while (end > 0 && /[\p{L}\p{M}\p{N}'`]/u.test(text[end - 1])) end--;
 			const open = text.lastIndexOf("<", end - 1);
 			if (open >= 0 && open >= end - THINK_CLOSE.length && !text.includes(">", open)) end = open;
 			carry = text.slice(end);

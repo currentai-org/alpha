@@ -296,9 +296,7 @@ describe("authenticateRequest — Better Auth bridge", () => {
 		expect(result.sessionId).toBe(await sha256("ba_session_token_3"));
 	});
 
-	// This branch is one of the authenticateRequest() call sites that go through the
-	// shared composeIsAdmin() (auth.composeIsAdmin.spec.ts covers that function's OR-composition in
-	// isolation) — this proves the real wiring at this specific call site, not just the function.
+	// The account's stored admin flag is what makes a session admin.
 	it("surfaces an existing shadow user's isAdmin flag", async () => {
 		const shadowId = { toHexString: () => "existing-admin" };
 		const adminUser = { _id: shadowId, name: "Ada", email: "ada@example.com", isAdmin: true };

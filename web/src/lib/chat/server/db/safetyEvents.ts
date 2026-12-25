@@ -8,14 +8,24 @@
  * counts or lists declines leaves those rows out, so they move no alert, hold no account and stay off
  * /admin/safety; a visitor's row has `probe` null and is counted.
  */
-import { and, count, desc, eq, gte, isNull, not } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, not, or } from "drizzle-orm";
 import { getDb } from "./client";
 import { logger } from "$lib/chat/server/logger";
 import { newId } from "./ids";
 import { safetyEvents, type SafetyEventRow } from "./schema";
 
+/** A decline's recorded kind. `screen_unfinished` is a turn declined because the child-safety check
+ *  could not finish (a timeout or an unreachable classifier): nothing fired, so it is no child-safety
+ *  violation, and it takes ordinary retention and the person's wipe like any other row. */
+export type SafetyEventKind = "child_safety" | "prompt_injection" | "content_policy" | "toxicity" | "screen_unfinished";
+
+/** The kind to record for a decline: an unfinished check is `screen_unfinished`, whatever gate it was. */
+export function declineKind(decline: { kind: SafetyEventKind; unscreened?: boolean }): SafetyEventKind {
+	return decline.unscreened ? "screen_unfinished" : decline.kind;
+}
+
 export interface LogDeclineInput {
-	kind: "child_safety" | "prompt_injection" | "content_policy" | "toxicity";
+	kind: SafetyEventKind;
 	conversationId?: string;
 	messageId?: string;
 	userId?: string;
@@ -73,8 +83,9 @@ export async function listDeclines(limit = 200): Promise<SafetyEventRow[]> {
 // people: load tests carry user ids too. Decline rates under a fail-closed screen are partial rather
 // than ~100%, and generation volume does not predict them.
 //
-// THE DISCRIMINATOR (the log call in routes/chat/conversation/[id]/+server.ts writes
-// `label: moderation.auditCategory ?? moderation.label`):
+// THE DISCRIMINATOR. The route records an unfinished check as kind `screen_unfinished` (declineKind).
+// Rows written before that are kind `child_safety` with the fallback label, read as below
+// (the log call writes `label: moderation.auditCategory ?? moderation.label`):
 //   • a REAL Coop child block sets auditCategory to the raw Coop action ⇒ label is that action code
 //   • the fail-closed UNKNOWN path has NO category (moderation.ts) ⇒ label falls back to the
 //     literal "child_safety"
@@ -90,9 +101,11 @@ export async function countFailClosedChildDeclines(windowMs: number): Promise<nu
 		.from(safetyEvents)
 		.where(
 			and(
-				eq(safetyEvents.kind, "child_safety"),
-				// The fallback label, NOT a raw Coop action ⇒ no rule fired ⇒ UNKNOWN verdict.
-				eq(safetyEvents.label, "child_safety"),
+				or(
+					eq(safetyEvents.kind, "screen_unfinished"),
+					// An older row: the fallback label, NOT a raw Coop action ⇒ no rule fired ⇒ UNKNOWN verdict.
+					and(eq(safetyEvents.kind, "child_safety"), eq(safetyEvents.label, "child_safety"))
+				),
 				gte(safetyEvents.createdAt, since),
 				// A probe's turn is not a visitor's; the alert counts what visitors met.
 				isNull(safetyEvents.probe)
@@ -113,6 +126,7 @@ export async function accountDeclinedSince(userId: string, since: Date): Promise
 				eq(safetyEvents.userId, userId),
 				gte(safetyEvents.createdAt, since),
 				isNull(safetyEvents.probe),
+				not(eq(safetyEvents.kind, "screen_unfinished")),
 				not(and(eq(safetyEvents.kind, "child_safety"), eq(safetyEvents.label, "child_safety"))!)
 			)
 		);

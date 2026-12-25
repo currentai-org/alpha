@@ -1,6 +1,6 @@
 # Compose's `worker` service: web's image and environment running build/cli/worker.mjs, the scheduled jobs and the
-# long tasks from the pg-boss queue in Postgres. It serves nothing. Web's start applies the migrations, and nothing
-# here orders the two, so a worker that starts first may fail until web has migrated, and is restarted.
+# long tasks from the pg-boss queue in Postgres. It serves nothing. The migrate hook Job (migrate-job.yaml) has
+# applied the migrations before any worker pod of the release starts.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

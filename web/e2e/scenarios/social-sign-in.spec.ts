@@ -398,3 +398,59 @@ test(
 		});
 	}
 );
+
+// A first sign-in through a provider that reports an address it never verified makes no account: an
+// email code at that address would otherwise open the account whoever signed in through the provider
+// made. The person lands back on sign-in, signed out, told why, and no account row exists for the
+// address. The mock reports its variant identity as unverified (mock-oidc/server.mjs).
+test(
+	"a first sign-in through a provider that hasn't verified the email makes no account and says why",
+	{ tag: ['@A1', '@local-mock'] },
+	async ({ page }) => {
+		test.setTimeout(150_000);
+		const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const sub = `mock-google-e2e-${tag}`;
+		const email = `${sub}@example.org`;
+		const google = PROVIDERS[0];
+		await page.route(
+			(url) => `${url.origin}${url.pathname}` === google.authorize,
+			async (route) => {
+				const target = new URL(`${MOCK_ORIGIN}/authorize${new URL(route.request().url()).search}`);
+				target.searchParams.set('mock_sub', sub);
+				target.searchParams.set('mock_email', email);
+				target.searchParams.set('mock_email_verified', 'false');
+				await route.fulfill({ status: 302, headers: { location: target.toString() } });
+			}
+		);
+		try {
+			await page.goto('/login', { waitUntil: 'load' });
+			const button = page.getByRole('button', { name: `Continue with ${google.name}` });
+			await expect(async () => {
+				await Promise.all([
+					page.waitForRequest((r) => r.url().endsWith('/api/auth/sign-in/social'), {
+						timeout: 5_000
+					}),
+					button.click({ timeout: 5_000 })
+				]);
+			}).toPass({ timeout: 75_000 });
+			await page.waitForURL((url) => url.pathname.endsWith('/login'), { timeout: 30_000 });
+			await expect(page.getByRole('alert')).toHaveText(
+				"That provider hasn't verified your email address, so no account was made. Verify it with the provider, then sign in again.",
+				{ timeout: 15_000 }
+			);
+			const session = await page.evaluate(async () =>
+				(await fetch('/chat/api/auth/get-session')).json()
+			);
+			expect(session?.user ?? null, 'an unverified provider address signed someone in').toBeNull();
+			const sql = postgres(DATABASE_URL!, { ssl: sslFor(DATABASE_URL!), max: 1 });
+			try {
+				const rows = await sql`select id from "user" where email = ${email}`;
+				expect(rows.length, 'an account was made for the unverified address').toBe(0);
+			} finally {
+				await sql.end({ timeout: 5 });
+			}
+		} finally {
+			await deleteTestUsers([email]);
+		}
+	}
+);

@@ -15,7 +15,6 @@ import { open, seal } from "$lib/chat/server/storage/locations/sealedSecret";
 import { marked, type Token, type Tokens } from "marked";
 import { READ_ALOUD_TOOL } from "$lib/chat/readAloudTool";
 import { kokoroVoice } from "./readAloudLanguage";
-import { getRequestContext } from "$lib/chat/server/requestContext";
 
 const SPEECH_MODEL = "hexgrad/Kokoro-82M";
 /** The component a read-aloud clip credits in the provenance trace. */
@@ -50,10 +49,6 @@ export type SpeechClip = {
 	text: string;
 	language: string;
 	conversation: string;
-	/** Sealed in a scenario turn that replays its model calls. The speech route then serves the canned
-	 *  clip, because a synthesis cannot be replayed from the store (it keeps text bodies) and the
-	 *  player's fetch carries no replay header of its own. */
-	replayed?: boolean;
 };
 
 function sealSecret(): string {
@@ -64,9 +59,8 @@ function sealSecret(): string {
 
 /** The URL the player fetches for `clip`. Ends in `.mp3` so the media helpers treat it as audio. */
 export function speechClipUrl(clip: SpeechClip): string {
-	const replayed = clip.replayed ?? Boolean(getRequestContext()?.replayMode);
 	const token = seal(
-		JSON.stringify({ t: clip.text, l: clip.language, c: clip.conversation, ...(replayed ? { r: 1 } : {}) }),
+		JSON.stringify({ t: clip.text, l: clip.language, c: clip.conversation }),
 		sealSecret(),
 		SEAL_INFO
 	);
@@ -76,9 +70,9 @@ export function speechClipUrl(clip: SpeechClip): string {
 /** The clip a URL's last segment names, or null when it was not sealed by this environment. */
 export function openSpeechClip(segment: string): SpeechClip | null {
 	try {
-		const { t, l, c, r } = JSON.parse(open(segment.replace(/\.mp3$/, ""), sealSecret(), SEAL_INFO));
+		const { t, l, c } = JSON.parse(open(segment.replace(/\.mp3$/, ""), sealSecret(), SEAL_INFO));
 		return typeof t === "string" && typeof l === "string" && typeof c === "string" && t && c
-			? { text: t, language: l, conversation: c, ...(r === 1 ? { replayed: true } : {}) }
+			? { text: t, language: l, conversation: c }
 			: null;
 	} catch {
 		return null;
