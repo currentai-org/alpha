@@ -68,6 +68,9 @@ export APP_SURFACE=chat
 # What selfhost/compose.yaml sets: an operator's own copy, which runs with no safety classifier and no
 # Coop by choice, so a turn reaches the model instead of failing closed on a screen nobody configured.
 export ALPHA_EDITION=selfhost
+# An operator who names a status page. This one never answers (nothing listens on port 9), so the incident
+# banner stays hidden on an ordinary page load and shows only for a spec that arms status_page_degraded.
+export STATUS_PAGE_URL=http://127.0.0.1:9
 # Uploads as selfhost/.env.example and compose.yaml set them: stored unscanned (CSAM_SCAN=off, the
 # operator's own decision) in a local directory. A path under /tmp exists both on the runner and inside
 # the image, where the app runs as a non-root user.
@@ -122,8 +125,10 @@ export MISTRAL_MODELS="$CHAT_ID"
 # Connect Google, configured as an operator would (selfhost/.env.example), which turns its flag on under
 # the self-host defaults. Nothing here reaches Google or a connector: google-drive-connect.spec.ts asks
 # for the `google_connector_stub` fault, which answers both inside the app, and these placeholders
-# only make Settings → Connectors offer Connect Google.
-export GOOGLE_CONNECT_CLIENT_ID=mock-model-e2e.apps.googleusercontent.com
+# only make Settings → Connectors offer Connect Google. The Picker's key makes Connect ask for Drive; the
+# client id's leading number is the Picker's app id, as in a real Google client id.
+export GOOGLE_CONNECT_CLIENT_ID=100000000000-mock-model-e2e.apps.googleusercontent.com
+export GOOGLE_PICKER_API_KEY=mock-model-no-picker-key
 export GOOGLE_CONNECT_CLIENT_SECRET=mock-model-no-secret
 export GOOGLE_CONNECTOR_URL=https://google-connector.e2e.invalid/mcp
 # A fault token for this run alone, so a spec can ask for a named fault (DEPLOY_ENV=development above is
@@ -232,7 +237,6 @@ if [ -z "$ready" ]; then
 fi
 
 cd "$WEB_DIR"
-# E2E_REPLAY_MODE=off: every model call reaches the mock, none is answered by the replay layer.
 # SCENARIO_SKIP_LIVE_MODEL=1 leaves out the specs that need a real model's answer.
 # MOCK_E2E_SHARE_FAULT_TOKEN=1 passes the token under its own name as well, the way a hosted preview
 # run has it, for a run of the whole suite (scenario-suite-local.yml) whose specs arm their own faults.
@@ -240,7 +244,6 @@ hide_token=(-u E2E_FAULT_INJECT_TOKEN)
 [ "${MOCK_E2E_SHARE_FAULT_TOKEN:-}" = 1 ] && hide_token=()
 env "${hide_token[@]}" \
 	MOCK_E2E_FAULT_TOKEN="$E2E_FAULT_INJECT_TOKEN" \
-	E2E_REPLAY_MODE=off \
 	SCENARIO_MOCK_MODEL=1 \
 	SCENARIO_CHAT_SURFACE=1 \
 	SCENARIO_SKIP_LIVE_MODEL=1 \

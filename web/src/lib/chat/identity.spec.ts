@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import {
 	resolveModelIdentity,
 	servedByBackup,
@@ -8,7 +8,39 @@ import {
 	describeLocalServer,
 } from "./identity";
 import { catalog, orgs } from "./routing/catalog";
+import { setStandIns } from "./routing/standIns";
 import { ROLE_MODELS } from "../../../config/inference";
+
+describe("resolveModelIdentity — a model a listed sibling answers for (standIns.ts)", () => {
+	afterEach(() => setStandIns([]));
+
+	it("names the configured id and the sibling's id alike at the sibling's version, credited to the entry's maker", () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		const sibling = bielik.gatewayId!.replace(/v3\.\d+/, "v3.9");
+		setStandIns([{ id: bielik.gatewayId!, answeredBy: sibling }]);
+		expect(resolveModelIdentity(bielik.gatewayId).short).toBe("Bielik 11B v3.9");
+		expect(resolveModelIdentity(sibling).short).toBe("Bielik 11B v3.9");
+		expect(resolveModelIdentity(sibling).maker).toBe(orgs[bielik.maker].name);
+	});
+
+	it("names an id a turn recorded as recorded, so an answer from before the stand-in keeps its version", () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		setStandIns([{ id: bielik.gatewayId!, answeredBy: bielik.gatewayId!.replace(/v3\.\d+/, "v3.9") }]);
+		expect(resolveModelIdentity(bielik.gatewayId, { recorded: true }).short).not.toMatch(/v3\.9/);
+	});
+
+	it("credits an answer a sibling wrote to the entry's maker after the stand-in is gone", () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		const sibling = bielik.gatewayId!.replace(/v3\.\d+/, "v3.9");
+		expect(resolveModelIdentity(sibling, { recorded: true }).short).toBe("Bielik 11B v3.9");
+		expect(resolveModelIdentity(sibling, { recorded: true }).maker).toBe(orgs[bielik.maker].name);
+	});
+
+	it("names a model with no stand-in as before", () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		expect(resolveModelIdentity(bielik.gatewayId).short).toBe(bielik.name);
+	});
+});
 
 describe("resolveModelIdentity — version brand read from the served checkpoint", () => {
 	it("keeps the version brand for the v-prefixed 1.5 release form (Apertus-v1.5-70B)", () => {
@@ -81,7 +113,7 @@ describe("resolveModelIdentity — version brand read from the served checkpoint
 describe("resolveModelIdentity — a catalog model is named the way the picker names it", () => {
 	it.each([
 		["BSC-LT/ALIA-40b-instruct", "ALIA 40B"],
-		["speakleash/Bielik-11B-v3.0-Instruct", "Bielik 11B v3"],
+		["speakleash/Bielik-11B-v3.2-Instruct", "Bielik 11B v3"],
 		["aisingapore/Qwen-SEA-LION-v4-32B-IT", "SEA-LION v4 (Qwen) 32B"],
 	])("%s reads as %s", (gatewayId, name) => {
 		expect(resolveModelIdentity(gatewayId).short).toBe(name);
@@ -303,12 +335,12 @@ describe("resolveModelIdentity — the prompt names the same maker the catalog c
 
 	it("names the Barcelona Supercomputing Center for ALIA and SpeakLeash for Bielik, under any provider suffix", () => {
 		expect(resolveModelIdentity("BSC-LT/ALIA-40b-instruct").maker).toBe("the Barcelona Supercomputing Center (BSC)");
-		expect(resolveModelIdentity("speakleash/Bielik-11B-v3.0-Instruct:plgrid").maker).toBe("SpeakLeash");
+		expect(resolveModelIdentity("speakleash/Bielik-11B-v3.2-Instruct:plgrid").maker).toBe("SpeakLeash");
 	});
 
 	it("tells a swap between ALIA and Bielik apart from no swap", () => {
 		expect(resolveModelIdentity("BSC-LT/ALIA-40b-instruct").makerShort).not.toBe(
-			resolveModelIdentity("speakleash/Bielik-11B-v3.0-Instruct").makerShort
+			resolveModelIdentity("speakleash/Bielik-11B-v3.2-Instruct").makerShort
 		);
 	});
 });

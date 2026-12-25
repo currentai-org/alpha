@@ -22,7 +22,6 @@ export interface SaveContributionInput {
 	detail?: string | null;
 	/** Routing language tag, for data_interest and model_suggestion. */
 	language?: string | null;
-	userId?: string | null;
 	// Raw client IP at the boundary; hashed (HMAC, see ipHash.ts) before it ever touches the DB.
 	ip?: string | null;
 }
@@ -40,7 +39,6 @@ export async function saveContribution(input: SaveContributionInput): Promise<Co
 			contributionType: input.contributionType ?? null,
 			detail: input.detail ?? null,
 			language: input.language ?? null,
-			userId: input.userId ?? null,
 			// Store only the keyed hash — never the raw IP (see ipHash.ts). null when no pepper.
 			ipHash: hashIp(input.ip),
 		})

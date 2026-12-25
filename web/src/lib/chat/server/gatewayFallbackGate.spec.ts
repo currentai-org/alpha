@@ -1,8 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const edition = vi.hoisted(() => ({ selfHost: false }));
+vi.mock("$lib/chat/server/edition", () => ({ selfHostEdition: () => edition.selfHost }));
+beforeEach(() => {
+	edition.selfHost = false;
+});
 
 import {
 	crossModelRouterURL,
 	gatewayEndUser,
+	gatewayEndUserHeader,
+	gatewayUserId,
 	gatewayFallbackOverride,
 	gatewayNoCache,
 	gatewayRetryDelayMs,
@@ -32,6 +40,12 @@ describe("gatewayFallbackOverride — which calls are allowed to make the gatewa
 	const GATEWAY = "https://gateway.example/v1";
 	it("sends nothing to a host that is not the gateway, which would reject the unknown field", () => {
 		expect(gatewayFallbackOverride(true, "https://api.mistral.ai/v1", GATEWAY)).toEqual({});
+		// A self-host may name Mistral's EU address as its own model server: one URL, unknown to the app.
+		expect(gatewayFallbackOverride(true, "https://api.eu.mistral.ai/v1", "https://api.eu.mistral.ai/v1")).toEqual({});
+		// A name that only contains Mistral's is somebody else's host.
+		expect(gatewayFallbackOverride(true, "https://api.mistral.ai.example.com/v1", "https://api.mistral.ai.example.com/v1")).toEqual({
+			disable_fallbacks: true,
+		});
 	});
 
 	it("still asks the gateway itself, trailing slash or not", () => {
@@ -57,6 +71,22 @@ describe("gatewayFallbackOverride — which calls are allowed to make the gatewa
 		expect(gatewayFallbackOverride(true, MISTRAL, [MISTRAL, undefined])).toEqual({});
 		expect(gatewayFallbackOverride(true, `${MISTRAL}/`, MISTRAL)).toEqual({});
 		expect(gatewayFallbackOverride(true, undefined, [MISTRAL, undefined])).toEqual({});
+	});
+});
+
+describe("a self-host's own model server gets no LiteLLM fields", () => {
+	beforeEach(() => {
+		edition.selfHost = true;
+	});
+
+	it.each(["https://api.eu.mistral.ai/v1", "https://llm.example.org/v1", "http://127.0.0.1:8000/v1"])("sends %s nothing it could refuse", (url) => {
+		expect(gatewayFallbackOverride(true, url, [url, undefined])).toEqual({});
+		expect(gatewayFallbackOverride(true, undefined, [url, undefined])).toEqual({});
+		expect(gatewayNoCache(true, url, [url])).toEqual({});
+	});
+
+	it("sends nothing when no server is known", () => {
+		expect(gatewayFallbackOverride(true)).toEqual({});
 	});
 });
 
@@ -137,5 +167,20 @@ describe("gatewayEndUser — the `user` a self-hoster's gateway counts each gues
 	});
 	it("sends nothing to a host that is not OPENAI_BASE_URL, such as a person's own endpoint", () => {
 		expect(gatewayEndUser("true", "http://192.168.1.5:8080/v1", gw, { sessionId: "s-hash" })).toEqual({});
+	});
+});
+
+describe("gatewayUserId — the id the gateway already knows a person by", () => {
+	const gw = "http://otari:4000/v1";
+	it("sends an account imported from Open WebUI under its Open WebUI user id, so a gateway that counted them there keeps their budget", () => {
+		const imported = { _id: { toString: () => "doc-id" }, openWebUiUserId: "owui-user-7" };
+		expect(gatewayEndUserHeader("X-OpenWebUI-User-Id", "true", gw, gw, { userId: gatewayUserId(imported), sessionId: "s" })).toEqual({
+			"X-OpenWebUI-User-Id": "owui-user-7",
+		});
+		expect(gatewayEndUser("true", gw, gw, { userId: gatewayUserId(imported) })).toEqual({ user: "owui-user-7" });
+	});
+	it("sends any other account under its doc-store id, and a guest under nothing of an account's", () => {
+		expect(gatewayUserId({ _id: { toString: () => "doc-id" } })).toBe("doc-id");
+		expect(gatewayUserId(undefined)).toBeUndefined();
 	});
 });

@@ -1,0 +1,30 @@
+# --profile monitor's checks, for both stacks (deploy/compose.yaml, selfhost/compose.yaml). Gatus
+# (TwiN/gatus, Apache-2.0) asks web's /healthcheck every 30 s, the same check web's own container health
+# runs, so it fails while the model endpoint is down as well as when web is. After two failures in a row it
+# POSTs one line of text to ALERT_URL, and again once web answers. Gatus expands ${ALERT_URL} from the
+# container's environment. To check something more, such as a certificate, add an endpoint here
+# (gatus.io's README, "Conditions").
+alerting:
+  custom:
+    url: "${ALERT_URL}"
+    method: POST
+    headers:
+      Content-Type: text/plain
+    body: "Alpha monitor: [ENDPOINT_NAME] [ALERT_TRIGGERED_OR_RESOLVED]: [ALERT_DESCRIPTION]"
+    placeholders:
+      ALERT_TRIGGERED_OR_RESOLVED:
+        TRIGGERED: "failing"
+        RESOLVED: "answering again"
+
+endpoints:
+  - name: web
+    url: http://web:3000/healthcheck
+    interval: 30s
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: custom
+        failure-threshold: 2
+        success-threshold: 1
+        send-on-resolved: true
+        description: "GET /healthcheck on web (docker compose ps web, docker compose logs web)"

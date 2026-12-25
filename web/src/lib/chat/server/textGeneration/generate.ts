@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
+import { isMinorSibling } from "$lib/chat/routing/modelVersion";
 import { config } from "$lib/chat/server/config";
 import { modelTakesImagesNow } from "$lib/chat/server/textOnly";
 import {
@@ -231,8 +232,6 @@ async function* generateImpl(
 		...(faultInjection === "tool_round_rate_limited_sustained" ? { rateLimitToolRoundSustained: true } : {}),
 		...(faultInjection === "wrong_model_served" ? { substituteServedModel: WRONG_MODEL_SUBSTITUTE } : {}),
 		...(faultInjection === "google_connector_stub" ? { googleConnectorStub: true } : {}),
-		...(faultInjection === "model_replay" ? { replayModelCalls: "new_episodes" as const } : {}),
-		...(faultInjection === "model_replay_none" ? { replayModelCalls: "none" as const } : {}),
 		...(turnDeadlineAt !== undefined ? { turnDeadlineAt } : {}),
 		...(turnCeilingAt ? { turnCeilingAt } : {}),
 		...(continueFrom ? { continueFrom } : {}),
@@ -603,6 +602,11 @@ async function* generateImpl(
 					// Where this app server ran, for X-ray's hop list. Set by Vercel at runtime.
 					appRegion: region() || undefined,
 					...(hasVerifyMethod ? { verifyMethod: output.routerMetadata.verifyMethod } : {}),
+					// A listed sibling answered for the picked id (modelsCatalog's substitution). The weak-spot
+					// and harness profiles applied to the turn were measured on the picked id, not on it.
+					...(output.routerMetadata.model && isMinorSibling(model.id, output.routerMetadata.model)
+						? { profilesMeasuredOn: model.id }
+						: {}),
 				};
 				continue;
 			}

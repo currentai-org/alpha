@@ -20,6 +20,11 @@ describe("servedPick", () => {
 		expect(servedPick(registry, ALIA)).toBeUndefined();
 	});
 
+	it("shows a chat whose model was replaced on the successor the server continues it on", () => {
+		const registry = [model(DEFAULT), model("aisingapore/Qwen-SEA-LION-v5-27B")];
+		expect(findCurrentModel(registry, "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B")?.id).toBe("aisingapore/Qwen-SEA-LION-v5-27B");
+	});
+
 	it("sends nothing from an empty registry", () => {
 		expect(servedPick([], ALIA)).toBeUndefined();
 	});

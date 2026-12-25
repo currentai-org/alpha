@@ -341,5 +341,24 @@
 			"verifiedAt": "2026-10-02",
 			"n": 24
 		}
+	},
+	"aisingapore/qwen-sea-lion-v5-27b": {
+		"gateway:installation-gateway": {
+			"reasoningOff": {
+				"path": "reasoning_effort",
+				"value": "none"
+			},
+			"efforts": [
+				"none",
+				"low",
+				"medium"
+			],
+			"effortNoneRejected": false,
+			"systemRoleSupported": true,
+			"reasoningFormat": "field",
+			"tools": true,
+			"verifiedAt": "2026-12-14",
+			"n": 24
+		}
 	}
 }

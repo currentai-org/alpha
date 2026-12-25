@@ -18,6 +18,7 @@ import {
 } from "$lib/chat/server/conversationExpiry";
 import { trimWalkerConversations } from "$lib/chat/server/walkerRetention";
 import { sweepTemporaryConversations } from "$lib/chat/server/temporaryChat";
+import { sweepExpiredShares } from "$lib/chat/server/share/sharedConversations";
 
 /** One cleanup run, start to finish. Each step after the database cleanup is its own: a failure there
  *  is logged and reported, and the steps around it still run. */
@@ -74,7 +75,13 @@ export async function runDailyCleanup(now: Date = new Date()) {
 		return { error: true as const };
 	});
 	logger.info({ temporaryChats }, "[cleanup] temporary chats");
-	return { deleted: counts, total, guestFiles: guestFiles ?? null, uncollectedPairings, conversationExpiry, walkerRetention, temporaryChats };
+	// Share links past SHARE_LINK_DAYS: already refused when opened, so this deletes the stored copy. Its
+	// own step, so a failure here leaves the rest of the report intact.
+	const expiredShareLinks = await sweepExpiredShares(now).catch((e) => {
+		logger.error({ err: e instanceof Error ? e.message : String(e) }, "[cleanup] share link sweep failed");
+		return { error: true as const };
+	});
+	return { deleted: counts, total, guestFiles: guestFiles ?? null, uncollectedPairings, conversationExpiry, walkerRetention, temporaryChats, expiredShareLinks };
 }
 
 /** The worker's run and the in-process timer's: the same cleanup, then one line an operator can look
@@ -90,6 +97,7 @@ export async function runScheduledCleanup(): Promise<void> {
 				guestConversations: report.deleted.conversations,
 				expiredConversations: "sweep" in report.conversationExpiry ? report.conversationExpiry.sweep.deleted : null,
 				guestFilesDeleted: report.guestFiles && "deleted" in report.guestFiles ? report.guestFiles.deleted : null,
+				shareLinksDeleted: typeof report.expiredShareLinks === "number" ? report.expiredShareLinks : null,
 				walkerConversationsDeleted: "deleted" in report.walkerRetention ? report.walkerRetention.deleted : null,
 			},
 			"[cleanup] daily cleanup finished"

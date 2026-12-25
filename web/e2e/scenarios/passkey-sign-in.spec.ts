@@ -191,6 +191,8 @@ test(
 
 		// Through the rail's "Log in", as a person would: it carries this conversation as `next`. The
 		// click goes in while the autofill's options request is still held, before it is answered.
+		// What is in the composer when they leave is there again when they are back.
+		await composer.fill('and how is it proofed?');
 		await journeyStep(page, 'A1', 4, async () => {
 			await (await accountMenuItem(page, 'Log in', { timeout: 20_000 })).click();
 			const passkeyButton = page.getByRole('button', { name: /^Use a passkey/ });
@@ -224,6 +226,10 @@ test(
 				timeout: 15_000
 			});
 		});
+		await expect(
+			composer,
+			'the question being typed was lost by signing in with a passkey'
+		).toHaveValue('and how is it proofed?', { timeout: 15_000 });
 		await page.unrouteAll({ behavior: 'ignoreErrors' });
 		expect(
 			optionsRequests,

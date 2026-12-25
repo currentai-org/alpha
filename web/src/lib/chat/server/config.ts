@@ -34,6 +34,10 @@ function applyOperatorModelsFile(env: Record<string, string | undefined>) {
 	if (extraHosts.length) {
 		console.info(`[config] the picker also offers models from ${extraHosts.length} more provider(s): ${extraHosts.join(", ")}`);
 	}
+	const languages = Object.entries(loaded.languageModels);
+	if (languages.length) {
+		console.info(`[config] Auto sends ${languages.map(([tag, model]) => `${tag} to ${model}`).join(", ")} (roles.languages)`);
+	}
 	if (loaded.replaced.length) {
 		console.warn(`[config] ALPHA_MODELS_FILE replaces these settings, which are ignored: ${loaded.replaced.join(", ")}`);
 	}
@@ -271,6 +275,8 @@ type ExtraConfigKeys =
 	| "GOOGLE_CONNECT_CLIENT_ID"
 	| "GOOGLE_CONNECT_CLIENT_SECRET"
 	| "GOOGLE_CONNECTOR_URL"
+	// The operator's browser API key for the Google Picker, which chooses the Drive files Alpha may read.
+	| "GOOGLE_PICKER_API_KEY"
 	// The datasette-mcp endpoint of a Datasette on the operator's network (the self-host `data` profile),
 	// offered as the `datasette` MCP server (mcp/servers.ts).
 	| "DATASETTE_MCP_URL"
@@ -290,9 +296,11 @@ type ExtraConfigKeys =
 	| "FALLBACK_BASE_URL"
 	| "FALLBACK_API_KEY"
 	| "OLD_MODELS"
-	| "ENABLE_ASSISTANTS"
 	| "METRICS_ENABLED"
 	| "METRICS_PORT"
+	// Bearer the public /chat/metrics route requires. Unset → that route answers 404; the
+	// standalone server on METRICS_PORT serves without it.
+	| "METRICS_TOKEN"
 	// Service-wide daily request cap (cost/abuse guardrail) — enforced in conversation/[id]/+server.
 	| "GLOBAL_DAILY_REQUEST_CAP"
 	// Firecrawl open-web search auth (POST /v2/search + /v2/scrape, Bearer auth). Required — unlike
@@ -321,6 +329,8 @@ type ExtraConfigKeys =
 	// How the public search engines can reach this install's operator (an email address or a page), sent in
 	// their User-Agent. Wikimedia blocks agents with no contact. Unset: the deployment's contact, else the repository.
 	| "SEARCH_CONTACT"
+	// Optional OpenAlex key, sent as a bearer. Unset, OpenAlex answers about 100 searches a day per address.
+	| "OPENALEX_API_KEY"
 	// Base URL of an OpenAI-compatible speech API for read-aloud. Unset → the Hugging Face router.
 	| "READ_ALOUD_BASE_URL"
 	// Optional bearer for READ_ALOUD_BASE_URL; unset sends no Authorization header.
@@ -344,9 +354,6 @@ type ExtraConfigKeys =
 	// env — NEVER production. Unset → the switch can never fire regardless of environment or header, which
 	// is the safe default.
 	| "E2E_FAULT_INJECT_TOKEN"
-	// The dedicated model replay database every preview's scenario run shares
-	// (endpoints/openai/replayStore.ts). Preview only, NEVER prd.
-	| "REPLAY_DATABASE_URL"
 	// Human-facing Coop trust & safety dashboard URL, surfaced as a deep-link from /admin/safety.
 	// Distinct from COOP_URL (the moderation API base). Unset → the Safety panel shows a note instead.
 	| "COOP_DASHBOARD_URL"

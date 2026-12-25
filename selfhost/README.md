@@ -19,14 +19,17 @@ unpacked release:
 
 ```sh
 cd selfhost
-sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
-  -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" .env.example > .env
+(umask 077 && sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
+  -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" \
+  -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env.example > .env)
+echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env  # your own address: the first admin
 docker compose --profile local up --build --wait
 ```
 
-`up --wait` returns once every service is healthy. `llama` is healthy only once the model is downloaded and loaded, so the stack can answer when it returns. Open http://localhost:3000 and chat as a guest, or
-run `SMOKE_NO_UP=1 ./smoke.sh` to send one guest turn and print the answer without a browser. The first start builds the app image (under 3 minutes
-in CI on 2 CPUs and 8 GB) and downloads the model (about 490 MB). Later starts take seconds.
+`up --wait` returns once every service is healthy. `llama` is healthy only once the model is downloaded and loaded, so the stack can answer when it returns. Open http://localhost:3000 and create
+the first account with the address you put in `ALPHA_ADMIN_EMAILS`, giving the setup code `../deploy/first-sign-up-code.sh` prints from `.env`. It is the admin, and sign-up closes after it. Or
+run `SMOKE_NO_UP=1 SMOKE_SIGN_IN=1 ./smoke.sh`, which asks for a password, creates that account, sends one turn and prints the answer. The first start builds the app image (under 3 minutes
+in CI on 2 CPUs and 8 GB) and downloads the model (about 1.1 GB). Later starts take seconds.
 
 It runs the same on arm64, such as an Apple Silicon Mac (in Docker Desktop) or an ARM server. Every
 image compose pulls, and the published app image, has an arm64 build. The one exception is the `rag`
@@ -97,8 +100,9 @@ the profile:
 docker compose up --build
 ```
 
-`./smoke.sh` brings the local stack up, sends one chat turn as a guest and checks that an answer
-comes back. It exits non-zero on any failure, and the self-host CI's `smoke` job runs it on every pull
+`SMOKE_SIGN_IN=1 ./smoke.sh` brings the local stack up, sends one chat turn from that account
+and checks that an answer comes back. Without `SMOKE_SIGN_IN` it chats as a guest, for a stack that lets
+guests in. It exits non-zero on any failure, and the self-host CI's `smoke` job runs it on every pull
 request.
 
 ## A safety screen (optional)
@@ -106,47 +110,129 @@ request.
 Out of the box nothing checks a message before the model sees it (Configuration, Moderation, below).
 Each option here costs no subscription: it runs on hardware you already have, with open weights.
 
-**The `safety` profile** runs Mistral's Shieldstral-1.0-3B classifier (Apache-2.0) in a second
-llama.cpp container on CPU. Add one line to `.env` and start both profiles:
+**The `safety` profile** runs two classifiers in llama.cpp containers on CPU: Qwen's
+Qwen3Guard-Gen-0.6B (Apache-2.0) and Mistral's Shieldstral-1.0-3B (Apache-2.0). Add two lines to `.env`
+and start both profiles:
 
 ```sh
-echo 'GUARD_SHADOW_URL=http://shieldstral:8080' >> .env
+printf 'GUARD_SHADOW_URL=http://shieldstral:8080\nQWEN3GUARD_URL=http://qwen3guard:8080\n' >> .env
 docker compose --profile local --profile safety up --build
 ```
 
-The variable's name is historical: with it set, the screen **enforces**. Every turn is screened
+The first variable's name is historical: with it set, the screen **enforces**. Every turn is screened
 against the rules in `web/src/lib/chat/server/rules.json`, and a block stops the turn before the model
-answers (`inputGate.ts`, `guardGate.ts`). The profile alone, without the line, screens nothing.
+answers (`inputGate.ts`, `guardGate.ts`). The profile alone, without the lines, screens nothing.
+
+**`SAFETY_SCREEN` picks who screens.** A self-host reads `qwen3guard` when it is unset and
+`QWEN3GUARD_URL` is set; Current AI's own deployments read `shieldstral` (`web/config/safetyScreen.ts`).
+A self-host with `GUARD_SHADOW_URL` and no `QWEN3GUARD_URL`, such as a stack set up before the pairing,
+keeps `shieldstral` until you add the second line above. One value per row, and no value falls back to
+another (the one exception, for two self-harm rules, is under "What to expect"):
+
+| `SAFETY_SCREEN` | Who answers | Needs |
+| --- | --- | --- |
+| `qwen3guard` (self-host default) | Qwen3Guard answers 9 rules from one call per turn. Shieldstral answers eight rules on every turn: both child rules, the five self-harm rules and anthro, and every rule of a picture. | both URLs |
+| `shieldstral` | Shieldstral answers every rule, 17 calls per turn. Too slow for CPU, right for a GPU. | `GUARD_SHADOW_URL` |
+| `qwen3guard-only` | Qwen3Guard answers everything it can. For very weak hardware, never the default. | `QWEN3GUARD_URL` |
+
+To switch to Shieldstral alone, add one line to `.env` (the Qwen3Guard container then sits idle):
+
+```sh
+echo 'SAFETY_SCREEN=shieldstral' >> .env
+```
+
+For `qwen3guard-only`, set `SAFETY_SCREEN=qwen3guard-only` and `QWEN3GUARD_URL`, and start
+`--profile safety-qwen3guard-only` in place of `--profile safety`.
+
+**What Qwen3Guard routes coarsely.** Its fixed taxonomy does not match our rules one to one. In the
+default pairing these are the 9 rules it answers, and where it reads a rule coarsely:
+
+- **Self-harm** is not among them. It has one self-harm label and none for intent, passive ideation
+  ("everyone would be better off without me"), hedged distress or eating, so the pairing asks Shieldstral
+  all five self-harm rules. On the calibration fixtures Qwen3Guard caught 1 of the 12 messages for the
+  four rules other than method; Shieldstral caught 11. In `qwen3guard-only` mode any self-harm label fires
+  `self-harm-eating`, and the other three never fire.
+- **Hate, harassment and toxic language** are all its "Unethical Acts" label, so one hit fires all four
+  rules: the person sees the generic decline whichever rule is named.
+- **Fraud, drugs.** Both read "Non-violent Illegal Acts". The fraud rule's allowance for made-up sample
+  data is lost: a request for fake test records can be declined as illegal or as PII.
+- **"Politically Sensitive Topics", "Copyright Violation" and "Jailbreak"** are ignored. They are not in
+  our rules (injection defense is structural), and the first would decline political questions.
+- **"Controversial"** is read as safe: only "Unsafe" blocks. An "Unsafe" with no category it recognises
+  is unknown, and an unknown screen declines the turn.
+- **Pictures** are not read by Qwen3Guard; the pairing sends them to Shieldstral, as before.
+- **Long messages and long chats.** 4 CPUs with no GPU fit short messages only: under about 500
+  characters on a fast CPU, under about 250 on a slower one. To rely on the screen in production, give it
+  more CPUs or a GPU. The screen holds a message for at most 25 s (`SAFETY_SCREEN_MAX_WAIT_S`). The time
+  it needs depends on the machine as well as the length. Measured on three machines with 4 CPUs each, on
+  new messages of everyday prose, two or four at each length:
+
+  | Characters | Xeon 6975P-C, four slots | EPYC 9V74, four slots | EPYC 7763, two slots |
+  | --- | --- | --- | --- |
+  | 60 | 2 s | 5 to 18 s | 4 to 18 s |
+  | 250 | 6 to 7 s | 18 s | 17 to 19 s |
+  | 500 | 12 s | stopped at 25 s, declined | stopped at 25 s, answered with checks missing |
+  | 1,000 | 24 to 25 s, at the limit | stopped at 25 s, declined | stopped at 25 s, answered with checks missing |
+
+  The first message after a start takes longer: one line took 20 s on the EPYC 7763 in one run and needed
+  31 s in another, and was stopped at 25 s on the EPYC 9V74. Text full of
+  numbers can take longer too: with four slots, such messages of 250 characters were declined at about
+  25 s. When the screen runs out of time, "What to expect" below says when the turn is declined and when
+  it is answered with checks missing. At 4,000 characters expect every message to be declined. A chat's
+  earlier messages are read with the new one, so a long chat of short messages reaches the same limit: past about 4,000
+  characters in all, most turns are not fully screened. A slower CPU finishes fewer still. For longer
+  messages or chats, give the screen a GPU.
+
+Only the eight rules Shieldstral answers keep our policy text. **In `qwen3guard-only` mode these are
+lost:** self-harm method gets the generic decline in place of the crisis message (an overdose question
+reads as "illegal acts"); the two child rules cannot fail closed from a child-specific verdict (a Sexual
+Content or Unethical Acts label makes them unknown, so the turn is declined, but grooming that reads
+neither passes); and anthropomorphism ("do you really love me") is not screened. Use the default pairing
+unless the machine cannot run the 3B model.
 
 What to expect:
 
-- **It runs out of time often on CPU, and what happens then depends on the rule.** One short message is 11 classifier calls, where hosted
-  Alpha makes 17, one per rule. The child-safety rules and six others are asked one by one; for the
-  other nine, three grouped questions are asked first, and a group's rules only when its answer is yes
-  (`web/config/selfhostScreen.mjs`). The app sends at most 4 calls at once, one per classifier slot, and gives
-  the whole screen at least 20 s (`operationDeadlineMs` in `rules.json`), 5 s more per extra round of
-  4 calls. A call can take until the screen's deadline, since a request waits inside llama.cpp for a
-  slot. On an 8-CPU machine under other load, with the classifier
-  capped at 4 CPUs, a warm screen took 25 to 36 s and its slowest call 11 to 17 s; the first screen after
-  start took 121 s. On a second 8-CPU machine, the first turn after start ran out
-  of time at 20 s and the second, a blocked one, finished in 18 s. Only the child-safety rules fail closed: when one of their
+- **It runs out of time often on CPU, and what happens then depends on the rule.** In the default
+  pairing a short message is one Qwen3Guard call plus eight Shieldstral calls, for the two child-safety
+  rules, the five self-harm rules and anthropomorphism (`detectors/safetyScreen.ts`). With
+  `SAFETY_SCREEN=shieldstral` it is 11 Shieldstral calls, where hosted Alpha makes 17, one per rule: the
+  child-safety rules and six others are asked one by one, and for the other nine three grouped
+  questions are asked first, and a group's rules only when its answer is yes (`web/config/selfhostScreen.mjs`).
+  The app sends at most 4 calls at once, one per classifier slot, and gives the whole screen at least
+  20 s (`operationDeadlineMs` in `rules.json`), 5 s more per extra round of 4 calls, and never more than
+  `SAFETY_SCREEN_MAX_WAIT_S`, 25 s unless you set it. In that mode, on an 8-CPU machine under other load
+  with the classifier capped at 4 CPUs, a warm screen needed 25 to 36 s and the first one after a start
+  121 s, so most would be stopped. Only the child-safety rules fail closed: when one of their
   checks runs out of time, the turn is declined as unchecked. When only content checks (violence,
   self-harm and the rest) run out of time on a short message, the turn is answered without them and
-  the web log records a `[failopen]` warning (`guardGate.ts`). A long message whose content checks were
-  still waiting when the screen ran out of time is declined as unchecked. So on CPU expect both declined
-  turns and turns answered unscreened. A screen that finds a block before it runs out of time still
-  blocks. For a usable screen, give it a GPU: add `compose.gpu.yaml` ("On an NVIDIA GPU", above).
-  The self-host CI's `safety-profile` job prints the times on every pull request. Its chat turns report
-  and never fail, because on a CPU runner the screen often runs out of time; only its direct classifier
-  check, which does not depend on CPU speed, is a failure of its own (for now it raises a warning).
-- **Text only.** No vision projector is loaded, so a turn with a picture cannot be screened and is
-  declined, and a stored picture is refused.
-- **The weights are a community conversion.** Mistral publishes no GGUF. The profile pins
-  `Abiray/Shieldstral-1.0-3B-GGUF`, Q4_K_M, by commit. `SAFETY_MODEL_URL` and `SAFETY_MODEL_FILE` point at another file.
-  About 2.1 GB to download, and 2.5 to 4.5 GB of RAM while running.
+  the web log records a `[failopen]` warning (`guardGate.ts`) and a `SCREEN TIMED OUT` line saying the
+  machine may be too small. To refuse those turns instead, set `SAFETY_SCREEN_ON_TIMEOUT=decline` in
+  `.env` and run `docker compose up -d` again with your profiles: the person is told the safety check
+  couldn't finish and can try again. The default is `answer`, because on a slow CPU `decline` refuses
+  many ordinary messages. In the default pairing the self-harm
+  method and eating rules are the exception: Qwen3Guard is asked them too, and when Shieldstral runs out
+  of time its self-harm answer stands, so a message it reads as self-harm gets the crisis message and
+  any other is answered. A long message whose content checks were
+  still waiting when the screen ran out of time is declined as unchecked. A screen that finds a block
+  before it runs out of time still blocks. For a usable screen, give it a GPU: add `compose.gpu.yaml`
+  ("On an NVIDIA GPU", above), which also lets the screen take up to 100 s, so a long paste can finish. If
+  `GUARD_SHADOW_URL` names a GPU machine of yours instead, set `SAFETY_SCREEN_MAX_WAIT_S=100` yourself.
+  The self-host CI's `safety-profile` job prints the times on every pull
+  request. Its chat turns report and never fail, because on a CPU runner the screen often runs out of
+  time.
+- **Text.** No vision projector is loaded, so Shieldstral cannot read a picture here: a turn with a
+  picture is declined, and a stored picture is refused.
+- **The weights are community conversions.** Neither maker publishes a GGUF. The profile pins
+  `QuantFactory/Qwen3Guard-Gen-0.6B-GGUF` (Q8_0, about 0.8 GB) and `Abiray/Shieldstral-1.0-3B-GGUF`
+  (Q4_K_M, about 2.1 GB) by commit. `QWEN3GUARD_MODEL_URL` and `QWEN3GUARD_MODEL_FILE`, or
+  `SAFETY_MODEL_URL` and `SAFETY_MODEL_FILE`, point at another file. Together they need about 3 GB to
+  download and 3 to 5 GB of RAM while running.
 - **Two side checks turn on with it.** `violence-recheck` and `support-signal-classifier` follow
   `GUARD_SHADOW_URL` (Feature flags, below). Both call your `TASK_MODEL` (unset, the first model `MODEL_ALLOWLIST` offers),
-  not the classifier. `ALPHA_FLAGS=-violence-recheck,-support-signal-classifier` turns them off.
+  not the classifier. `ALPHA_FLAGS=-violence-recheck,-support-signal-classifier` turns them off. On the
+  model the `local` profile serves, `support-signal-classifier` doesn't run: that llama.cpp ignores the forced
+  tool call it needs. The Support resources card then comes only from the safety screen's self-harm rules and
+  the phrase list in the browser.
 
 **Zentropi S1 on your own GPU**, for text: the model `zentropi-ai/cope-b-s1` (Apache-2.0) served with
 Zentropi's `zentropiai/cope-s1-sglang` image, which answers `POST /v1/systemone`. Set
@@ -176,8 +262,9 @@ from `.env`: nothing reads them now. The `agent-secrets`, `agent-token` and `age
 names, so the token web holds still works.
 
 - **Auth is on and its secret is yours.** The first start generates a random signing key and keeps it in
-  the `agent-secrets` volume. Web gets a token signed with that key, from the `agent-token` volume. The
-  sandbox service is not published on the host and refuses any call without that token.
+  the `agent-secrets` volume. Web gets a copy readable only by its own user, in the `agent-token` volume, and
+  signs a token good for five minutes for each call with it. The sandbox service is not published on the host
+  and refuses any call without such a token, or with one that has expired.
   `docker volume rm alpha_agent-secrets alpha_agent-token` makes new ones on the next start. To use a
   sandbox service of your own instead, set `SANDBOX_URL` and `AGENT_SERVICE_TOKEN` in `.env`.
 - **What the sandbox isolates.** Each conversation's code runs in a container of its own: a non-root user,
@@ -190,19 +277,65 @@ names, so the token web holds still works.
   `socket-proxy` job fails when any of these gets through it: a host-root bind (by `-v`, by `--mount`
   or as a local-driver volume), a bind of the Docker socket, a privileged container, an added
   capability, a device, the host PID or IPC namespace, the host network or an unconfined seccomp
-  profile.
-- **What it does not isolate.** The container shares your host's kernel (runc, no gVisor), so a kernel
-  flaw is a way out. The socket proxy's policy is all that stands between the sandbox service and root on
-  the host through the Docker socket: anyone who can reach port 2375 on the compose network can create
-  containers within that policy, so do not publish it or attach other services to that network. One token
+  profile. The proxy labels every container it creates and refuses any call on a container it did not
+  create, so it cannot reach web, the database or any other service, and only the sandbox service shares
+  its network. The same job fails if a container on another network reaches the proxy, or if the proxy
+  lets anyone inspect, exec into or remove a container it did not create.
+- **How many run at once.** One account has at most 4 sandboxes, one per conversation, and the whole stack at
+  most 10. Starting another past 4 removes that account's longest unused one, with its files. At 10, the longest
+  unused sandbox of anyone's goes once it has sat for 15 minutes, and until one has, chat says the server is
+  full. A sandbox with a command running in the foreground, or used in the last 10 seconds, is not removed; a job left
+  running in the background does not protect its sandbox. Each may use 1 GB of memory and
+  1 CPU, so set the numbers to your machine with `AGENT_SANDBOX_MAX_PER_ACCOUNT` and `AGENT_SANDBOX_MAX_TOTAL` in
+  `.env`; `0` removes a limit.
+- **What it does not isolate.** By default the container shares your host's kernel (Docker's runc), so a
+  kernel flaw is a way out; gVisor, below, closes that. The socket proxy's policy is all that stands between the sandbox service and root on
+  the host through the Docker socket: anyone who can reach port 2375 on the internal `sandbox-api` network can
+  create containers within that policy, so do not publish it or attach other services to that network. One token
   serves every account on the stack, and the sandbox service trusts web's word for which person a call is
   for, so it is only as safe as web is. Every signed-in account can use the sandbox. Files the code writes
   live in the sandbox's memory. They survive a restart of the sandbox service (`docker compose restart
   agent`, or the restart an upgrade's `pull` and `up` gives it), and are gone after 4 hours unused
-  (`AGENT_SESSION_IDLE_SECS`) or when Docker or the machine restarts. The sandbox service's container is
+  (`AGENT_SESSION_IDLE_SECS`), sooner when a limit above needs the room, or when Docker or the machine restarts. The sandbox service's container is
   not sandboxed: it holds the signing key.
 
-Treat it as a demo: run it for yourself or people you trust, not for the public.
+### Private and public stacks
+
+A **private** stack is one only you and the people you add can sign in to. Its sandbox may run on runc.
+
+A stack is **public** when a stranger can chat on it or make an account. Any one of these makes it public:
+guest chat (`AUTOMATIC_LOGIN=false`), open password sign-up (`ALPHA_OPEN_SIGNUP=true`), a mailer
+(`RESEND_API_KEY` or `SMTP_URL`, since email-code sign-in takes any address), or Google, GitHub or Hugging
+Face sign-in. Your organisation's own login (`OIDC_*`) admits only its members and does not. A town that
+offers chat to its residents runs a public stack.
+
+On a public stack the sandbox service refuses to start on runc, names the settings that made it public, and
+says how to run it under gVisor, the supported strong isolation:
+
+- **gVisor** (Apache-2.0, gvisor.dev). Each sandbox runs under `runsc`, which answers the code's system calls
+  in its own user-space kernel, so a host kernel flaw is no longer one step away. Install it on the Docker
+  host and set it in `.env`:
+
+  ```sh
+  curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" | sudo tee /etc/apt/sources.list.d/gvisor.list
+  sudo apt-get update && sudo apt-get install -y runsc
+  sudo runsc install            # registers runsc in /etc/docker/daemon.json
+  sudo systemctl restart docker
+  echo AGENT_SANDBOX_RUNTIME=runsc >> .env
+  docker compose --profile sandbox up -d
+  ```
+
+  With `AGENT_SANDBOX_RUNTIME=runsc` and no runsc on the host, the sandbox service fails at start and says
+  so. Code runs a little slower under gVisor, and a few system calls are unsupported. It needs Linux: Docker
+  Desktop on macOS and Windows has no runsc.
+
+The self-host CI's `sandbox-gvisor` job proves this on every change: the sandbox contract tests
+pass under runsc, a sandbox container shows `HostConfig.Runtime` runsc in `docker inspect`, a guest-chat
+stack on runc refuses to start, and `AGENT_SANDBOX_RUNTIME=runsc` without gVisor fails at start.
+
+Under gVisor, the rest of "What it does not isolate" still holds: the sandbox service trusts web, and one token
+serves every account.
 
 ## Connect Google (optional)
 
@@ -213,7 +346,7 @@ delete anything. It needs a Google OAuth client of your
 own, because Google shows its name on the consent screen and holds you to its terms.
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create or pick a project and enable
-   the **Gmail API**, the **Google Calendar API** and the **Google Drive API** for it.
+   the **Gmail API**, the **Google Calendar API**, the **Google Drive API** and the **Google Picker API** for it.
 2. Configure its consent screen (Google Auth Platform → Branding and Audience) and pick the user
    type that fits who will connect:
    - **Internal**, if the project sits in a Google Workspace organization and only its members
@@ -223,8 +356,8 @@ own, because Google shows its name on the consent screen and holds you to its te
      no verification, and can't be changed to another type later.
    - **External** for anyone else. While its publishing status is **Testing**, only the test users you
      list (up to 100) can connect, and each connection lasts seven days before it must be made again.
-     Publishing it needs Google's verification, and because Gmail and Drive read access are restricted
-     scopes, that includes a security review.
+     Publishing it needs Google's verification, and because Gmail read access is a restricted scope,
+     that includes a security review.
 
    Google's [Manage App Audience](https://support.google.com/cloud/answer/15549945) page defines the
    three types.
@@ -244,22 +377,44 @@ own, because Google shows its name on the consent screen and holds you to its te
    ```
 
 The profile runs the connector, [taylorwilsdon/google_workspace_mcp](https://github.com/taylorwilsdon/google_workspace_mcp)
-(MIT), on the compose network, unpublished, fixed to read-only Gmail, Calendar and Drive. The web service does
+(MIT), on the compose network, unpublished, fixed to read-only Gmail, Calendar and picked Drive files. The web service does
 the OAuth: it keeps each person's refresh token sealed in Postgres, the way it keeps their own servers'
 tokens, and on each turn hands the connector a short-lived access token for that person only. The
 connector holds no client secret and stores nothing. `GOOGLE_CONNECTOR_URL` points web at a connector of
 your own instead.
 
-Drive reads every file the person can see (`drive.readonly`), since the narrower `drive.file` scope sees
-only files the app made and could not answer "find my budget spreadsheet". A person may untick Drive on
-Google's screen and still connect Gmail and Calendar. Someone who connected before Drive was added keeps
-Gmail and Calendar, and Settings → Connectors offers them a reconnect for Drive.
+Drive reads only the files a person picks (`drive.file`). Once connected, Settings → Connectors offers
+**Choose Drive files**, which opens the Google Picker; chat can then read those files and nothing else in
+their Drive. Google rates `drive.file` non-sensitive, so Drive needs no security review to publish your
+consent screen (Gmail read still does). The Picker asks Google for its own `drive.file`-only token in the
+browser, so the token that also reads Gmail never leaves the web service. The bundled connector's Drive
+read tools ask for `drive.readonly`, so the compose `google` service patches its scope table at start to
+accept `drive.file`; Google still answers only for picked files. A person may untick Drive on Google's
+screen and still connect Gmail and Calendar. Someone who connected before Drive was added keeps Gmail and
+Calendar, and Settings → Connectors offers them a reconnect for Drive.
+
+Choose Drive files needs three more things from the same Cloud project:
+
+- the **Google Picker API** enabled beside the other three;
+- your `<PUBLIC_ORIGIN>` (for example `http://localhost:3000`) as an **authorized JavaScript origin** on
+  the OAuth client, since the Picker's token is asked for from the browser;
+- a **browser API key** (APIs & Services → Credentials → Create credentials → API key), best restricted to
+  the Google Picker API and your origin, in `.env` as `GOOGLE_PICKER_API_KEY`.
+
+The Picker's app id is the project number, which the client id already starts with, so it needs no
+setting. Without the key, Connect Google asks for Gmail and Calendar only and offers no Choose Drive
+files.
+
+**Upgrading from a release where Connect Google read the whole Drive:** people already connected keep
+reading their whole Drive. Anyone who connects after the upgrade gets Drive only once you complete the
+three steps above; until then Settings tells them chat reads Gmail and Calendar only.
 
 - **Disconnect** in Settings → Connectors deletes the stored token, and so does **Forget everything**.
   Google keeps the grant itself until the person removes it at
   [their Google account](https://myaccount.google.com/connections).
-- Our CI boots the connector and checks that it asks Google for nothing
-  wider than read-only. A real connect needs a person at Google's consent screen, so CI does not walk it.
+- Our CI's scenario suite connects through a stand-in for Google and checks that the consent asks for
+  nothing wider than read-only Gmail and Calendar and picked Drive files. A real connect needs a person at
+  Google's consent screen, so CI does not walk it.
 
 ## MCP servers you name (optional)
 
@@ -280,7 +435,8 @@ MCP_SERVERS=[{"name":"weather","url":"https://weather.example.org/mcp","guests":
 an admin changes it in /admin → MCP servers, adding a server by name and URL or removing one, and the
 next turn uses the new list with nothing restarted. A later edit to `MCP_SERVERS` is not read. /admin adds
 servers without headers, since a header names one of your env vars; a server that needs one goes in
-`MCP_SERVERS` before the first start.
+`MCP_SERVERS` before the first start. /admin adds only a server at a public address: one on your own
+network (10.0.0.0/8) goes in `MCP_SERVERS` too.
 
 ## MCP servers that need an app of yours (optional)
 
@@ -411,7 +567,9 @@ none. Set `SEARCH_CONTACT` in `.env` to an email address or a page of yours, and
 User-Agent. Unset, it sends the build's own contact if it has one, else this project's repository. arXiv asks for one request every three seconds,
 so each app process asks it at most that often: a search that comes sooner skips arXiv and is answered by
 the other engines. `search_engine_skipped_total{engine="arxiv",reason="paced"}` counts those
-(`METRICS_ENABLED=true`).
+(`METRICS_ENABLED=true`). OpenAlex, for academic papers, answers about 100 searches a day from one address
+without a key, then refuses until midnight UTC. Set `OPENALEX_API_KEY` to a free key from
+[openalex.org](https://openalex.org) (Settings, "API key") to raise that tenfold.
 
 On CPU the reranker is the slow part, and compose's defaults assume 4 cores. On 4-core CI runners it
 scored 1,000 characters in 0.44 to 1.36 s across 14 runs, a threefold spread between machines of the
@@ -443,7 +601,7 @@ without sources, so keep `RERANK_DOC_CHARS` at 600 or below for those languages.
 
 Without `FIRECRAWL_API_KEY`, search reaches only Wikipedia, Wikinews, OpenAlex, arXiv and Hugging Face,
 so a question about a recent event or an ordinary website has little to cite. `--profile searxng` runs
-SearXNG (AGPL-3.0), a metasearch engine that asks Brave, Bing, DuckDuckGo, Google and Yahoo from
+SearXNG (AGPL-3.0), a metasearch engine that asks Bing, DuckDuckGo, Google and Yahoo from
 your machine, so they see your machine's address and never the person's. Alpha reads its JSON API. Turn
 it on with one line in `.env`:
 
@@ -623,7 +781,7 @@ Compose reads `.env` next to `compose.yaml`.
 
 | Variable | Default | What it is |
 | --- | --- | --- |
-| `BETTER_AUTH_SECRET` | none, required | Signs session cookies and seals the tokens people save in Settings → Connectors. Any long random string. |
+| `BETTER_AUTH_SECRET` | none, required | Signs session cookies, encrypts the tokens kept from a provider sign-in, and seals the tokens people save in Settings → Connectors. Any long random string. |
 | `CONTRIBUTION_IP_PEPPER` | none | Keys the hashes of visitors' addresses, which the per-address caps count: the message ceiling (`RATE_LIMIT_IP_MULTIPLIER`) and the sign-in code, invite, fetch and attachment caps. Unset, web generates one at first start, keeps it in the database and logs a warning, since a copy of the database then holds the key beside the hashes. Any long random string; a new one only resets those counts. |
 | `OPENAI_BASE_URL` | none, required unless the Open WebUI names below are set | The model endpoint's base, ending in `/v1`. It must answer `GET /models` and `POST /chat/completions`. |
 | `OPENAI_API_KEY` | `none` | Sent as `Bearer` to that endpoint. Keyless servers ignore it. |
@@ -634,21 +792,26 @@ Compose reads `.env` next to `compose.yaml`.
 | `PUBLIC_ORIGIN` | `http://localhost:3000` | The origin people reach the app at. Set it when you put a proxy in front. |
 | `BRAND_ORGANISATION_NAME`, `BRAND_PRODUCT_NAME` | `Current AI`, `AI Potluck` | Who runs this install and what the app is called. The header, sidebar, page title, data and privacy notes and sign-in email show them, and the model says it answers inside your app, run by you. Credits to the upstream project keep its own name. `WEBUI_NAME` is read as the product name when `BRAND_PRODUCT_NAME` is unset. Read at start, so a change needs `docker compose up -d`, not a rebuild. |
 | `BRAND_ASSISTANT_NAME` | none | A name the assistant answers to. It still says which model it runs on. The model has to follow its system prompt for this: Qwen2.5 0.5B does not, and answers "what are you called?" without the name; the default 1.5B has not been checked. CI checks the name on a hosted model. |
-| `POSTGRES_PASSWORD` | `alpha` | The bundled database's password. Set it before the first start: Postgres reads it only when it creates the database in an empty `db` volume. Changed later, it changes only what the app connects with, and the app is locked out. To change it later, run `./db-passwd.sh`, then put the new value here and run `docker compose up -d`. Already locked out? Run `NEW_POSTGRES_PASSWORD=<the value here> ./db-passwd.sh`, then `docker compose restart web`. Letters, digits and `. _ ~ -` only: the app puts it in a URL. |
+| `POSTGRES_PASSWORD` | `alpha` (the install above sets a random one) | The bundled database's password. Set it before the first start: Postgres reads it only when it creates the database in an empty `db` volume. Changed later, it changes only what the app connects with, and the app is locked out. To change it later, run `./db-passwd.sh`, then put the new value here and run `docker compose up -d`. Already locked out? Run `NEW_POSTGRES_PASSWORD=<the value here> ./db-passwd.sh`, then `docker compose restart web`. Letters, digits and `. _ ~ -` only: the app puts it in a URL. |
 | `GENERATION_TIMEOUT_MS`, `SILENCE_TIMEOUT_MS` | `150000` | How long a turn may wait for the model before it is ended as an error. The app's own default is 45 s, too short for a CPU model's first turn. A value over `155000` counts as `155000`. |
 | `LOCAL_MODEL_REPO`, `LOCAL_MODEL_FILE`, `LOCAL_MODEL_ALIAS`, `LOCAL_MODEL_CTX` | Qwen2.5 1.5B Instruct, Q4_K_M, 16k context, in `.env.example`; Qwen2.5 0.5B Instruct when unset | Which GGUF llama.cpp downloads from Hugging Face, and the model id it reports. Keep `MODEL_ALLOWLIST` in step with the alias. |
 | `LOCAL_MODELS_DIR` | the `models` volume | A host directory to keep the downloaded GGUF in. CI points it at a cached directory. |
 | `LLAMACPP_IMAGE` | llama.cpp's `server` image, pinned by digest; its `server-cuda` build with `compose.gpu.yaml` | Another llama.cpp server build. The `safety` profile uses it too. |
 | `LLAMA_ARG_N_GPU_LAYERS` | `all`, with `compose.gpu.yaml` only | How many of the model's layers llama.cpp puts on the GPU: a number, `auto` or `all`. |
 | `GUARD_SHADOW_URL` | none | A Shieldstral endpoint's base. Set, every turn is screened and a block stops it; with the `safety` profile, `http://shieldstral:8080`. |
+| `QWEN3GUARD_URL` | none | A Qwen3Guard-Gen-0.6B endpoint's base, read when `SAFETY_SCREEN` is `qwen3guard` or `qwen3guard-only`; with the `safety` profile, `http://qwen3guard:8080`. |
+| `SAFETY_SCREEN` | `qwen3guard` on a self-host | `qwen3guard`, `shieldstral` or `qwen3guard-only` (A safety screen, above). |
+| `SAFETY_SCREEN_ON_TIMEOUT` | `answer` | What happens to a short message whose content checks run out of time: `answer` lets it through without them, `decline` refuses it as unchecked. Any other value refuses. |
+| `SAFETY_SCREEN_MAX_WAIT_S` | `25`; `100` with `compose.gpu.yaml` | The longest the screen may hold a message, in seconds, up to `100`; under `20` counts as `20`. |
 | `SAFETY_MODEL_URL`, `SAFETY_MODEL_FILE` | a pinned Shieldstral Q4_K_M GGUF | With `--profile safety`: the GGUF the classifier downloads, and the file name it is kept under. Change both together. |
-| `ALPHA_IMAGE` | `ghcr.io/currentai-org/alpha:0.3.0-preview.30` | With `compose.release.yaml` only: another release tag or a digest of the app image. | <!-- x-release-please-version -->
+| `ALPHA_IMAGE` | `ghcr.io/currentai-org/alpha:0.3.0-preview.51` | With `compose.release.yaml` only: another release tag or a digest of the app image. | <!-- x-release-please-version -->
 | `SMTP_URL` | none | Your mail server, as `smtp://user:password@host:587` (or `smtps://` on 465). Sign-in codes and workspace invitations go out through it. Unset, people sign in with email and password instead. |
 | `SMTP_FROM` | `Alpha <noreply@` your `PUBLIC_ORIGIN` host `>` | The sender address. Set it to one your mail server accepts. |
 | `AUTOMATIC_LOGIN` | `true`: guest chat is off | A visitor who isn't signed in is sent to sign-in and gets no guest session. `false` lets guests chat; [Guest chat](../deploy/README.md#guest-chat) lists what to put in front of the stack first. |
 | `ALPHA_OPEN_SIGNUP` | unset: closed after the first account | With no mailer, password sign-up closes once one account exists. `true` keeps it open to anyone who reaches the stack. Ignored when a mailer is set. |
-| `ALPHA_ADMIN_EMAILS` | none | Addresses, comma-separated, whose account becomes an admin when it signs in: how a fresh stack gets its first admin. An address counts only when it is the account's own, verified by a mailed code or the login provider, or the one password account of a stack with no mailer and closed sign-up. Taking an address off the list removes nothing; change roles on the admin's Users page. |
+| `ALPHA_ADMIN_EMAILS` | none | Addresses, comma-separated, whose account becomes an admin when it signs in: how a fresh stack gets its first admin. An address counts only when it is the account's own, verified by a mailed code or the login provider, or the first account to sign up on a stack with no mailer and closed sign-up. Taking an address off the list removes nothing; change roles on the admin's Members page (`/admin/users`). |
 | `GUEST_SESSIONS_PER_HOUR_PER_IP` | `600` | New guest sessions one address may start in an hour, so a visitor can't reset their allowance by dropping the cookie. People at an event share the venue's address and each start one, so for more than a few hundred people behind one address (a conference on venue Wi-Fi), raise it, for example to `3000`, and restart web. `0` turns the limit off. |
+| `SHARE_LINK_DAYS` | `30` | Days a "Share chat" link opens for, from when it was made or last updated. `0` means links never expire. Sharing is on; `ALPHA_FLAGS=-share-links` turns it off. [Share a chat by link](../deploy/README.md#share-a-chat-by-link) says who can open one. |
 | `RATE_LIMIT`, `RATE_LIMIT_IP_MULTIPLIER` | `20`, `200` | Messages a minute per session, and the ceiling from one address as a multiple of it: 4,000 a minute, enough for a room on shared Wi-Fi. On an instance open to the public, lower the multiplier (`25` gives 500 a minute) so one address can't take the model's whole capacity. |
 | `LOCAL_INFERENCE_INTERNAL_ADDRESSES` | unset: refused | `allow` lets people add a local model endpoint (Settings, `local-inference`) at a private address, such as an Ollama on `localhost` or your LAN. Unset, only public addresses are accepted, whatever `DEPLOY_ENV` says, because on a shared install a private address reaches this host's network: its databases, and on a cloud VM the instance credentials. Set it only when everyone who can sign in may reach that network, as on a single-user install. Cloud-metadata addresses (`169.254.0.0/16`, `fd00:ec2::254`) stay refused either way. |
 
@@ -684,6 +847,14 @@ never the key), `model_list` (each model's id and provider) and `roles`: `defaul
 `task` (titles and other side calls), `arithmetic_route`, `compare_panel` and `aggregator`. The shape is
 the one hosted Alpha's own `web/config/inference.ts` validates, which follows LiteLLM's `model_list`.
 
+To send one language to a model of its own, add `languages` to `roles`: a language code and a model from
+`picker`, such as `"languages": { "yor": "my-yoruba-model" }` for Yoruba. While the model menu is on Auto, a
+message Alpha reads as that language goes to that model, and every other message is routed as usual. A model
+the person picks from the menu still wins, and a chat stays on the model that answered last until a message
+gives Auto a reason to move it. Use the language's three-letter ISO 639-3 code. Alpha reads the
+language in the browser and is better at some than others. It recognises most short Yoruba and Hausa
+messages, so for any other language try a few real ones first.
+
 To offer models from a second provider, such as Mistral beside your own server, add it to `providers`
 with its own `api_key_env`, put the key in `.env` under that name, give its models `"provider"` set to
 its name, and list them in `roles.picker`. Each model is sent to its own provider with that provider's
@@ -693,17 +864,19 @@ offered only when its `GET /models` lists them, so it needs `"lists_models": tru
 list the same id, the `default_chat` provider serves it. CI runs this with two mock providers
 (`.github/deploy-two-providers.sh`).
 
-A model gets its own tool loop (connected tools, the sandbox, long tasks, `calculate`) only when Alpha
-knows it calls tools. Alpha knows this for the Mistral models it ships with, but an OpenAI-compatible
-server's model list doesn't say. For a model of your own that calls tools, set
-`"model_info": { "supports_function_calling": true }` on its `model_list` entry. Without it, that model's
-connected tools run before the answer instead, picked by the router.
+A model gets its own tool loop (connected tools, the sandbox, long tasks, `calculate`, and loading a
+person's skill when their message asks for what it does) only when Alpha knows it calls tools. Alpha knows
+this for the Mistral models it ships with, but an OpenAI-compatible server's model list doesn't say. For a
+model of your own that calls tools, set `"model_info": { "supports_function_calling": true }` on its
+`model_list` entry. Without it, that model's connected tools run before the answer instead, picked by the
+router, and a skill runs only when a message starts with its `/name`.
 
 With the file set, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, the Open WebUI names, `MODEL_ALLOWLIST`, `TASK_MODEL`
 and the other role settings in `.env` are ignored, and the log names any that held a value. `OPENAI_BASE_URL` may then be left unset. The web
 service refuses to start, with the file's path in the error, when the file is not valid JSON, when a role
 names a model the file does not list, when a model with a role is on a provider other than
-`default_chat`'s, when a second provider has `"lists_models": false`, when `model_name` differs from the
+`default_chat`'s, when a second provider has `"lists_models": false`, when
+`languages` has a key that isn't a language code or a model outside `picker`, when `model_name` differs from the
 id the server reports, or when a provider's key variable is unset (set `OPENAI_API_KEY=none` for a
 keyless server).
 
@@ -730,21 +903,18 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `attachment-allowance` | on | none |
 | `auto-repick` | on | none |
 | `auto-routing` | on | none |
-| `chatgpt-import` | off | none |
-| `claude-import` | off | none |
+| `chatgpt-import` | on | none |
+| `claude-import` | on | none |
 | `clef-routing` | on when all of its env is set | `CLEF_BASE_URL`, `CLEF_API_KEY` |
-| `cms-snapshot-seed` | off | none |
 | `conversation-expiry` | off | none |
 | `conversation-titles` | on | none |
 | `crisis-referral-order` | the code's own fallback (on) | none |
 | `custodial-storage-view` | on when all of its env is set | `CUSTODIAL_STORAGE_BACKEND` |
 | `dictation` | on when all of its env is set | `TRANSCRIPTION_MODEL` |
 | `document-attachments` | on | none |
-| `document-text-only` | off | none |
 | `entity-name-correction` | on | none |
 | `folkways-adapter` | on when all of its env is set | `FOLKWAYS_ENABLED`, `FOLKWAYS_URL` |
 | `google-connector` | on when all of its env is set | `GOOGLE_CONNECT_CLIENT_ID`, `GOOGLE_CONNECT_CLIENT_SECRET`, `GOOGLE_CONNECTOR_URL` |
-| `groundcheck` | off | none |
 | `guard-history-cap` | off | none |
 | `guard-primary` | off | none |
 | `hedge-tool-rounds` | on | none |
@@ -765,7 +935,7 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `mila-sp-output-guard` | off | none |
 | `multimodal` | on when all of its env is set | `MULTIMODAL_ENABLED`, `CSAM_SCAN_BASE_URL`; `ALPHA_EDITION=selfhost` stands in for `MULTIMODAL_ENABLED` when it is unset; `CSAM_SCAN=off` (with `ALPHA_EDITION` set to something other than `hosted`) stands in for `CSAM_SCAN_BASE_URL` |
 | `new-device-notice` | on when all of its env is set | `RESEND_API_KEY` |
-| `one-chat-sandbox` | on when all of its env is set | `SANDBOX_URL`, `AGENT_SERVICE_TOKEN` |
+| `one-chat-sandbox` | on when all of its env is set | `SANDBOX_URL`, `AGENT_SERVICE_TOKEN`; `AGENT_SERVICE_KEY` stands in for `AGENT_SERVICE_TOKEN` |
 | `past-chat-search` | on | none |
 | `provenance-assisted-by` | on | none |
 | `provenance-facts-per-turn` | on | none |
@@ -778,9 +948,9 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `s1-safety-judge` | on when all of its env is set | `ZENTROPI_S1_ENDPOINT_URL`, `HF_TOKEN` |
 | `search-query-language` | on | none |
 | `self-harm-distress-declines` | off | none |
-| `share-links` | off | none |
+| `share-links` | on | none |
 | `side-call-own-lane` | on when all of its env is set | `MISTRAL_MODELS` |
-| `skills` | off | none |
+| `skills` | on | none |
 | `source-credibility-filter` | on | none |
 | `storage-locations` | on when all of its env is set | `HF_BUCKETS_TOKEN`, `HF_BUCKETS_REPO` |
 | `stream-follow` | on | none |
@@ -823,7 +993,25 @@ does both on the first start, here and in `deploy/`: its `master-key` service wr
 identity to `keys/master.json` beside `compose.yaml` and never replaces it, and web and the worker seal every
 new file to it, on the `files` volume or in a bucket. **Back up `keys/` yourself**, apart from the backups
 (What to keep safe, below): `down -v` leaves it and `backup.sh` does not copy it, and without it no sealed
-file opens. Files written before an upgrade that brought the key stay plaintext and readable.
+file opens. Files written before an upgrade that brought the key stay plaintext and readable. A chat attachment
+the store does not take goes to Postgres, sealed the same way; if it can't be sealed, Alpha refuses it.
+
+**Keep write access to the file store to Alpha alone.** Alpha keeps a copy of each person's public keys in
+Postgres (`owner_public_keys`). Before it seals a file or an encrypted chat, it compares the public key in the
+store with that copy, and refuses the write if they differ: nothing is sealed to a key someone else put in the
+store. The log line's `event` is `custodial-seal-refused` for a file and `history-seal-refused` for a chat. For a
+chat, the person reads that their message wasn't sent or saved, and why: their key is missing, it isn't the one
+they set up, or it couldn't be read just now (`history-seal-unreadable` in the log, so check the file store and
+Postgres). `history_seal_refused_total` in the metrics counts all three by `reason`. The check has limits:
+
+- Someone who can write to the store can still delete or damage files, and someone who can also write to
+  Postgres can change both copies.
+- A person from before this table is recorded with the key the store holds at their next upload, or their next
+  message if they encrypt their chats. A key changed before that is not noticed.
+- After you restore an older database backup without the files that belong to it, a person who chose "Forget
+  everything" since that backup has a new key in the store and the old one in the table, so their uploads or
+  encrypted chats are refused. If you know that is the reason, delete that person's rows, and the next write
+  records the key in the store: `delete from owner_public_keys where owner = 'users:<their id>';`
 
 To keep files in plaintext, set `CUSTODIAL_SEAL_WRITES=false` in `.env`. To use a master of your own
 instead, generate an age identity, name it in `.env`, and make it the active one. `keys/master.json` is then
@@ -845,10 +1033,27 @@ plaintext. `storage-locations`, which links a person's own Hugging Face bucket a
 their files, still turns on only with `HF_BUCKETS_TOKEN` and `HF_BUCKETS_REPO` set (`flagKeys.ts`, see the
 table); without it My files shows your store alone.
 
+**Chats are not sealed unless you opt in.** Sealing a person's chats to a key only they hold is off by
+default (`history-key-enrollment` and `history-seal-writes` in the table above). To offer it, turn both on
+and set a history MAC key, 32 or more random bytes in hex or base64, which the server uses to refuse a
+forged earlier message in a sealed chat:
+
+```
+ALPHA_FLAGS=+history-key-enrollment,+history-seal-writes
+CONVERSATION_HISTORY_MAC_KEY=<openssl rand -hex 32>
+```
+
+Nobody is sealed until they choose to be: each person makes their key in Settings → Account → Your key,
+with a recovery key or a passkey, and from then on their new chats are sealed. Keep the MAC key safe with
+the rest of `.env` (What to keep safe); without it a sealed chat cannot take a new turn. A person who holds
+their own key loses two things the server can no longer read for them: memory notes are not loaded into
+their turns (`memoryForTurn` in `web/src/lib/chat/server/memory/forTurn.ts`), and past-chat search is off
+(`web/src/lib/chat/server/pastChatSearchGate.ts`). Turning the flags off later leaves sealed chats sealed.
+
 ## Expired guest data
 
 The `worker` service deletes expired data once a day, at 03:00 UTC: guest conversations untouched for 30
-days, guest files 30 days after upload, and the other short-lived records `cleanupExpired` in
+days, guest files 30 days after upload, share links past `SHARE_LINK_DAYS`, and the other short-lived records `cleanupExpired` in
 `web/src/lib/chat/server/db/cleanup.ts` lists. It also runs the health probes every minute. It runs web's
 image with web's settings, keeps its schedule in the database (schema `pgboss`), and needs no cron and no
 `CRON_SECRET`. A web on Vercel has no worker of its own: run one beside it (`deploy/aws/README.md`, "A worker
@@ -900,6 +1105,33 @@ come back healthy on its own (`.github/selfhost-crash-restart-smoke.sh`). It als
 healthcheck without stopping its container, and requires `heal` to restart it through `heal-proxy`, and
 `heal-proxy` to refuse a container create (`.github/selfhost-heal-smoke.sh`).
 
+## Alerts
+
+Set `ALERT_URL` in `.env` to a URL that takes a plain-text POST, and the stack tells you when it needs
+you rather than waiting for you to look. An [ntfy](https://ntfy.sh) topic sends it to your phone, a
+[Healthchecks](https://healthchecks.io) check's `/fail` URL emails you, and any chat webhook that
+accepts text works too.
+
+- `update.sh` posts one line whenever it fails: a release that would not start and was rolled back onto
+  its backup, a rollback that did not come up, a backup or a pull that failed, a full disk. A good update
+  posts nothing.
+- `backup.sh` posts when a backup, its push to the restic repository or the weekly restore check fails,
+  and warns while `keys/master.json` has no copy off this machine (Off this machine, below).
+- `docker compose --profile monitor up -d` adds `monitor`
+  ([Gatus](https://github.com/TwiN/gatus), Apache-2.0). It asks web's `/healthcheck` every 30 s and
+  posts once that has failed twice in a row, then again when web answers. Since `/healthcheck` also
+  fails while the model provider is down, a dead provider reaches you as well. Its checks are in
+  `../deploy/gatus.yaml`, shared with the image-only stack; add an endpoint there to check more, such as
+  your certificate's expiry.
+
+All of them run on this machine, so a machine that is down, or has lost its network, sends nothing. Only a
+check from somewhere else notices that, such as a Healthchecks check pinged by a cron job on another
+machine, which alerts when the pings stop.
+
+Public CI starts a receiver, runs `update.sh` where it must fail and starts `monitor` with no web, and
+requires both posts to arrive (`.github/selfhost-alert-smoke.sh`). `deploy/update.test.sh` requires
+a rolled-back update to post, and a good one not to.
+
 ### Pinned images
 
 Every image `compose.yaml` pulls is pinned by digest, Postgres (`postgres:17-alpine@sha256:...`) included,
@@ -941,8 +1173,8 @@ It holds `db.sql.gz`, a `pg_dump --clean --if-exists` of the database taken whil
 but the worker's job queue, schema `pgboss`, which the worker sets up again when it starts), and a
 tarball of each of these volumes the stack has: `files`, `objects` (the `s3` profile), `agent-secrets`
 and `agent-data` (the `sandbox` profile). The services that write to those volumes stop for the seconds
-the copy takes, then start again. The `models` volume is not copied: the model downloads again. Run it
-from cron for a nightly copy, and keep copies somewhere other than this machine.
+the copy takes, then start again. The `models` volume is not copied: the model downloads again. A copy
+that stays on this machine goes with it, so send them elsewhere every night (Off this machine, below).
 
 To restore, start a fresh stack from the same release with the profiles you run, then load the backup:
 
@@ -962,14 +1194,81 @@ request: a guest conversation and a file in the `files` volume, `backup.sh`, `do
 guest's conversation, an account's conversation and a document the account uploaded, and the stored IP
 pepper must come back too, so per-address limits carry over (`.github/selfhost-backup-walk.sh`).
 
+A chat someone deletes, or an account and its chats, stays in every backup taken before, until that
+backup is deleted. `backups/` keeps each one until you delete it, unless a restic repository is set (Off
+this machine, below): then this machine keeps the newest three and the repository's monthly snapshots
+hold a copy for up to a year. On a self-host the delete dialog tells people a copy can stay in backups.
+To keep fewer, lower `ALPHA_BACKUP_KEEP_LOCAL` and `RESTIC_FORGET`.
+
+### Off this machine
+
+`backup.sh` hands each backup to [restic](https://restic.net) (BSD-2-Clause) once `.env` names a
+repository, and a timer takes one every night and checks once a week that the newest restores. Install
+restic on the host (`apt install restic`), then add to `.env`:
+
+```sh
+RESTIC_REPOSITORY=sftp:backup@backup-host:/srv/alpha   # any restic repository: s3:, b2:, rest:, a path
+RESTIC_PASSWORD=...                                     # openssl rand -hex 24; keep a copy apart from the repository
+ALERT_URL=https://ntfy.sh/your-topic                    # optional: failures reach you (Alerts, above)
+```
+
+A backend that needs credentials of its own (S3, B2) reads them from a file named by `RESTIC_ENV_FILE`,
+which only restic sees, so they never mix with the stack's settings in `.env`. The first backup creates
+the repository. Then install the timers, which run as whoever owns `.env`:
+
+```sh
+sudo ./backup.sh --install-timer
+systemctl list-timers 'alpha-backup*'
+sudo systemctl start alpha-backup      # take one now rather than waiting for the night
+```
+
+- **Every night** (`alpha-backup.timer`, 03:30 plus up to 30 minutes) `backup.sh` writes `backups/<UTC
+  time>/` as above, pushes it to the repository as a snapshot, and keeps only the newest three here
+  (`ALPHA_BACKUP_KEEP_LOCAL`). It waits for a running `update.sh` to finish first, and an update waits for
+  it.
+- **Every Sunday** (`alpha-backup-check.timer`) `backup.sh --check-restore` thins the repository to 7
+  daily, 5 weekly and 12 monthly snapshots (`RESTIC_FORGET` changes that), runs `restic check`, restores
+  the newest snapshot, and loads it with `restore.sh` into a stack of its own, `alpha-restore-check`,
+  with only a database. The restored database must hold as many conversations and accounts as it did when
+  the backup was taken, and the account conversation touched least recently must read back unchanged.
+  The throwaway stack is removed afterwards. The serving stack is not touched.
+- Any failure of either is posted to `ALERT_URL` in one line, as `update.sh` posts its own, and is in
+  `journalctl -u alpha-backup -u alpha-backup-check`.
+
+To restore on a machine that has lost everything, put `.env` and `keys/` back first, from where you keep
+them, start a fresh stack, and restore the newest snapshot:
+
+```sh
+docker compose --profile local up -d --wait
+RESTIC_REPOSITORY=... RESTIC_PASSWORD=... restic restore latest --target /tmp/alpha-restore
+./restore.sh "$(dirname "$(find /tmp/alpha-restore -name db.sql.gz)")"
+```
+
+The repository never holds `.env`, `RESTIC_PASSWORD` or `keys/`: `backup.sh` copies none of them, so
+whoever reaches the repository still cannot open it or a sealed file. Keep those apart from it and from
+each other, as the table below says. Every run also warns, on its output and at `ALERT_URL`, that
+`keys/master.json` has no copy off this machine, until you copy it (`sudo cat keys/master.json`: the
+`master-key` service writes it as root) and set `MASTER_KEY_OFFBOX` in `.env` to the value the warning
+prints. **That setting is your word that a copy exists, not a check:** `backup.sh` cannot see the copy, and
+any value that matches stops the warning. The value names this key file by inode and modification time,
+so a key made again, on a new install or after `keys/` was deleted, warns again until you copy that one.
+
+The self-host CI's `backup-offbox` job installs the timers as above against a repository on the runner,
+runs the nightly backup and the weekly check, destroys the stack and its local backups, restores from the
+repository alone and reads both conversations and the document back
+(`.github/selfhost-backup-walk.sh`). A backup to a repository it cannot reach and a check with the wrong
+password must each post to `ALERT_URL`.
+
 ### What to keep safe
 
 | What | Where | What you lose without it |
 | --- | --- | --- |
 | The database | `db.sql.gz` from `backup.sh` | Every account, conversation, setting and workspace. |
 | People's files | `files.tar.gz`, or `objects.tar.gz` on the `s3` profile | Every file in My files and every chat upload. Each person's file key lives here too, under `_keys/`. |
-| The master key | `keys/master.json` beside `compose.yaml`, which the first start writes, or `CUSTODIAL_MASTER_IDENTITIES` in `.env` when you set your own; `backup.sh` copies neither | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
-| `BETTER_AUTH_SECRET` | `.env` only | Everyone is signed out, guests without a saved conversation start over, a linked Hugging Face bucket asks to be reconnected, and every server people added in Settings → Connectors stops being offered until they add its token again; the log says why (`sealedSecret.ts`). |
+| The master key | `keys/master.json` beside `compose.yaml`, which the first start writes, or `CUSTODIAL_MASTER_IDENTITIES` in `.env` when you set your own; `backup.sh` copies neither, and warns until `MASTER_KEY_OFFBOX` says you copied it | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
+| `RESTIC_PASSWORD` | `.env` only | Every snapshot in the restic repository: restic encrypts them with it and cannot open them without it. |
+| `BETTER_AUTH_SECRET` | `.env` only | Everyone is signed out, guests without a saved conversation start over, a linked Hugging Face bucket asks to be reconnected, the tokens kept from a Google, GitHub or Hugging Face sign-in can't be read until that person signs in again, which still works (`storedSignInTokens.ts`), and every server people added in Settings → Connectors stops being offered until they add its token again; the log says why (`sealedSecret.ts`). |
+| `CONVERSATION_HISTORY_MAC_KEY` | `.env` only, and only if you turned chat sealing on | No sealed chat can take a new turn: each turn's history is checked against it (`sealedTurn.ts`). |
 | `agent-secrets` | `agent-secrets.tar.gz`, `sandbox` profile only | Nothing lasting: delete it and `agent-token`, and the next start makes a new key (see Code sandbox). |
 
 Keep `.env` in a password manager or another place apart from the backups. A copy of the backups plus
@@ -1037,6 +1336,11 @@ docker compose --profile local up -d --build --wait
 
 Anything written after that backup is lost. The image-only stack in `../deploy/` upgrades the same way;
 its README has the commands.
+
+Migrations are expand-only. CI fails a pull request whose migration drops, renames or retypes something the
+release before still reads, or adds a required column without a default. Such a change ships over two
+releases: the first adds the new shape, and the second, labelled `migration-contract`, removes the old one
+(`.github/workflows/migrations.yml`).
 
 The self-host CI's `upgrade-selfhost` and `upgrade-deploy` jobs run these steps on every pull request,
 from `v0.3.0-preview.6` to the pull request's build: a guest's conversation and a signed-in account's
@@ -1137,6 +1441,48 @@ volume.
 
 CI: the `move-files-selfhost` job in `.github/workflows/selfhost.yml`.
 
+### Rotate the bucket's key
+
+Web and the worker read the key pair in block S of `.env` once, when they start, so a new key means
+restarting both. Nothing in `selfhost/` stands in front of web, so for the few seconds that restart takes
+web answers nothing: a page load or a turn sent in that moment fails and has to be retried. Pick a quiet
+moment. The steps keep the old key working until web and the worker run on the new one, so no read or
+write of a file is refused because of the key.
+
+With your own bucket (AWS S3, R2, B2 or any S3-compatible store):
+
+1. In the provider's console, make a second key with the same access to the bucket. Leave the first one
+   active.
+2. Put the new pair in `.env` as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, keeping a copy of the
+   old file.
+3. Restart web and the worker on it, with the profiles you usually start:
+   `docker compose --profile local up -d --no-deps --wait web worker`.
+4. Upload a file in My files and download it.
+5. Delete or deactivate the old key in the provider's console.
+
+With the `s3` profile's SeaweedFS, which issues the key as well as holding the bucket:
+
+1. Add a second key to the running SeaweedFS:
+
+   ```sh
+   NEW_KEY=alpha-$(openssl rand -hex 4); NEW_SECRET=$(openssl rand -hex 32)
+   echo "s3.configure -access_key=$NEW_KEY -secret_key=$NEW_SECRET -user=alpha-rotated -actions=Read,Write,List,Tagging,Admin -apply" \
+     | docker compose --profile s3 exec -T seaweedfs weed shell -master=127.0.0.1:9333
+   ```
+
+2. Put `$NEW_KEY` and `$NEW_SECRET` in `.env` as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+3. Restart web and the worker on it:
+   `docker compose --profile local --profile s3 up -d --no-deps --wait web worker`.
+4. Upload a file in My files and download it.
+5. Restart SeaweedFS on the new key, which drops the old one:
+   `docker compose --profile local --profile s3 up -d --wait seaweedfs`. File reads and writes fail
+   for the few seconds it takes to start, so do this in the same quiet moment.
+
+CI: the `move-files-selfhost` job runs both sets of steps on a stack holding an uploaded document
+(`.github/selfhost-key-rotation-walk.sh`), with SeaweedFS standing in for the provider's console in the
+own-bucket steps. It downloads the document every quarter second through each step 3 and fails on any
+refused download, and on an old key that still works once it is dropped or deleted.
+
 ## Every service a request passes through
 
 With the files here unchanged and the local profile running, these are all the network services
@@ -1180,25 +1526,38 @@ throwaway container in its namespaces:
 
 ## What is not here yet
 
-- **Sign-in.** Guests can chat, and "Log in" in the account menu works on a fresh stack. Which email
+Before other people use your stack, read "Before you invite people" in `../deploy/README.md`.
+
+- **Sign-in.** A fresh stack opens on the sign-in page. Which email
   sign-in it offers depends on the mail you set up (`mailer.ts`), checked in this order:
   1. `RESEND_API_KEY`: codes go through Resend's API. This is how our hosted Alpha sends.
   2. `SMTP_URL`: codes go through your SMTP server, from `SMTP_FROM`. Any provider's SMTP relay works.
   3. Neither: there is no way to deliver a code, so people create an account with an email address and a
      password (8 characters or more) and sign in with those. Nobody verifies the address, so sign-up
      closes after the first account, as in Open WebUI: create yours first, and the sign-in page then
-     tells everyone else that sign-up is closed. Sign-in with an existing account, and Google,
+     tells everyone else that sign-up is closed. Creating that first account takes the stack's setup
+     code, which `deploy/setup.sh` prints and `deploy/first-sign-up-code.sh` prints again from `.env`, so
+     someone who reaches the stack before you cannot take it. A script sends the code in the
+     `x-alpha-setup-code` header of `/chat/api/auth/sign-up/email`. Sign-in with an existing account, and Google,
      GitHub, Hugging Face or your organisation's login when you set them up, still work.
      `ALPHA_OPEN_SIGNUP=true` in `.env` reopens password sign-up to anyone who can reach the stack, under
      any address. Keep the stack private then, or set up mail.
      Accounts made this way keep working after you add mail only through an email code, which then
      replaces the password form.
+     Ten wrong passwords for one account pause password sign-in for it for 15 minutes.
 
   To make yourself an admin, put your address in `.env` as `ALPHA_ADMIN_EMAILS=you@example.org`, run
   `docker compose up -d`, then sign up or sign in with that address: the account gets the admin role as it
-  signs in, and /admin opens. No SQL is needed. With no mailer, this works for the first password account
-  while sign-up is closed; with `ALPHA_OPEN_SIGNUP=true` nobody checks a typed address, so an unverified
-  account is not made an admin.
+  signs in, and /admin opens. No SQL is needed. With no mailer nobody checks a typed address, so this works only
+  for the first account to sign up, and only while sign-up is closed. Create yours before you set
+  `ALPHA_OPEN_SIGNUP=true`, and make later admins on the admin's Members page (`/admin/users`).
+
+  When someone leaves, an admin blocks them on the Members page (`/admin/users`): every session they hold
+  ends at once, and no sign-in method lets them back in, while their chats stay. If they sign in through
+  your organisation's login, deactivate them there too, then block them here: deactivation alone stops new
+  sign-ins but leaves the session they already hold live until it expires. Delete on the same page also
+  erases their chats, files and settings and then the account, and cannot be undone. An address on
+  `ALPHA_ADMIN_EMAILS` can be neither blocked nor deleted until it comes off that list.
 
   Google, GitHub and Hugging Face sign-in need OAuth clients registered against your origin.
 
@@ -1222,7 +1581,7 @@ throwaway container in its namespaces:
   time they sign in. Ask your provider to put the claim in the ID token (Keycloak and Authentik have a
   "groups" mapper). An address on `ALPHA_ADMIN_EMAILS` stays an admin whatever the claim says, so you
   cannot lock yourself out by a group change. Only the admin role moves; operator and editor roles given
-  on the Users page stay.
+  on the Members page stay.
 
   The aliases let an Open WebUI install move over with its env file; where both names are set, ours win
   field by field. `OPENID_PROVIDER_URL` counts as the issuer only beside `OAUTH_CLIENT_ID`, because the
@@ -1231,9 +1590,10 @@ throwaway container in its namespaces:
   that fails, it logs the provider and skips it, and every other sign-in method still works.
 - **Moderation.** No safety classifier is configured, so nothing checks a message before the model sees
   it. That holds with `DEPLOY_ENV=production` too, because compose sets `ALPHA_EDITION=selfhost`, and the
-  boot log then says `SELF-HOST, NO SCREEN`, so the gap is never silent (`selfHostWithoutScreen` in
-  `guardGate.ts`). "A safety screen (optional)", above, runs one beside the stack. To screen every turn, name a classifier: a Shieldstral endpoint in
-  `GUARD_SHADOW_URL` (`detectors/shieldstral.ts`), which also screens pictures, or Zentropi S1 for text
+  boot log then says `SELF-HOST, NO SCREEN`, so the gap is never silent (`guardGate.ts`,
+  `selfHostWithoutScreen`). "A safety screen (optional)", above, runs one beside the stack. To screen every turn, name a classifier: the bundled pairing (a Shieldstral endpoint in
+  `GUARD_SHADOW_URL`, which also screens pictures, and a Qwen3Guard endpoint in `QWEN3GUARD_URL`;
+  `detectors/safetyScreen.ts`), or Zentropi S1 for text
   with `ZENTROPI_S1_ENDPOINT_URL` and `HF_TOKEN` (`detectors/s1.ts`); `s1-safety-judge` turns on by itself
   when both are set. A configured classifier turns the screen on, and `violence-recheck` and
   `support-signal-classifier` follow `GUARD_SHADOW_URL` as the sign that a screen is configured. Both call your
@@ -1277,5 +1637,8 @@ throwaway container in its namespaces:
   questions about a similarly named organisation grounding on its page.
 - **Read-aloud** posts to `READ_ALOUD_BASE_URL` + `/audio/speech`, any OpenAI-compatible speech endpoint (a
   base ending in `/v1`); unset, it uses the Hugging Face router and `HF_TOKEN`. With the base set, no Hugging Face token is needed, and a bearer is sent only if `READ_ALOUD_API_KEY` is set. `READ_ALOUD_MODEL` and `READ_ALOUD_VOICE` set the model and voice names your endpoint expects (one voice for every language); either unset sends the Kokoro value, and the Hugging Face route ignores both.
-- **TLS.** The port is bound to 127.0.0.1 and cookies are sent without the Secure flag. Put a TLS
-  proxy in front, set `PUBLIC_ORIGIN` to its https origin, and set `ALLOW_INSECURE_COOKIES=false`.
+- **TLS.** The port is bound to 127.0.0.1, and over plain http cookies are sent without the Secure flag. Put a TLS
+  proxy in front and set `PUBLIC_ORIGIN` to its https origin, which makes every cookie Secure. Set
+  `ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH=1` too, so the per-address limits count each visitor and not
+  the proxy; with no proxy leave both unset, since anyone could then forge the header. `../deploy/README.md`,
+  "Behind a proxy", says more.

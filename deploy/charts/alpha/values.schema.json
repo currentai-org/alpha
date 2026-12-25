@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
-  "required": ["image", "publicOrigin", "config", "secret", "externalSecrets", "web", "worker", "networkPolicy"],
+  "required": ["image", "publicOrigin", "config", "secret", "externalSecrets", "web", "worker", "migrate", "networkPolicy"],
   "definitions": {
     "envName": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
     "egressRule": {
@@ -81,10 +81,29 @@
       "allOf": [{ "$ref": "#/definitions/workload" }],
       "properties": {
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-        "service": { "type": "object" }
+        "service": { "type": "object" },
+        "autoscaling": {
+          "type": "object",
+          "required": ["enabled", "minReplicas", "maxReplicas", "targetCPUUtilizationPercentage"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "minReplicas": { "type": "integer", "minimum": 1 },
+            "maxReplicas": { "type": "integer", "minimum": 1 },
+            "targetCPUUtilizationPercentage": { "type": "integer", "minimum": 1, "maximum": 100 }
+          }
+        }
       }
     },
     "worker": { "$ref": "#/definitions/workload" },
+    "migrate": {
+      "type": "object",
+      "required": ["backoffLimit", "activeDeadlineSeconds", "resources"],
+      "properties": {
+        "backoffLimit": { "type": "integer", "minimum": 0 },
+        "activeDeadlineSeconds": { "type": "integer", "minimum": 1 },
+        "resources": { "type": "object" }
+      }
+    },
     "networkPolicy": {
       "type": "object",
       "required": ["enabled", "egress"],

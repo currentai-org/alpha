@@ -1,6 +1,7 @@
 import type { Message } from '$lib/chat/types/Message';
 import type { RagEngine, RagSource } from '$lib/chat/types/Rag';
 import type { SafetyRule } from '$lib/chat/types/SafetyRule';
+import { PROJECT } from '$lib/chat/brand';
 import { extractCitedIndices } from '$lib/chat/utils/trace/citedIndices';
 import { collapseCitations, renumberCited } from '$lib/chat/utils/collapseSources';
 
@@ -62,9 +63,10 @@ export function webOrigins(engines: string[]): string {
 	return joinNames(engines.map((e) => WEB_SHORT[e] ?? 'the open web'));
 }
 
-/** Where a knowledge-store source came from. Persisted messages can carry engines that no longer exist. */
+/** Where a knowledge-store source came from. Persisted messages can carry engines that no longer exist.
+ *  `Potluck` is the project's public catalog, the same on every install, so it keeps the project's name. */
 export function ragOrigin(source: Pick<RagSource, 'engine' | 'sourceName'>): string {
-	if (source.engine === 'Potluck') return 'AI Potluck’s knowledge library';
+	if (source.engine === 'Potluck') return `${PROJECT.name}’s knowledge library`;
 	if (source.engine === 'Potluck:Community') return 'A document this app’s team uploaded';
 	if (source.engine === 'PastChat') return 'One of your earlier chats';
 	return source.sourceName ? `A partner’s data source (${source.sourceName})` : 'A partner’s data source';
@@ -171,48 +173,4 @@ export function screenOrder(timings?: {
 }): 'first' | 'alongside' | 'alongside-discarded' {
 	if (!timings?.speculativeEvents) return 'first';
 	return timings.speculativeDiscarded ? 'alongside-discarded' : 'alongside';
-}
-
-/**
- * What a revised answer lost, with the count when the stamp carries one; an answer stamped
- * before the count existed says no number. The request trace reads the same phrase.
- */
-function removedClaimsPhrase(removed?: number): string {
-	if (removed && removed > 0) return `removed ${removed} claim${removed === 1 ? '' : 's'} no source supports`;
-	return 'removed claims no source supports';
-}
-
-/**
- * The "Fact check" step, from the outcome groundcheck stamped on the answer. A revised answer
- * says how many claims were removed when the stamp carries the count; one stamped before the count
- * existed says only that claims were removed. The removed words are never shown again.
- */
-export function factCheckStep(notice: NonNullable<Message['groundcheckNotice']>): {
-	what: string;
-	tone: 'ok' | 'note';
-} {
-	switch (notice.outcome) {
-		case 'revised': {
-			const phrase = removedClaimsPhrase(notice.removed);
-			return { what: `${phrase[0].toUpperCase()}${phrase.slice(1)}.`, tone: 'note' };
-		}
-		case 'emptied':
-			return {
-				what: 'No claim in the answer was backed by its sources, so Alpha replaced it with a pointer to them.',
-				tone: 'note'
-			};
-		case 'clean':
-		case 'kept':
-			return { what: 'Checked each claim against the sources. Nothing needed removing.', tone: 'ok' };
-		case 'stood-down':
-			return {
-				what: 'Not checked: the numbers came from a calculation, or another check had already rewritten the answer.',
-				tone: 'ok'
-			};
-		case 'truncated':
-		case 'too-many':
-		case 'detect-failed':
-		case 'revise-failed':
-			return { what: 'The fact check couldn’t finish, so the answer is shown as written.', tone: 'note' };
-	}
 }

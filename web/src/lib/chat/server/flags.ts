@@ -140,6 +140,7 @@ export function logSelfHostFlagPostureAtBoot(): void {
 const conditionHolds: Record<FlagSelfHostCondition, (name: string) => boolean> = {
 	"self-host-edition-unless-set": (name) => selfHostDefaultFor(env(name)),
 	"csam-scan-opted-out": () => csamScanOptedOut(),
+	"agent-service-key-set": () => envSet("AGENT_SERVICE_KEY"),
 };
 
 /** Whether the condition the registry names for `name` holds in place of the variable being set. */

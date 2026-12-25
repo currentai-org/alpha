@@ -33,6 +33,7 @@ const publicModelSchema = z.object({
 	localEndpointKind: z.enum(["direct", "managed"]).optional(),
 	description: z.string().optional(),
 	knownWeakSpot: z.string().optional(),
+	answeredBy: z.string().optional(),
 	logoUrl: z.string().optional(),
 	providers: z.array(publicProviderSchema).optional(),
 	promptExamples: z.array(z.object({ title: z.string(), prompt: z.string() })).optional(),

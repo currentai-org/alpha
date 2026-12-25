@@ -40,9 +40,27 @@ export const ADAPTER_VERSION = '1';
 type ChatMessage = { role: string; content: unknown };
 export type ChatRequest = { model?: string; messages: ChatMessage[]; [k: string]: unknown };
 
+/** FOLKWAYS_ENVIRONMENT, with an empty value (as `.env.example` ships it) read as unset. */
+function folkwaysEnvironment(): string {
+	return env.FOLKWAYS_ENVIRONMENT?.trim() || 'development';
+}
+
+/**
+ * The development token a local Folkways accepts, used only by a development process (not a production
+ * build, and FOLKWAYS_ENVIRONMENT unset, empty or "development"). Anywhere else FOLKWAYS_TOKEN_GATEWAY must be
+ * set, or the adapter sends Folkways nothing.
+ */
+function gatewayToken(): string {
+	const set = env.FOLKWAYS_TOKEN_GATEWAY?.trim();
+	if (set) return set;
+	const development =
+		folkwaysEnvironment() === 'development' && process.env.NODE_ENV !== 'production';
+	return development ? 'dev-gateway-token' : '';
+}
+
 export const cfg = () => ({
 	folkwaysUrl: (env.FOLKWAYS_URL ?? 'http://localhost:4600').replace(/\/$/, ''),
-	folkwaysToken: env.FOLKWAYS_TOKEN_GATEWAY ?? 'dev-gateway-token',
+	folkwaysToken: gatewayToken(),
 	upstreamBaseUrl: (env.FOLKWAYS_UPSTREAM_BASE_URL ?? 'https://router.huggingface.co/v1').replace(
 		/\/$/,
 		''
@@ -55,7 +73,7 @@ export const cfg = () => ({
 	context: {
 		community: env.FOLKWAYS_COMMUNITY ?? 'pottsboro-library',
 		deployment: env.FOLKWAYS_DEPLOYMENT ?? 'public-chat',
-		environment: env.FOLKWAYS_ENVIRONMENT ?? 'development'
+		environment: folkwaysEnvironment()
 	}
 });
 
@@ -70,6 +88,11 @@ export function postToFolkways(
 	payload: unknown,
 	timeoutMs = 2000
 ): Promise<Response> {
+	if (!c.folkwaysToken) {
+		return Promise.reject(
+			new Error('FOLKWAYS_TOKEN_GATEWAY is unset; nothing is sent to Folkways')
+		);
+	}
 	return fetch(`${c.folkwaysUrl}${path}`, {
 		method: 'POST',
 		headers: { authorization: `Bearer ${c.folkwaysToken}`, 'content-type': 'application/json' },

@@ -32,7 +32,9 @@ project=${COMPOSE_PROJECT_NAME:-alpha}
 models_dir=${LOCAL_MODELS_DIR:-$(sed -n 's/^[[:space:]]*LOCAL_MODELS_DIR=//p' .env 2>/dev/null | tail -n 1)}
 
 # A volume's contents as a tarball, through an image the bundle carries, so it pulls nothing.
-helper_image() { docker compose config --images 2>/dev/null | grep -m1 -E '(^|/)postgres[:@]' || echo postgres:17-alpine; }
+# Compose's output is read whole first: piped into a grep that stops at its match, compose can exit 255, and with
+# pipefail the fallback would then print a second name.
+helper_image() { grep -m1 -E '(^|/)postgres[:@]' <<< "$(docker compose config --images 2>/dev/null)" || echo postgres:17-alpine; }
 vol_out() { docker run --rm --entrypoint tar -v "${project}_$1:/v:ro" -v "$dir:/b" "$2" cf "/b/$1.tar" -C /v .; }
 vol_in() {
 	docker volume create "${project}_$1" >/dev/null

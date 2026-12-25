@@ -4,12 +4,14 @@
  * (`data_interest`), which stores a language and an optional email, and for "know a model that does
  * [language] well?" (`model_suggestion`), which stores the language, the model as written and an
  * optional email. No auth wall (an attendee may submit straight from the
- * welcome overlay), but we attach the guest session's userId if one exists, and rate-limit per IP.
+ * welcome overlay). The row carries no session or account id, so an email given here is never tied to
+ * anyone's conversations. Rate-limited per IP.
  */
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { json } from "$lib/chat/server/api/utils/json";
 import { z } from "zod";
 import { saveContribution, countContributionsByIpSince } from "$lib/chat/server/db/contributions";
+import { CONTRIBUTION_CAP_WINDOW_MS } from "$lib/chat/constants/retention";
 
 // Hard-coded to match the Vercel app's LIMITS.contributionsPerDayPerIp (chat/lib/limits.ts).
 // No env needed for parity.
@@ -51,7 +53,7 @@ const contributeSchema = z.discriminatedUnion("kind", [
 	}),
 ]);
 
-export const POST: RequestHandler = async ({ request, locals, getClientAddress }) => {
+export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 	let body: z.infer<typeof contributeSchema>;
 	try {
 		body = contributeSchema.parse(await request.json());
@@ -64,7 +66,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 	const ip = getClientAddress();
 	if (ip) {
 		try {
-			const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+			const since = new Date(Date.now() - CONTRIBUTION_CAP_WINDOW_MS);
 			const n = await countContributionsByIpSince(ip, since);
 			if (n >= CONTRIB_CAP) {
 				throw error(429, "Too many submissions today.");
@@ -77,14 +79,6 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		}
 	}
 
-	// Best-effort attribution — never block a submission on the session lookup.
-	let userId: string | null = null;
-	try {
-		userId = locals.user?._id?.toString() ?? locals.sessionId ?? null;
-	} catch {
-		userId = null;
-	}
-
 	try {
 		await saveContribution(
 			body.kind === "model_suggestion"
@@ -93,7 +87,6 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 						language: body.language,
 						detail: body.model,
 						email: body.email ?? null,
-						userId,
 						ip: ip ?? null,
 					}
 				: body.kind === "data_interest"
@@ -102,7 +95,6 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 						language: body.language,
 						detail: body.languageName ?? null,
 						email: body.email ?? null,
-						userId,
 						ip: ip ?? null,
 					}
 				: {
@@ -112,7 +104,6 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 						organization: body.organization ?? null,
 						contributionType: body.kind === "contribute" ? (body.contributionType ?? null) : null,
 						detail: body.detail ?? null,
-						userId,
 						ip: ip ?? null,
 					}
 		);

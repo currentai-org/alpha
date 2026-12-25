@@ -207,6 +207,39 @@ jobs:
           fi
           echo "charts installed and ready in $(($(date +%s) - started)) s" | tee -a "$GITHUB_STEP_SUMMARY"
           kubectl -n "$NS" get pods -o wide
+      # The migrate hook Job (deploy/charts/alpha/templates/migrate-job.yaml) finished before Helm created any web or
+      # worker pod, and an upgrade runs it again first. Times are RFC 3339 in UTC, so they compare as strings.
+      - name: the migrations ran in the hook Job before web and the worker started
+        run: |
+          set -euo pipefail
+          check_order() { # <when>
+            local finished pods
+            finished=$(kubectl -n "$NS" get job alpha-migrate -o jsonpath='{.status.completionTime}')
+            [ -n "$finished" ] || { echo "::error::$1: the alpha-migrate Job has not completed"; exit 1; }
+            kubectl -n "$NS" logs job/alpha-migrate | cut -c1-300
+            # Pods the previous rollout is still shutting down carry a deletionTimestamp and are left out.
+            pods=$(kubectl -n "$NS" get pods -l 'app.kubernetes.io/instance=alpha,app.kubernetes.io/component in (web,worker)' -o json \
+              | jq -r '.items[] | select(.metadata.deletionTimestamp == null) | "\(.metadata.name) \(.metadata.creationTimestamp)"')
+            [ -n "$pods" ] || { echo "::error::$1: no web or worker pods"; exit 1; }
+            while read -r name created; do
+              [[ "$created" > "$finished" || "$created" == "$finished" ]] || { echo "::error::$1: $name was created at $created, before the migrate Job completed at $finished"; exit 1; }
+            done <<< "$pods"
+            echo "$1: migrate Job completed $finished; every web and worker pod created at or after it" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          check_order install
+          first=$(kubectl -n "$NS" get job alpha-migrate -o jsonpath='{.metadata.uid}')
+          # A changed pod annotation rolls web and the worker, so the upgrade's new pods must also follow the Job.
+          # --reuse-values carries the External Secrets leg's null secretValues, which the schema refuses: give it {}.
+          reset=()
+          [ "$SECRETS" = external-secrets ] && reset=(--set-json 'secretValues={}')
+          helm upgrade alpha deploy/charts/alpha -n "$NS" --reuse-values "${reset[@]}" \
+            --set-string 'web.podAnnotations.rehearsal=upgrade' --set-string 'worker.podAnnotations.rehearsal=upgrade' \
+            --wait --timeout 6m
+          # Helm's --wait can return before the old ReplicaSet's last pod is gone; rollout status waits for that.
+          kubectl -n "$NS" rollout status deploy/alpha-web --timeout=3m
+          kubectl -n "$NS" rollout status deploy/alpha-worker --timeout=3m
+          [ "$(kubectl -n "$NS" get job alpha-migrate -o jsonpath='{.metadata.uid}')" != "$first" ] || { echo "::error::the upgrade did not run the migrate Job again"; exit 1; }
+          check_order upgrade
       # Each Secret was made by its ExternalSecret, not by Helm, and holds exactly the chart's allowlist: the store's
       # key outside it never arrives. Key names only, never values.
       - name: each Secret holds its allowlist and nothing else
@@ -271,6 +304,7 @@ jobs:
           kubectl -n "$NS" describe externalsecret 2>/dev/null | grep -A12 '^Status:\|^Events:' || true
           kubectl -n external-secrets logs deploy/external-secrets --tail=40 2>/dev/null | cut -c1-400 || true
           kubectl -n "$NS" get events --sort-by=.lastTimestamp | tail -n 40 || true
+          kubectl -n "$NS" logs job/alpha-migrate --tail=80 2>&1 | cut -c1-600 || true
           for d in alpha-web alpha-worker sandbox aimock; do
             echo "--- $d"
             kubectl -n "$NS" logs "deploy/$d" --all-containers --tail=80 2>&1 | cut -c1-600 || true

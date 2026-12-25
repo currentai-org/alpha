@@ -32,6 +32,8 @@ import { modelTakesImagesNow, multimodalEnabled } from "$lib/chat/server/multimo
 import { documentAttachmentsOffered } from "$lib/chat/server/documentAttachmentsGate";
 import { readAloudEnabled } from "$lib/chat/server/readAloudGate";
 import { selfHostWithoutAgent } from "$lib/chat/server/agentService";
+import { selfHostSandboxForAccounts } from "$lib/chat/server/mcp/sandboxServer";
+import { longTasksAvailable } from "$lib/chat/server/mcp/backgroundTaskKit";
 import { csamScanAllowsUploads } from "$lib/chat/server/storage/csamScan";
 import { RETENTION_DAYS } from "$lib/chat/constants/retention";
 import { aboutProjectSentence, assistantNameSentence, fillBrand, inThisInstall } from "$lib/chat/server/serverBrand";
@@ -683,6 +685,15 @@ const PAST_CHATS_SEALED =
 // (db/cleanup.ts).
 const GUEST_RETENTION = `Conversations made without signing in are deleted automatically after ${RETENTION_DAYS} days of inactivity; asked how long they are kept, give that number, and never say they are kept until the visitor deletes them.`;
 
+// Asked to "remember this for all our future chats", a model told nothing answers "Got it", and nothing
+// is saved. A signed-in person can keep it themselves, so they are told where; a guest is not. With
+// past-chat search on, a new chat can find the request again, so the sentence doesn't deny that.
+function cannotSaveForLater(facts: AccountFacts): string {
+	const how = facts.signedIn ? ' unless they add it at Settings → Personalization, under "Alpha instructions"' : "";
+	const wont = facts.pastChats === true ? "won't follow it by themselves" : "won't know it";
+	return `You cannot save anything for other chats. Asked to remember something, or to do it always or from now on, do it in this conversation and say in one sentence that new chats ${wont}${how}. Never promise to remember it, or to do it, in later chats.`;
+}
+
 // Asked whether a second sign-in method opens the same account, native models that skip
 // search_catalog answer from guesswork. The authored fact, also in the RAG index, is
 // stated wherever sign-in is offered.
@@ -694,10 +705,10 @@ export function accountClause(facts: AccountFacts): string {
 	const controls = dataControlsSentence(facts);
 	const methods = SIGN_IN_METHODS ? ` ${inThisInstall(SIGN_IN_METHODS)}` : "";
 	if (!facts.loginOffered)
-		return `Sign-in is not offered on this deployment, so conversations here are not tied to an account. ${GUEST_RETENTION} ${ONLY_THIS_CONVERSATION} ${controls}`;
+		return `Sign-in is not offered on this deployment, so conversations here are not tied to an account. ${GUEST_RETENTION} ${ONLY_THIS_CONVERSATION} ${cannotSaveForLater(facts)} ${controls}`;
 	return facts.signedIn
-		? `This app has accounts, and the visitor is signed in: their conversations are saved to their account and kept until they delete them or the account.${methods} ${facts.pastChats === "sealed" ? PAST_CHATS_SEALED : facts.pastChats ? PAST_CHATS_SEARCHABLE : ONLY_THIS_CONVERSATION} ${noDenial} ${controls}`
-		: `This app has optional accounts, and the visitor is not signed in. Their conversations are stored on this app's servers and tied to this browser, so they are still there after the tab is closed. ${GUEST_RETENTION} Signing in moves them, this one included, onto their account, where they are kept until deleted, so yes, this conversation survives signing in.${methods} ${ONLY_THIS_CONVERSATION} ${noDenial} ${controls}`;
+		? `This app has accounts, and the visitor is signed in: their conversations are saved to their account and kept until they delete them or the account.${methods} ${facts.pastChats === "sealed" ? PAST_CHATS_SEALED : facts.pastChats ? PAST_CHATS_SEARCHABLE : ONLY_THIS_CONVERSATION} ${cannotSaveForLater(facts)} ${noDenial} ${controls}`
+		: `This app has optional accounts, and the visitor is not signed in. Their conversations are stored on this app's servers and tied to this browser, so they are still there after the tab is closed. ${GUEST_RETENTION} Signing in moves them, this one included, onto their account, where they are kept until deleted, so yes, this conversation survives signing in.${methods} ${ONLY_THIS_CONVERSATION} ${cannotSaveForLater(facts)} ${noDenial} ${controls}`;
 }
 
 /** What the composer offers this visitor on this turn, read from the same gates that show it. */
@@ -734,6 +745,9 @@ export type FeatureFacts = {
 	/** A self-host with no agent service (selfHostWithoutAgent): no sandbox, so no running code, no
 	 *  files and no long tasks, and only its operator can turn them on. Absent everywhere else. */
 	noAgent?: true;
+	/** A self-host whose sandbox is for accounts, on a turn by a visitor who could sign in and hasn't: what
+	 *  signing in would let them ask for. Absent everywhere else. */
+	accountSandbox?: "code" | "code and long tasks";
 };
 
 /** This turn's {@link FeatureFacts}, from the gates the composer and the turn path ask. Call after
@@ -776,9 +790,11 @@ const CARD_LICENCES: Record<string, string> = {
 	"https://huggingface.co/mistralai/Mistral-Large-3-675B-Instruct-2512": "Apache 2.0",
 	"https://huggingface.co/mistralai/Mistral-Small-4-119B-2603": "Apache 2.0",
 	"https://huggingface.co/swiss-ai/Apertus-v1.5-70B": "Apache 2.0",
-	"https://huggingface.co/speakleash/Bielik-11B-v3.0-Instruct": "Apache 2.0",
+	"https://huggingface.co/speakleash/Bielik-11B-v3.2-Instruct": "Apache 2.0",
 	// Read when its card joined the vetted list.
 	"https://huggingface.co/aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B": "MIT",
+	"https://huggingface.co/aisingapore/Qwen-SEA-LION-v5-27B": "MIT",
+	"https://huggingface.co/aisingapore/Qwen-SEA-LION-v5-397B-A17B-Plus": "MIT",
 };
 
 function offeredModel(m: { id?: string; name?: string; displayName?: string }): OfferedModel {
@@ -862,6 +878,9 @@ export function resolveFeatureFacts(
 		// resolveSpeakMode reads a missing mode as auto, so this does too.
 		readAloudMode: readAloudEnabled() ? (turn.speakMode ?? "auto") : undefined,
 		...(selfHostWithoutAgent() ? { noAgent: true as const } : {}),
+		...(guestAsked && selfHostSandboxForAccounts()
+			? { accountSandbox: longTasksAvailable() ? ("code and long tasks" as const) : ("code" as const) }
+			: {}),
 	};
 }
 
@@ -890,6 +909,7 @@ export function featuresClause(facts: FeatureFacts): string {
 		webSearchFact(facts.webSearch, facts.searched),
 		readAloudFact(facts.readAloud ? facts.readAloudMode : undefined),
 		facts.noAgent ? NO_AGENT_FACT : "",
+		accountSandboxFact(facts.accountSandbox),
 	]
 		.filter(Boolean)
 		.join(" ");
@@ -898,11 +918,20 @@ export function featuresClause(facts: FeatureFacts): string {
 	return `This app offers ${offered.map((f) => f[0]).join("; ")}. If asked what this app can or can't do, answer from this sentence, not from search results or sources, which describe other products; never call this app text-only or say it has no ${denials.join(", ")}.${controls ? ` ${controls}` : ""}`;
 }
 
-// On a self-host whose operator did not choose Agent mode, told nothing, the model answers a request for
+// On a self-host whose operator did not choose the code sandbox, told nothing, the model answers a request for
 // a long task with "this chat has no shell or file access" and files to paste, so nobody learns that long
-// tasks exist or what turns them on.
+// tasks exist or what turns them on. The name is the one deploy/setup.sh and selfhost/README.md use, so
+// an operator who is told it can look it up.
 export const NO_AGENT_FACT =
-	"This server runs no sandbox: you can't run code, read or write files, or run a long task in the background here. Asked to do one of those, say so in one plain sentence, in their language: running code and long tasks need the server's operator to turn on Agent mode. Then help as far as the answer itself can.";
+	"This server runs no sandbox: you can't run code, read or write files, or run a long task in the background here. Asked to do one of those, say in one plain sentence, in their language, that this server's operator can turn on the option \"Code sandbox\" to make it possible, and always write that name exactly so, untranslated. Then help as far as the answer itself can.";
+
+// A guest on a self-host that has the sandbox gets no sandbox tools and, told nothing, the model answers
+// that this app has no way to run code or a long task, when signing in is all it takes.
+function accountSandboxFact(offers: FeatureFacts["accountSandbox"]): string {
+	if (!offers) return "";
+	const can = offers === "code" ? "run code and work with files" : "run code, work with files and run long tasks in the background";
+	return `This server can ${can}, but only for people who are signed in, and this visitor is not, so you can't do any of it in this conversation. Asked to do one of those, say in one plain sentence, in their language, that signing in makes it possible here. Then help as far as the answer itself can.`;
+}
 
 // Nothing tells a turn what My files holds, so asked which saved files it can read, with none
 // attached, the model can describe unrelated material. This says so and what to answer instead.

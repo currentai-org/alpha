@@ -1,5 +1,5 @@
 # Public AI sandbox service: chat's code sandbox behind an MCP endpoint. See deploy/README.md.
-FROM python:3.14-slim AS seccomp
+FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS seccomp
 # The sandbox's syscall filter, compiled once here so the runtime image carries only the BPF it loads.
 # deploy/seccomp/gen.c says what it denies and why.
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libseccomp-dev \
@@ -7,20 +7,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev l
 COPY deploy/seccomp/gen.c /tmp/gen.c
 RUN gcc -O2 -Wall -Werror -o /tmp/gen /tmp/gen.c -lseccomp && /tmp/gen /tmp/seccomp.bpf
 
-FROM python:3.14-slim AS base
+FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS base
 
 # bwrap = the execution sandbox (AGENT_SANDBOX=bwrap); ca-certificates for upstream TLS.
 # nftables = the service's own egress allowlist (deploy/entrypoint.sh). util-linux supplies setpriv, which
 # deploy/entrypoint.sh uses to drop root again the moment the rules are in.
+# passwd and login.defs: the base carries 1:4.17.4-2 and Debian's fix is 1:4.17.5-0+deb13u1. Drop that
+# upgrade once python:3.14-slim carries the fixed version.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         bubblewrap ca-certificates nftables util-linux \
+    && apt-get install -y --no-install-recommends --only-upgrade passwd login.defs \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
-# Runtime deps from the repo's requirements.txt — SINGLE source of truth shared with local
-# dev (Makefile), so the image and a dev venv can't drift. (build context = repo root.)
+# Runtime deps from requirements.txt, the hashed lock scripts/lock.sh compiles from requirements.in. Local dev
+# installs the same file (Makefile), so the image and a dev venv can't drift. pip refuses a package the lock
+# doesn't name, or a file whose hash it doesn't hold. (build context = sandbox/.)
 COPY requirements.txt /tmp/requirements.txt
-RUN pip install -r /tmp/requirements.txt
+RUN pip install --require-hashes --only-binary :all: -r /tmp/requirements.txt
 
 # Non-root by default (defense-in-depth) AND required for bwrap in a container: tested under Docker, the
 # server (uid 10001) uses bwrap's unprivileged user-namespace path; root instead takes the privileged mount

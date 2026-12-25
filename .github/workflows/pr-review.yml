@@ -37,6 +37,10 @@ on:
         description: "`true` fails the check on a blocking or unfinished review; anything else warns and stays green."
         type: string
         default: ""
+      public_rules:
+        description: "`true` holds a private repository's text to the rules for a public one, for one that will be made public."
+        type: string
+        default: ""
     secrets:
       DOPPLER_TOKEN_REVIEW:
         description: A Doppler token that can read REVIEW_ANTHROPIC_API_KEY.
@@ -60,6 +64,11 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # What GitHub says of the repository under review, for the reviewer's prompt. Both the hash and the review
+      # read these, so a change of either reviews again.
+      REPO_VISIBILITY: ${{ github.event.repository.visibility }}
+      REVIEW_PUBLIC_RULES: ${{ inputs.public_rules }}
     permissions:
       contents: read
       pull-requests: write
@@ -85,6 +94,7 @@ jobs:
           sparse-checkout: |
             web/scripts
             .github/pr-review-queue-check.sh
+            .github/merge-queue-prs.sh
             .nvmrc
       - name: Every pull request in the batch was reviewed at its head
         if: github.event_name == 'merge_group'
@@ -125,6 +135,7 @@ jobs:
           sparse-checkout: |
             web/scripts
             .github/pr-review-queue-check.sh
+            .github/merge-queue-prs.sh
             .nvmrc
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         if: steps.key.outputs.has == '1'
@@ -213,13 +224,23 @@ jobs:
           echo "::warning::GitHub refused the review comment three times; the findings are in this job's summary."
           echo "posted=0" >> "$GITHUB_OUTPUT"
       # A caller that enforces has no merge queue to catch a head nobody reviewed, so a missing key fails
-      # here. A fork's pull request and Dependabot's get no secrets by design and keep the notice alone.
+      # here. A fork's pull request gets no secrets by design and keeps the notice alone; Dependabot's fails in
+      # the next step.
       - name: An enforcing caller's own pull request had no review key
         if: >-
           github.event_name == 'pull_request' && steps.key.outputs.has != '1' && inputs.enforce == 'true' &&
           github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
         run: |
           echo "::error::Code review did not run: this repository's DOPPLER_TOKEN_REVIEW secret is empty, so this head is unreviewed. Set the secret (docs/guides/code-review-check.md in currentai-org/alpha) and re-run this job."
+          exit 1
+      # Dependabot's runs get no Actions secrets, so nothing here can read its pull request. Adding the label
+      # starts a run as the person who added it, which has the key.
+      - name: Dependabot's pull request waits for a person to start its review
+        if: >-
+          github.event_name == 'pull_request' && steps.key.outputs.has != '1' &&
+          github.event.pull_request.user.login == 'dependabot[bot]' && (inputs.enforce || vars.PR_REVIEW_ENFORCE) == 'true'
+        run: |
+          echo "::error title=Dependabot pull requests need the review label::Nobody has reviewed this head: a run Dependabot starts gets no review key. To review it, add the review label to this pull request. If the label is already on, remove it and add it again. Re-running this job does not help."
           exit 1
       - name: Verdict
         if: ${{ !cancelled() && steps.key.outputs.has == '1' }}

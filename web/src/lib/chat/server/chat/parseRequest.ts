@@ -7,6 +7,8 @@ import {
 	CHAT_ATTACHMENTS_MAX_COUNT,
 	chatAttachmentsTooLargeMessage,
 	chatAttachmentsTooManyMessage,
+	ATTACHMENT_NOT_STORED_STATUS,
+	attachmentNotStoredMessage,
 	myFilesFullMessage,
 	attachmentAllowanceMessage,
 	SIGN_IN_TO_ATTACH_MESSAGE,
@@ -22,7 +24,7 @@ import { multimodalEnabled } from "$lib/chat/server/textOnly";
 import { loginEnabled } from "$lib/chat/server/oidcConfig";
 import { deployEnv } from "$lib/chat/server/deployEnv";
 import { CLIPBOARD_MIME } from "$lib/chat/constants/mime";
-import { linkedAttachmentLocation, storeChatAttachments } from "$lib/chat/server/storage/attachmentsToCustodial";
+import { AttachmentNotSealedError, linkedAttachmentLocation, storeChatAttachments } from "$lib/chat/server/storage/attachmentsToCustodial";
 import { StorageQuotaExceededError } from "$lib/chat/server/storage/custodialStorage";
 import { flagEmail } from "$lib/chat/server/flagEmail";
 import { runInBackground } from "$lib/chat/server/vercelBackground";
@@ -34,8 +36,7 @@ import {
 	UPLOAD_NOT_SCANNED_MESSAGE,
 	type CsamScanResult,
 } from "$lib/chat/server/storage/csamScan";
-import { documentAttachmentsEnabled, documentTextOnlyEnabled } from "$lib/chat/server/documentAttachmentsGate";
-import { DOCUMENT_TEXT_UNREADABLE_MESSAGE, documentAsText } from "$lib/chat/server/storage/documentTextOnly";
+import { documentAttachmentsEnabled } from "$lib/chat/server/documentAttachmentsGate";
 import {
 	DOCUMENTS_NOT_ACCEPTED_MESSAGE,
 	scanFileForCsam,
@@ -355,24 +356,6 @@ export async function parseChatRequest(opts: {
 			return !documentsAllowed && (target === "pdf" || target === "office");
 		})
 	);
-	// `document-text-only`: such a document is read for its text instead, and only that text is kept.
-	// Its bytes and pictures go no further than this function (storage/documentTextOnly.ts).
-	if (unopenedDocuments.size && documentTextOnlyEnabled()) {
-		const asText = new Map<File, File>();
-		for (const file of unopenedDocuments) {
-			const result = await documentAsText(file, sniffedType.get(file) ?? file.type);
-			if (result.status === "text") {
-				asText.set(file, result.file);
-				sniffedType.set(result.file, "text/plain");
-				if (refusableFiles.has(file)) refusableFiles.add(result.file);
-				unopenedDocuments.delete(file);
-			} else {
-				attachmentNotice =
-					result.status === "unreadable" ? DOCUMENT_TEXT_UNREADABLE_MESSAGE : DOCUMENTS_NOT_ACCEPTED_MESSAGE;
-			}
-		}
-		b64Files = b64Files.map((file) => asText.get(file) ?? file);
-	}
 	if (unopenedDocuments.size) {
 		leaveOut((file) => unopenedDocuments.has(file));
 		b64Files = b64Files.filter((file) => !unopenedDocuments.has(file));
@@ -395,9 +378,11 @@ export async function parseChatRequest(opts: {
 			// A file we cannot check (an image this server cannot decode) is dropped alone, with its own
 			// line; the scanner being down still drops every file below.
 			const unscannable = new Map<File, string>();
+			// One unzip budget for every file this turn attaches, so they can't each expand to the whole of it.
+			const unzipBudget = { bytes: 0 };
 			const results = await Promise.all(
 				scanned.map(({ file, target }) =>
-					scanFileForCsam(file, file.name, target).catch((e) => {
+					scanFileForCsam(file, file.name, target, { unzipBudget }).catch((e) => {
 						if (!(e instanceof UnscannableFileError)) throw e;
 						unscannable.set(file, e.notice);
 						return { status: "clean" as const };
@@ -505,6 +490,7 @@ export async function parseChatRequest(opts: {
 		});
 	} catch (e) {
 		if (e instanceof StorageQuotaExceededError) error(413, myFilesFullMessage());
+		if (e instanceof AttachmentNotSealedError) error(ATTACHMENT_NOT_STORED_STATUS, attachmentNotStoredMessage());
 		throw e;
 	}
 	if (allowanceOwner && attachedSizes.length) await recordAttachments(allowanceOwner, attachedSizes);

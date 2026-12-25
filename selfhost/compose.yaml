@@ -71,7 +71,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [local]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
     command:
       - --host
       - 0.0.0.0
@@ -97,11 +97,62 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Only with --profile safety (or safety-qwen3guard-only): Qwen's Qwen3Guard-Gen-0.6B safety classifier
+  # (Apache-2.0), served on CPU by the llama.cpp image the local profile pins. It screens every turn in
+  # one call (SAFETY_SCREEN=qwen3guard, the self-host default), and Shieldstral below answers the four
+  # rules it cannot. Nothing screens until .env also sets QWEN3GUARD_URL=http://qwen3guard:8080 and
+  # GUARD_SHADOW_URL (README.md, "A safety screen"). The GGUF is a community conversion
+  # (QuantFactory/Qwen3Guard-Gen-0.6B-GGUF, Q8_0, sha256 a5108bc2...d2cc) pinned by commit; Qwen publishes
+  # no GGUF. The alias is the model id the app asks for, which its health probe expects back.
+  qwen3guard:
+    profiles: [safety, safety-qwen3guard-only]
+    logging: *logging
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      # Without --model, this llama.cpp build ignores --model-url and starts as a model router.
+      - --model-url
+      - ${QWEN3GUARD_MODEL_URL:-https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/be4e562404e1bd6d6e01bed9c5fcf1ddb4a6c6aa/Qwen3Guard-Gen-0.6B.Q8_0.gguf}
+      - --model
+      - /models/${QWEN3GUARD_MODEL_FILE:-Qwen3Guard-Gen-0.6B.Q8_0-be4e562.gguf}
+      - --alias
+      - Qwen/Qwen3Guard-Gen-0.6B
+      # One slot of 6,144 tokens: a screened chunk is at most 12,000 characters. The pairing makes one
+      # Qwen3Guard call per chunk, and four slots' KV cache (about 2.7 GiB in f16) put the safety stack
+      # past the 6 GB box the tier-1 screen leg holds it to; one slot is about 0.7 GiB.
+      - --parallel
+      - "1"
+      - --ctx-size
+      - "6144"
+      - --jinja
+    environment:
+      LLAMA_CACHE: /models
+      # About half the memory for the slots' context. In f16 the safety stack can pass 6 GB, depending on the
+      # CPU: llama.cpp copies the weights into a layout of its own on some. q8_0 values need flash attention.
+      LLAMA_ARG_CACHE_TYPE_K: q8_0
+      LLAMA_ARG_CACHE_TYPE_V: q8_0
+      LLAMA_ARG_FLASH_ATTN: "on"
+      # MiB of past prompts kept to reuse. llama.cpp's own default is 8192, which a long session grows into
+      # until the box is out of memory; at 0 it reads a long chat again on every turn.
+      LLAMA_ARG_CACHE_RAM: ${GUARD_PROMPT_CACHE_MIB:-256}
+    volumes: ["${LOCAL_MODELS_DIR:-models}:/models"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
+    restart: unless-stopped
+
   # Only with --profile safety: Mistral's Shieldstral-1.0-3B safety classifier (Apache-2.0), served on CPU
-  # by the llama.cpp image the local profile pins. It does nothing until .env also sets
-  # GUARD_SHADOW_URL=http://shieldstral:8080, which turns the screen on for every turn (guardGate.ts) and
-  # it then blocks, it does not just log. With the URL set and this service down or too slow, a turn fails
-  # closed: README.md, "A safety screen", has the latency this costs on CPU.
+  # by the llama.cpp image the local profile pins. In the default pairing it answers eight rules per turn
+  # (the two child rules, the five self-harm rules, anthro); with SAFETY_SCREEN=shieldstral it answers all 17. It
+  # does nothing until .env sets GUARD_SHADOW_URL=http://shieldstral:8080, which turns the screen on for
+  # every turn (guardGate.ts) and it then blocks, it does not just log. With the URL set and this service
+  # down or too slow, a turn fails closed: README.md, "A safety screen", has the latency this costs.
   # Mistral publishes no GGUF, so this pins a community conversion by commit (Abiray/Shieldstral-1.0-3B-GGUF,
   # Q4_K_M, sha256 c76cb8e1...33b3), text only: no vision projector is loaded, so a picture is not screened
   # and its turn fails closed. The alias is the model id the app asks for, which its health probe expects back.
@@ -109,7 +160,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [safety]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
     command:
       - --host
       - 0.0.0.0
@@ -133,12 +184,20 @@ services:
       - --jinja
     environment:
       LLAMA_CACHE: /models
+      # As Qwen3Guard above: about half the memory for the slots' context.
+      LLAMA_ARG_CACHE_TYPE_K: q8_0
+      LLAMA_ARG_CACHE_TYPE_V: q8_0
+      LLAMA_ARG_FLASH_ATTN: "on"
+      # As Qwen3Guard above: past prompts kept to reuse.
+      LLAMA_ARG_CACHE_RAM: ${GUARD_PROMPT_CACHE_MIB:-256}
     volumes: ["${LOCAL_MODELS_DIR:-models}:/models"]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 5s
       timeout: 3s
-      retries: 120
+      # 20 minutes before unhealthy: a first start downloads the 2 GB GGUF, which takes well over the
+      # other services' 10 on a slow link. A cached model is healthy in under a minute either way.
+      retries: 234
       start_period: 30s
     restart: unless-stopped
 
@@ -156,7 +215,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [rerank]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
     command:
       - --host
       - 0.0.0.0
@@ -203,7 +262,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [rag]
-    image: ${EMBEDDER_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d}
+    image: ${EMBEDDER_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.10@sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f}
     command:
       - --model-id
       - ${EMBEDDER_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
@@ -223,7 +282,7 @@ services:
   # Only with --profile searxng: SearXNG (AGPL-3.0), a metasearch engine, for open-web search without a
   # Firecrawl key. It does nothing until .env also sets SEARXNG_URL=http://searxng:8080, and the app asks it
   # only while FIRECRAWL_API_KEY is unset. It queries the search engines its settings enable
-  # (Brave, Bing, DuckDuckGo, Google and Yahoo) from this machine, so they see this
+  # (Bing, DuckDuckGo, Google and Yahoo) from this machine, so they see this
   # machine's address and never the person's. The settings at the end of this file add the `json` format
   # the app reads and keep the bot limiter off, since only the web service reaches it: its port is not
   # published. With no SEARXNG_SECRET in .env each start picks a random secret, which signs only SearXNG's
@@ -295,7 +354,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [s3]
-    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860}
+    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f}
     environment:
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-${FILES_ACCESS_KEY:-}}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-${FILES_SECRET_KEY:-}}
@@ -336,14 +395,13 @@ services:
   # sockguard.yaml beside this file is the policy. Pinned by digest because the policy is only as good as
   # the proxy enforcing it: the self-host CI's socket-proxy job sends `-v /:/host`,
   # `--privileged`, `--pid host` and `--network host` creates through it and fails unless all are refused.
-  # Anyone who can reach port 2375 on the compose network can create containers within that policy; it
-  # is not published.
+  # Only agent shares its internal network, so no other service can reach port 2375, and it is not published.
   # DOCKER_SOCK_GID is the numeric group of the Docker socket: `stat -c %g /var/run/docker.sock` on Linux.
   sockguard:
     logging: *logging
     labels: *heal
     profiles: [sandbox]
-    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:2.4.6@sha256:9a7142d9f8254e7fde7543e046eff920463f5df27b36d959915b44fb4878d06f}
+    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d}
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     read_only: true
     cap_drop: [ALL]
@@ -353,10 +411,11 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./sockguard.yaml:/etc/sockguard/sockguard.yaml:ro
     environment:
-      # Plain TCP on the compose network, never published; both acknowledgements are sockguard's own.
+      # Plain TCP on the internal sandbox-api network, never published; both acknowledgements are sockguard's own.
       SOCKGUARD_LISTEN_ADDRESS: ":2375"
       SOCKGUARD_LISTEN_INSECURE_ALLOW_PLAIN_TCP: "true"
       SOCKGUARD_LISTEN_INSECURE_ALLOW_UNAUTHENTICATED_CLIENTS: "true"
+    networks: [sandbox-api]
     healthcheck:
       # Checks the Docker API answers through the socket and the proxy's own /health answers.
       test: ["CMD", "/sockguard", "verify"]
@@ -374,9 +433,10 @@ services:
   # One image runs agent-init (which builds it) and agent, and is also the image each sandbox container starts
   # from. Built here, so the sandbox image is named by tag, not digest.
   # agent-init makes the signing key the first time the stack starts, keeps it in the agent-secrets volume and
-  # never overwrites it: a random key that signs the token web sends (the sandbox service accepts only a token
-  # signed with it). Nothing is checked in or defaulted. The token goes to the agent-token volume, the only one
-  # web reads. Delete both volumes (docker volume rm alpha_agent-secrets alpha_agent-token) to rotate it.
+  # never overwrites it: a random key that signs the tokens web sends (the sandbox service accepts only a token
+  # signed with it, carrying an exp). Nothing is checked in or defaulted. A copy readable only by web's user goes
+  # to the agent-token volume, the only one web reads. Delete both volumes (docker volume rm alpha_agent-secrets
+  # alpha_agent-token) to rotate it.
   agent-init:
     logging: *logging
     profiles: [sandbox]
@@ -391,23 +451,29 @@ services:
       - python
       - -c
       - |
-        import pathlib, secrets, jwt
+        import os, pathlib, secrets
         d = pathlib.Path("/secrets")
         def keep(name):
             p = d / name
             if not p.exists():
                 p.write_text(secrets.token_hex(32))
-                p.chmod(0o644)
+            # Only agent-init and the sandbox service, both root, read the key: owner-only, on every start.
+            p.chmod(0o600)
             return p.read_text().strip()
         key = keep("webui-secret-key")
-        out = pathlib.Path("/agent-token/token")
-        out.write_text(jwt.encode({"sub": "alpha-web"}, key, algorithm="HS256"))
-        out.chmod(0o644)
-        print("sandbox token ready")
+        # web and the worker (uid 1000) sign a token good for five minutes for each call with it; owner-only.
+        out = pathlib.Path("/agent-token/key")
+        out.touch(mode=0o600)
+        os.chown(out, 1000, 1000)
+        out.chmod(0o600)
+        out.write_text(key)
+        # The long-lived token earlier releases left here: the sandbox service now refuses a token with no exp.
+        pathlib.Path("/agent-token/token").unlink(missing_ok=True)
+        print("sandbox key ready")
     volumes: [agent-secrets:/secrets, agent-token:/agent-token]
 
   # The sandbox service (sandbox/). Never published to the host: web reaches it at http://agent:8731 with
-  # the token agent-init made, and every other caller gets a 401. Nothing in this directory switches its auth off.
+  # tokens signed by agent-init's key, and every other caller gets a 401. Nothing in this directory switches its auth off.
   agent:
     logging: *logging
     labels: *heal
@@ -423,12 +489,26 @@ services:
       - |
         export WEBUI_SECRET_KEY="$$(cat /secrets/webui-secret-key)"
         exec /usr/local/bin/entrypoint.sh python serve.py
+    # default so web reaches it, sandbox-api so it reaches sockguard.
+    networks: [default, sandbox-api]
     environment:
       AGENT_SANDBOX_BACKEND: docker
       DOCKER_HOST: tcp://sockguard:2375
       AGENT_SANDBOX_IMAGE: alpha-selfhost-agent
       AGENT_SANDBOX_ALLOW_TAG: "1"
+      # Every token web sends carries an exp (it mints them from the key for five minutes); one without is refused.
+      AGENT_AUTH_REQUIRE_EXP: "1"
       AGENT_DB_PATH: /data/tasks.db
+      # runsc runs each sandbox under gVisor; README.md, "Private and public stacks", says how to install it.
+      AGENT_SANDBOX_RUNTIME: ${AGENT_SANDBOX_RUNTIME:-}
+      # Sandboxes at once, for one account and for everyone together: README.md, "Code sandbox".
+      AGENT_SANDBOX_MAX_PER_ACCOUNT: ${AGENT_SANDBOX_MAX_PER_ACCOUNT:-4}
+      AGENT_SANDBOX_MAX_TOTAL: ${AGENT_SANDBOX_MAX_TOTAL:-10}
+      # Whether strangers can use this stack (sandbox_docker.py public_reasons): a public stack refuses to run code
+      # on the default runc. Only whether each sign-in route is set reaches the sandbox, never its secret.
+      AUTOMATIC_LOGIN: ${AUTOMATIC_LOGIN:-true}
+      ALPHA_OPEN_SIGNUP: ${ALPHA_OPEN_SIGNUP:-}
+      AGENT_SANDBOX_SIGN_IN_ROUTES: "${RESEND_API_KEY:+email-code }${SMTP_URL:+email-code }${GOOGLE_CLIENT_ID:+google }${GITHUB_CLIENT_ID:+github }${OPENID_CLIENT_ID:+hugging-face}"
     volumes: [agent-secrets:/secrets:ro, agent-data:/data]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8731/healthz').status==200 else 1)"]
@@ -436,9 +516,11 @@ services:
       timeout: 3s
       retries: 30
       start_period: 20s
+    # Past this, Docker restarts the service; the sandboxes are containers of their own and stay.
+    mem_limit: 1g
     restart: unless-stopped
 
-  # Only with --profile google: Connect Google, a person's own Gmail, Calendar and Drive, read-only, in chat.
+  # Only with --profile google: Connect Google, a person's own Gmail, Calendar and picked Drive files, read-only, in chat.
   # taylorwilsdon/google_workspace_mcp (MIT) as an MCP server in external-provider mode: the web service
   # runs the OAuth with your Google client, keeps each person's refresh token sealed in Postgres, and sends
   # the connector a short-lived access token per turn. The connector holds no client secret and stores
@@ -452,8 +534,14 @@ services:
     profiles: [google]
     image: ${GOOGLE_CONNECTOR_IMAGE:-ghcr.io/taylorwilsdon/google_workspace_mcp:2.7.0@sha256:02d62876993f24de7e2268edd1bae8aef34d1bbd3991eeeca4d32ee8046b3cc6}
     # The image's entrypoint is `sh -c`, so this is the script it runs.
+    # Drive is drive.file (web/src/lib/chat/server/connectors/google.ts): a person reaches only the files
+    # they picked in the Google Picker. The connector's Drive read tools ask for drive.readonly, which its
+    # scope table lets only full drive cover, so the first line teaches it that drive.file covers it too;
+    # Google still answers only for picked files. Written for the pinned digest: if a new image moves
+    # SCOPE_HIERARCHY the container exits and says so, rather than serve Drive with the check unpatched.
     command:
       - |
+        /app/.venv/bin/python -c "import pathlib,sys;p=pathlib.Path('/app/auth/scopes.py');s=p.read_text();a='SCOPE_HIERARCHY = {\n';b=a+'    DRIVE_FILE_SCOPE: {DRIVE_READONLY_SCOPE},\n';sys.exit('auth/scopes.py changed: the drive.file patch no longer applies') if a not in s else (b in s or p.write_text(s.replace(a,b,1)))" || exit 1
         export FASTMCP_SERVER_AUTH_GOOGLE_JWT_SIGNING_KEY="$$(/app/.venv/bin/python -c 'import secrets; print(secrets.token_hex(32))')"
         exec /app/.venv/bin/python main.py --transport streamable-http --tool-tier core --tools gmail calendar drive
     environment:
@@ -532,6 +620,7 @@ services:
       shieldstral: { condition: service_healthy, required: false }
       rerank: { condition: service_healthy, required: false }
       searxng: { condition: service_healthy, required: false }
+      qwen3guard: { condition: service_healthy, required: false }
       seaweedfs: { condition: service_healthy, required: false }
       agent-init: { condition: service_completed_successfully, required: false }
       agent: { condition: service_healthy, required: false }
@@ -620,6 +709,8 @@ services:
       SEARCH_LOCAL_ONLY: ${SEARCH_LOCAL_ONLY:-}
       # How the public search engines reach you (an email address or a page), sent in their User-Agent.
       SEARCH_CONTACT: ${SEARCH_CONTACT:-}
+      # Optional: a free key raises OpenAlex's limit of about 100 searches a day per address tenfold.
+      OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
       # Sized for the bundled CPU reranker on 4 cores, where it scores 1,000 characters in 0.44 to 1.36 s
       # (14 CI runs): 12 documents of 400 characters take 2.1 to 6.5 s against the 10 s deadline, and the
       # 32 x 1,200 a hosted reranker gets 17 to 52 s. These assume 4 cores; on 2, 6 documents of 300 fit. Raise all three for a faster
@@ -638,6 +729,10 @@ services:
       # questions about a similarly named organisation grounded on its page (README.md, "Document RAG and the full web search engine").
       RAG_RERANK_MIN_SCORE: ${RAG_RERANK_MIN_SCORE:-0.005}
       RAG_RERANK_RELATIVE_RATIO: ${RAG_RERANK_RELATIVE_RATIO:-0.05}
+      QWEN3GUARD_URL: ${QWEN3GUARD_URL:-}
+      SAFETY_SCREEN: ${SAFETY_SCREEN:-}
+      SAFETY_SCREEN_ON_TIMEOUT: ${SAFETY_SCREEN_ON_TIMEOUT:-}
+      SAFETY_SCREEN_MAX_WAIT_S: ${SAFETY_SCREEN_MAX_WAIT_S:-}
       CSAM_SCAN_PROVIDER: ${CSAM_SCAN_PROVIDER:-}
       CSAM_SCAN_BASE_URL: ${CSAM_SCAN_BASE_URL:-}
       CSAM_SCAN_TOKEN: ${CSAM_SCAN_TOKEN:-}
@@ -650,6 +745,8 @@ services:
       # the two client values is what turns it on (README.md, Connect Google).
       GOOGLE_CONNECT_CLIENT_ID: ${GOOGLE_CONNECT_CLIENT_ID:-}
       GOOGLE_CONNECT_CLIENT_SECRET: ${GOOGLE_CONNECT_CLIENT_SECRET:-}
+      # The Picker's browser key: with it, Connect asks for Drive and Settings offers Choose Drive files.
+      GOOGLE_PICKER_API_KEY: ${GOOGLE_PICKER_API_KEY:-}
       GOOGLE_CONNECTOR_URL: ${GOOGLE_CONNECTOR_URL:-http://google:8000/mcp}
       # Your own data (--profile data): the bundled Datasette's MCP endpoint, http://datasette:8001/-/mcp.
       # Unset, no turn reaches Datasette, with the profile running or not.
@@ -659,7 +756,7 @@ services:
       PUBLIC_APP_DESCRIPTION: ${PUBLIC_APP_DESCRIPTION:-An open AI chat, self-hosted}
       # The worker service below runs long tasks, so chat may offer to queue one (run_in_background).
       WORKER_LONG_TASKS: ${WORKER_LONG_TASKS:-on}
-    # With --profile sandbox, agent-init leaves the sandbox service's token in agent-token, and the image's
+    # With --profile sandbox, agent-init leaves the sandbox service's signing key in agent-token, and the image's
     # start (web/scripts/serve.mjs) takes it while the sandbox runs. Set AGENT_SERVICE_TOKEN and
     # SANDBOX_URL in .env instead to point web at a sandbox service of your own. serve.mjs also
     # copies deploy/'s FILES_ACCESS_KEY/FILES_SECRET_KEY to the AWS_* names the app reads.
@@ -697,7 +794,7 @@ services:
   # root with every capability dropped so it can open the socket whatever group owns it on this host.
   heal-proxy:
     logging: *logging
-    image: docker.io/codeswhat/sockguard:2.4.6@sha256:9a7142d9f8254e7fde7543e046eff920463f5df27b36d959915b44fb4878d06f
+    image: docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     user: "0:0"
     read_only: true
@@ -736,6 +833,25 @@ services:
     networks: [heal]
     restart: unless-stopped
 
+  # --profile monitor: Gatus asks web's /healthcheck every 30 s and posts to ALERT_URL when it fails twice
+  # in a row and when it answers again (deploy/gatus.yaml, README.md "Alerts"). It runs on this box, so a box that is
+  # down sends nothing: only a check from outside, such as a Healthchecks ping, notices that.
+  monitor:
+    logging: *logging
+    profiles: [monitor]
+    image: docker.io/twinproduction/gatus:v5.38.0@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    configs:
+      - source: gatus_config
+        target: /config/config.yaml
+    environment:
+      ALERT_URL: ${ALERT_URL:-}
+    # So ALERT_URL can name a receiver on this host itself (http://host.docker.internal:<port>/…).
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    restart: unless-stopped
+
 networks:
   # Only heal-proxy and heal: nothing else can reach the proxy, and neither reaches out. Its subnet is fixed
   # and outside Docker's default pools, so `default` gets the same subnet whichever network is created first:
@@ -746,18 +862,30 @@ networks:
     ipam:
       config:
         - subnet: ${HEAL_SUBNET:-10.253.247.0/29}
+  # Only sockguard and agent: no other service can reach the Docker socket proxy, and the proxy reaches out to
+  # nothing. Fixed for the same reason as heal. Set SANDBOX_API_SUBNET if this range is taken on your host.
+  sandbox-api:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${SANDBOX_API_SUBNET:-10.253.247.8/29}
 
 configs:
   # The master-key service's writer, shared with deploy/compose.yaml.
   master_key_writer:
     file: ../deploy/master-key.mjs
+  # --profile monitor's checks and where its alerts go.
+  gatus_config:
+    file: ../deploy/gatus.yaml
   # --profile searxng's settings: SearXNG's defaults, plus the json format the app reads, with the bot
   # limiter and image proxy off. Its default web engines are DuckDuckGo and Google CSE only, and both
   # answer a cloud host's address with a CAPTCHA or "too many requests", which empties every search.
-  # Brave, Bing and Yahoo, off by default, answer such a host, so they are on as well.
+  # Bing and Yahoo, off by default, answer such a host, so they are on as well. Brave stays off: it gives its
+  # own redirect in place of each page's address, so no result can be opened.
   searxng_settings:
     content: |
-      use_default_settings: true
+      # SearXNG's defaults, less the radio engine: it looks up all.api.radio-browser.info at every start.
+      use_default_settings: {engines: {remove: [radio browser]}}
       general:
         instance_name: Alpha search
       server:
@@ -768,8 +896,6 @@ configs:
         safe_search: 1
         formats: [html, json]
       engines:
-        - name: brave
-          disabled: false
         - name: bing
           disabled: false
         - name: yahoo

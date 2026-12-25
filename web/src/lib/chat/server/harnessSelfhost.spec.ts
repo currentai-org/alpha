@@ -26,7 +26,7 @@ const HOSTED: Record<string, { hash: string; prompt: "persona" | "minimal" }> = 
 	"aisingapore/gemma-sea-lion-v4-27b-it": { hash: "8862fcbf14e709c8", prompt: "persona" },
 	"aisingapore/nemotron-sea-lion-v4.8-120b-a12b": { hash: "7205c1c253f700c4", prompt: "persona" },
 	"bsc-lt/alia-40b-instruct": { hash: "8dc8f17c05c1dec3", prompt: "minimal" },
-	"speakleash/bielik-11b-v3.0-instruct": { hash: "5dd9aa85cb47c66e", prompt: "persona" },
+	"speakleash/bielik-11b-v3.2-instruct": { hash: "c4a69080945578d1", prompt: "persona" },
 };
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);

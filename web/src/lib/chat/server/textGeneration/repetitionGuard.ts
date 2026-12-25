@@ -92,7 +92,10 @@ export interface RepetitionVerdict {
 	count: number;
 }
 
-const WORD_RE = /[\p{L}']+/gu;
+// Letters and combining marks together make a word. Khmer, Tamil, Burmese and other Brahmic scripts
+// write most vowels as marks; with letters alone, each word splits into bare consonants whose 6-runs
+// recur by chance, and an ordinary long answer in those languages reads as a loop.
+const WORD_RE = /[\p{L}\p{M}']+/gu;
 
 /**
  * Score an answer for stuck-in-a-loop word repetition. Pure and allocation-cheap — this runs once

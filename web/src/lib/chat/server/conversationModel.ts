@@ -24,18 +24,20 @@
 // still rejects an unknown id on the way in. Only a stored conversation's historical id is widened.
 
 import type { ProcessedModel } from "$lib/chat/server/models";
+import { servedSuccessor } from "../../../../config/picker";
 
 export type ConversationModelResolution<M> = {
 	model: M;
-	/** The stored id, when it no longer resolves and `model` is the default standing in for it. */
+	/** The stored id, when it no longer resolves and `model` is its successor or the default, standing in for it. */
 	retiredId?: string;
 };
 
 /**
  * The model to serve this conversation's next turn.
  *
- * Returns the registered model when the stored id still resolves. When it does not, returns
- * `defaultModel` and reports the stored id as `retiredId` so the caller can log the substitution —
+ * Returns the registered model when the stored id still resolves. When it does not, returns the model
+ * that replaced it on the picker (config/picker.ts SUCCESSORS) if that is registered, else
+ * `defaultModel`, and reports the stored id as `retiredId` so the caller can log the substitution —
  * a caller that ignores `retiredId` turns this into a silent widening, which is the one way to use
  * it wrongly.
  */
@@ -46,5 +48,7 @@ export function resolveConversationModel<M extends Pick<ProcessedModel, "id">>(
 ): ConversationModelResolution<M> {
 	const direct = storedId ? registry.find((m) => m.id === storedId) : undefined;
 	if (direct) return { model: direct };
-	return { model: defaultModel, retiredId: storedId || "(unset)" };
+	const successor = servedSuccessor(storedId, registry.map((m) => m.id));
+	const model = registry.find((m) => m.id === successor) ?? defaultModel;
+	return { model, retiredId: storedId || "(unset)" };
 }

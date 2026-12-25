@@ -117,6 +117,23 @@ describe("the guard screens every chat turn; only a self-host with no classifier
 		expect(g.noScreenLines()).toHaveLength(1);
 	});
 
+	it.each([
+		["SAFETY_SCREEN=shieldstral, as update.sh writes when Qwen3Guard will not start", "selfhost", "shieldstral", "", true],
+		["no SAFETY_SCREEN and no Qwen3Guard, as on a stack from an older release", "selfhost", "", "", true],
+		["Qwen3Guard beside it", "selfhost", "", "http://qwen3guard.local", false],
+		["the hosted edition", "hosted", "shieldstral", "", false],
+	] as const)("the boot log says how to add Qwen3Guard only when a self-host runs Shieldstral alone: %s", async (_, edition, safety, qwen, says) => {
+		noClassifier(edition);
+		vi.stubEnv("GUARD_SHADOW_URL", "http://guard.local");
+		vi.stubEnv("SAFETY_SCREEN", safety);
+		vi.stubEnv("QWEN3GUARD_URL", qwen);
+		const { selfHostShieldstralAlone } = await load();
+		const log = quiet();
+		expect(selfHostShieldstralAlone(log)).toBe(says);
+		const said = log.warn.mock.calls.map((c) => c[1]).join();
+		expect(said.includes("QWEN3GUARD_URL=http://qwen3guard:8080")).toBe(says);
+	});
+
 	// Skipped on the public snapshot, whose rules-s1.json has no S1 policies.
 	it.skipIf(!S1_POLICIES_PUBLISHED)("a self-host with S1 configured and no GUARD_SHADOW_URL still screens text: S1 runs and its block stands", async () => {
 		noClassifier("selfhost");

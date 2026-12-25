@@ -76,7 +76,7 @@ jar="$work/jar"
 email="sealed-$(date +%s)@example.org"
 body=$(jq -cn --arg e "$email" --arg p "member-$(cat /proc/sys/kernel/random/uuid)" '{email:$e, password:$p, name:"Member"}')
 code=$(curl -s -o "$work/signup" -w '%{http_code}' --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" \
-	-H 'content-type: application/json' -d "$body" "$BASE/chat/api/auth/sign-up/email")
+	-H "x-alpha-setup-code: $("$root/deploy/first-sign-up-code.sh" .env)" -H 'content-type: application/json' -d "$body" "$BASE/chat/api/auth/sign-up/email")
 [ "$code" = 200 ] || fail "sign-up answered HTTP $code: $(head -c 300 "$work/signup")"
 marker="sealed-marker-$(cat /proc/sys/kernel/random/uuid)"
 name="sealed-$(date +%s).md"

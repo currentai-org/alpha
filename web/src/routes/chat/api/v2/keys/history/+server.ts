@@ -5,6 +5,7 @@ import { ownerGrant, type Grant } from "$lib/chat/server/storage/custodialCrypto
 import { custodialKeyBucket, custodialStorageConfigured } from "$lib/chat/server/storage/custodialStorage";
 import { custodialStorageForGuestsEnabled } from "$lib/chat/server/storage/custodialStorageGate";
 import { withAdvisoryLock } from "$lib/chat/server/db/advisoryLock";
+import { databasePublicKeys } from "$lib/chat/server/storage/publicKeyRecords";
 import { allowanceRoom, recordEvent } from "$lib/chat/server/db/eventWindow";
 import {
 	HISTORY_KEY_MAX_BYTES,
@@ -13,7 +14,7 @@ import {
 	readHistoryKeyGeneration,
 	storeHistoryKey,
 } from "$lib/chat/server/storage/historyKey";
-import { conversationSealWritesOn } from "$lib/chat/server/chat/sealedTurn";
+import { historySealingReady } from "$lib/chat/server/chat/sealedTurn";
 import { sealOwnerHistory } from "$lib/chat/server/chat/sealBackfill";
 
 // The caller's own wrapped conversation-history key. The browser makes
@@ -93,7 +94,6 @@ async function cappedText(request: Request): Promise<string> {
 async function sealExistingHistory(locals: App.Locals): Promise<"sealed" | "not_sealed" | undefined> {
 	const userId = locals.user?._id?.toString();
 	if (!userId) return undefined;
-	if (!conversationSealWritesOn()) return "not_sealed";
 	const started = Date.now();
 	try {
 		const report = await sealOwnerHistory(userId);
@@ -164,7 +164,12 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 	if (body.format !== WRAP_FORMAT) error(400, "This page is out of date: reload it to change your history key");
 	const wrapped = new Uint8Array(Buffer.from(body.wrapped, "base64"));
 	try {
-		const { created } = await storeHistoryKey(grant, custodialKeyBucket(), withAdvisoryLock, {
+		// A new key is a promise that this person's chats are encrypted, so none is kept where new turns
+		// would be stored in plaintext. A key already kept can still be rewrapped: it opens older chats.
+		if (!historySealingReady() && !(await readHistoryKey(grant, custodialKeyBucket()))) {
+			error(503, "This deployment does not encrypt chats, so there is no history key to make");
+		}
+		const { created } = await storeHistoryKey(grant, custodialKeyBucket(), withAdvisoryLock, databasePublicKeys, {
 			wrapped,
 			recipient: body.recipient,
 			replaces: body.replaces as string | undefined,

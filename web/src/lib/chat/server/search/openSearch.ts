@@ -28,8 +28,7 @@ import { config } from "$lib/chat/server/config";
 import { captureServerException } from "$lib/chat/server/errorTracking";
 import { logger } from "$lib/chat/server/logger";
 import { MetricsServer } from "$lib/chat/server/metrics";
-import { replayAwareFetch } from "$lib/chat/server/openaiClient";
-import { getRequestContext } from "$lib/chat/server/requestContext";
+import { upstreamFetch } from "$lib/chat/server/upstreamFetch";
 import { failOpenDeparture } from "$lib/chat/server/failOpen";
 import {
 	classifyQueryIntent,
@@ -192,7 +191,7 @@ async function getJSON(
 	signal?: AbortSignal,
 	headers?: Record<string, string>
 ): Promise<unknown> {
-	const res = await replayAwareFetch(url, { headers: { "User-Agent": searchUserAgent(), ...headers }, signal }, { liveOnMiss: true });
+	const res = await upstreamFetch(url, { headers: { "User-Agent": searchUserAgent(), ...headers }, signal });
 	if (!res.ok) {
 		throw new EngineHttpError(url, res.status);
 	}
@@ -200,7 +199,7 @@ async function getJSON(
 }
 
 async function getText(url: string, signal?: AbortSignal): Promise<string> {
-	const res = await replayAwareFetch(url, { headers: { "User-Agent": searchUserAgent() }, signal }, { liveOnMiss: true });
+	const res = await upstreamFetch(url, { headers: { "User-Agent": searchUserAgent() }, signal });
 	if (!res.ok) {
 		throw new EngineHttpError(url, res.status);
 	}
@@ -213,9 +212,8 @@ async function postJSON(
 	signal?: AbortSignal,
 	headers?: Record<string, string>
 ): Promise<unknown> {
-	// Firecrawl is the only caller, and it bills per call. In a scenario run this replays a
-	// recording like a model call does; anywhere else it is plain fetch.
-	const res = await replayAwareFetch(url, {
+	// Firecrawl is the only caller, and it bills per call.
+	const res = await upstreamFetch(url, {
 		method: "POST",
 		headers: { "User-Agent": searchUserAgent(), "Content-Type": "application/json", ...headers },
 		body: JSON.stringify(body),
@@ -748,6 +746,10 @@ function generalWebBackend(): "firecrawl" | "searxng" {
 
 type SearxngResult = { url?: string; title?: string; content?: string; publishedDate?: string | null };
 
+/** Whether the link names a host. An engine that gives a path in place of a page's address reaches us as
+ *  `http:///path`, which `new URL` accepts by reading the path's first part as the host, so this reads the text. */
+const namesAHost = (url: string) => /^https?:\/\/[^/?#]/i.test(url);
+
 async function searchSearxng(
 	query: string,
 	limit: number,
@@ -764,7 +766,7 @@ async function searchSearxng(
 		const seen = new Set<string>();
 		const out: SearchCandidate[] = [];
 		for (const r of data.results ?? []) {
-			if (!r.url || seen.has(r.url) || isFringe(r.url)) continue;
+			if (!r.url || seen.has(r.url) || !namesAHost(r.url) || isFringe(r.url)) continue;
 			seen.add(r.url);
 			const asOf = r.publishedDate ? new Date(r.publishedDate) : undefined;
 			out.push({
@@ -993,8 +995,9 @@ async function fetchLinkedPageDirect(url: string, host: string): Promise<SearchC
 	}
 }
 
-// OpenAlex: open scholarly index (works metadata). Keyless — the free "polite
-// pool" only asks for a mailto. Each work carries a real publication_date and a
+// OpenAlex: open scholarly index (works metadata). Without a key it answers about 100
+// searches a day per address, then 429s until midnight UTC; OPENALEX_API_KEY, free, raises
+// that tenfold. Each work carries a real publication_date and a
 // language, so academic sources get honest dates (which Firecrawl's web results can't give).
 interface OpenAlexWork {
 	id: string;
@@ -1016,7 +1019,7 @@ function openAlexSearchText(query: string): string {
 	return query.replace(/[?*]/g, " ").replace(/\s+/g, " ").trim();
 }
 
-async function searchOpenAlex(
+export async function searchOpenAlex(
 	query: string,
 	limit: number,
 	signal?: AbortSignal
@@ -1026,9 +1029,14 @@ async function searchOpenAlex(
 	const u = new URL("https://api.openalex.org/works");
 	u.searchParams.set("search", text);
 	u.searchParams.set("per-page", String(limit));
-	// OpenAlex's polite pool (no key needed) is for a request that names a contact.
 	if (DEPLOYMENT.contactEmail) u.searchParams.set("mailto", DEPLOYMENT.contactEmail);
-	const data = (await getJSON(u.toString(), signal)) as { results?: OpenAlexWork[] };
+	// In a header, never the URL's ?api_key=, so the key can't reach a log or an error through the URL.
+	const apiKey = (config.OPENALEX_API_KEY ?? "").trim();
+	const data = (await getJSON(
+		u.toString(),
+		signal,
+		apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined
+	)) as { results?: OpenAlexWork[] };
 	return (data.results ?? [])
 		.filter((w) => w.title?.trim())
 		.map((w) => {
@@ -1074,8 +1082,7 @@ export async function searchArxiv(
 	// OpenAlex's citation-ranked classics, so this still broadens recency where it's relevant.
 	u.searchParams.set("sortBy", "relevance");
 	u.searchParams.set("max_results", String(limit));
-	// A scenario run replays arXiv from a recording, so only a call that may reach arXiv takes a turn.
-	if (!getRequestContext()?.replayMode && !takeArxivTurn()) {
+	if (!takeArxivTurn()) {
 		MetricsServer.getMetrics().search.engineSkippedTotal.inc({ engine: "arxiv", reason: "paced" });
 		return [];
 	}

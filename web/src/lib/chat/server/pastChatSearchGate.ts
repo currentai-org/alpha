@@ -3,6 +3,7 @@
 // decides whether their turns use it. Both must be on, and the person must be signed in: a guest has no
 // account whose chats could be searched.
 import { flagEnabledOr } from "./flags";
+import { logger } from "./logger";
 
 export const PAST_CHAT_SEARCH_FLAG = "past-chat-search";
 
@@ -36,8 +37,17 @@ export async function pastChatsForTurn(
 	historySealed?: (owner: { userId: { toString(): string } }) => Promise<boolean>
 ): Promise<PastChatsForTurn> {
 	const user = locals?.user?._id;
-	if (!user || !pastChatSearchOn(locals, settingOn)) return { state: "off" };
+	if (!user || !pastChatSearchOn(locals, settingOn)) {
+		// A person who switched it on and still gets no tool: say which gate said no, so a turn that
+		// answers "I can't see your earlier chats" can be traced to the flag or the account.
+		if (settingOn === true)
+			logger.info({ signedIn: Boolean(user), flagOn: pastChatSearchEnabled() }, "[past-chats] switched on, off this turn");
+		return { state: "off" };
+	}
 	const sealed = historySealed ?? (await import("./chat/sealedTurn")).ownerHoldsOwnHistoryKey;
-	if (await sealed({ userId: user })) return { state: "sealed" };
+	if (await sealed({ userId: user })) {
+		logger.info({}, "[past-chats] switched on, sealed history: no tool this turn");
+		return { state: "sealed" };
+	}
 	return { state: "on", owner: { userId: user.toString(), currentConversationId } };
 }

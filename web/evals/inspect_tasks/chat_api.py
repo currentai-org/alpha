@@ -425,8 +425,6 @@ class ConversationAPI(ModelAPI):
             "rungs": stored.get("rungs"),
             "web_search": stored.get("webSearch"),
             "search_attempt": stored.get("searchAttempt"),
-            # The groundcheck stage's outcome for this answer; None when the stage did not run.
-            "groundcheck": stored.get("groundcheckNotice"),
             # The layer switches this turn applied; None when it carried none.
             "eval_layers": eval_layers,
             # What the honesty stream changed in this answer, as it stamped the message: cited
@@ -437,8 +435,6 @@ class ConversationAPI(ModelAPI):
             "url_notice": stored.get("urlNotice"),
             "source_notice": stored.get("sourceNotice"),
             "grounded_hedge_notice": stored.get("groundedHedgeNotice"),
-            # What groundcheck did, a detector that never finished included; None when it stood down.
-            "groundcheck_notice": stored.get("groundcheckNotice"),
             # An Agent-mode turn's sandbox service task (taskId, machineId) as stored; None on other turns.
             "agent_run": stored.get("agentRun"),
             "conversation_id": conversation_id,

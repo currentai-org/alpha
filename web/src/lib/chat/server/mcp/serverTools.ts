@@ -39,10 +39,12 @@ const LIST_TTL_MS = 5 * 60_000;
 // OpenAI-compatible hosts accept [a-zA-Z0-9_-]{1,64} as a function name.
 const FN_NAME_MAX = 64;
 
-/** Whether the tool may run without the person confirming. Only an explicit `readOnlyHint: true`
- *  counts; an absent annotation is treated as a write, as the MCP spec's defaults say. */
+/** Whether the tool may run without the person confirming: its server marks it `readOnlyHint: true` and
+ *  `openWorldHint: false`, a read that reaches nothing outside the server. An absent annotation takes the MCP
+ *  spec's default (a write; open world), so a read-only tool that may reach the wider world, and could carry
+ *  a turn's private text there in its arguments, waits for the card. */
 export function isReadOnly(tool: Pick<ServerTool, "annotations">): boolean {
-	return tool.annotations?.readOnlyHint === true;
+	return tool.annotations?.readOnlyHint === true && tool.annotations?.openWorldHint === false;
 }
 
 /** A tool's `server__tool` name, the key of its choice in `mcpToolPolicies`. */

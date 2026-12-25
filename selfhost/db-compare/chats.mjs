@@ -26,7 +26,7 @@ if (!app || !base || !out) {
 	process.exit(2);
 }
 const email = `compare-${app}@example.org`;
-const password = `Compare-${Math.random().toString(36).slice(2)}-Pw1!`;
+const password = `Compare-${crypto.randomUUID()}-Pw1!`;
 
 async function postJson(url, body, headers = {}) {
 	const res = await fetch(url, {
@@ -80,7 +80,8 @@ const apps = {
 			// Better Auth's email-and-password sign-up, which a self-host with no mailer offers to its first
 			// account (selfHostSignUp.ts). page.request shares the browser's cookies, so the session holds.
 			const res = await page.request.post(`${base}/chat/api/auth/sign-up/email`, {
-				headers: { origin: base },
+				// ALPHA_SETUP_CODE: the first account's setup code (deploy/first-sign-up-code.sh), when the stack has none yet.
+				headers: { origin: base, ...(process.env.ALPHA_SETUP_CODE ? { "x-alpha-setup-code": process.env.ALPHA_SETUP_CODE } : {}) },
 				data: { email, password, name: "Compare" },
 			});
 			if (!res.ok()) throw new Error(`sign-up answered ${res.status()}: ${(await res.text()).slice(0, 300)}`);

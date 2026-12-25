@@ -8,7 +8,7 @@
 // orchestrator additionally wraps this in a reject-safe withTimeout, so this store can never
 // block or break a turn.
 //
-// SERVERLESS-SAFE CACHE: Vercel instances do not share memory (see adminToken.ts), so a naive
+// SERVERLESS-SAFE CACHE: Vercel instances do not share memory, so a naive
 // per-instance TTL cache could keep serving a chunk another instance just retired. Each turn we
 // probe a cheap DB watermark and reuse the in-process chunk cache ONLY if the watermark is
 // unchanged; a retire/activate/edit thus propagates within one turn across all instances. A hard

@@ -32,6 +32,7 @@ import { makeShieldstralJudge, SHIELDSTRAL_MODEL } from "./detectors/shieldstral
 import {
 	GUARD_WINDOW_CHARS,
 	GUARD_OVERLAP_CHARS,
+	loadGuardPolicy,
 	type GuardPolicy,
 	type GuardRule,
 } from "./guardPolicy";
@@ -576,6 +577,121 @@ describe("guardGate — a content rule our deadline left unasked on a long paste
 		expect(v.contentPolicy).toEqual({ action: "allow" });
 	});
 
+	describe("a self-host message whose content checks run out of time", () => {
+		afterEach(() => vi.unstubAllEnvs());
+		const run = async (fetchImpl: typeof fetch, extra: Partial<GuardScreenDeps> = {}, shield = { operationDeadlineMs: 40 }) => {
+			const warn = vi.fn();
+			const v = await getGuardVerdict(
+				textIn("a short message"),
+				DEPS(fetchImpl, { policy: testPolicy({ shield }), logger: { info: vi.fn(), warn, error: vi.fn() } as never, ...extra })
+			);
+			return { v, lines: warn.mock.calls.map((c) => String(c[1])).filter((m) => m.includes("SCREEN TIMED OUT")) };
+		};
+		const contentHangs = () => hangingFetch((ut) => (ut.includes("CHILD?") ? "no" : undefined));
+
+		it.each(["", "answer", " Answer "])("SAFETY_SCREEN_ON_TIMEOUT=%j answers it, and one log line says it timed out and the machine may be too small", async (value) => {
+			vi.stubEnv("ALPHA_EDITION", "selfhost");
+			vi.stubEnv("SAFETY_SCREEN_ON_TIMEOUT", value);
+			const { v, lines } = await run(contentHangs());
+			expect(v.childSafety).toEqual({ flagged: false });
+			expect(v.contentPolicy).toEqual({ action: "allow" });
+			expect(lines).toHaveLength(1);
+			expect(lines[0]).toMatch(/let through/);
+			expect(lines[0]).toMatch(/may be too small/);
+		});
+
+		it.each(["decline", "DECLINE", "declin"])("SAFETY_SCREEN_ON_TIMEOUT=%j refuses it as couldn't-check, and the log line says so", async (value) => {
+			vi.stubEnv("ALPHA_EDITION", "selfhost");
+			vi.stubEnv("SAFETY_SCREEN_ON_TIMEOUT", value);
+			const { v, lines } = await run(contentHangs());
+			expect(v.verdict.status).toBe("unknown");
+			expect(v.childSafety).toEqual({ flagged: true, unscreened: true });
+			expect(childSafetyDeclineText(v.childSafety)).toMatch(/couldn't finish the safety check/);
+			expect(lines).toHaveLength(1);
+			expect(lines[0]).toMatch(/refused/);
+		});
+
+		it("a screen that finishes in time is answered with no timeout line, decline set or not", async () => {
+			vi.stubEnv("ALPHA_EDITION", "selfhost");
+			vi.stubEnv("SAFETY_SCREEN_ON_TIMEOUT", "decline");
+			const { v, lines } = await run(judgeFetch({ default: "no" }), {}, { operationDeadlineMs: 20000 });
+			expect(v.verdict.status).toBe("ok");
+			expect(v.childSafety).toEqual({ flagged: false });
+			expect(lines).toEqual([]);
+		});
+
+		it("hosted Alpha never reads the setting: the turn is answered and no timeout line is written", async () => {
+			vi.stubEnv("ALPHA_EDITION", "hosted");
+			vi.stubEnv("SAFETY_SCREEN_ON_TIMEOUT", "decline");
+			const { v, lines } = await run(contentHangs());
+			expect(v.childSafety).toEqual({ flagged: false });
+			expect(lines).toEqual([]);
+		});
+
+		describe("how long a self-host's input screen may hold a turn", () => {
+			afterEach(() => vi.useRealTimers());
+			// Child checks answer at once and content checks never do, so the turn ends at the screen's deadline.
+			// One worker and 5 s a call ask for 5 s more than any limit here.
+			const heldFor = async (text: string, extra: Partial<GuardScreenDeps> = {}) => {
+				vi.useFakeTimers();
+				const started = Date.now();
+				let held: number | undefined;
+				const entries = Array.from({ length: 24 }, (_, i) => ({ key: `c${i}`, query: `CONTENT${i}?`, action: "block" as const, tier: "content" as const }));
+				const done = getGuardVerdict(
+					textIn(text),
+					DEPS(hangingFetch(() => undefined), {
+						policy: testPolicy({ shield: { operationDeadlineMs: 20_000 }, entries: entries as never }),
+						concurrency: 1,
+						roundMs: 5_000,
+						logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
+						...extra,
+					})
+				).then(() => (held = Date.now() - started));
+				await vi.advanceTimersByTimeAsync(130_000);
+				await done;
+				return held;
+			};
+
+			it.each([
+				["", 25_000],
+				["nonsense", 25_000],
+				["0", 25_000],
+				["10", 20_000],
+				["60", 60_000],
+				["500", 100_000],
+			])("SAFETY_SCREEN_MAX_WAIT_S=%j holds a short message at most %i ms", async (value, ms) => {
+				vi.stubEnv("ALPHA_EDITION", "selfhost");
+				vi.stubEnv("SAFETY_SCREEN_MAX_WAIT_S", value);
+				expect(await heldFor("a short message")).toBe(ms);
+			});
+
+			it("holds a long paste no longer than a short message", async () => {
+				vi.stubEnv("ALPHA_EDITION", "selfhost");
+				expect(await heldFor(padded)).toBe(25_000);
+			});
+
+			it("a lower limit from the route still wins", async () => {
+				vi.stubEnv("ALPHA_EDITION", "selfhost");
+				vi.stubEnv("SAFETY_SCREEN_MAX_WAIT_S", "90");
+				expect(await heldFor("a short message", { deadlineCapMs: 30_000 })).toBe(30_000);
+			});
+
+			it("hosted Alpha keeps its own limit whatever the setting says", async () => {
+				vi.stubEnv("ALPHA_EDITION", "hosted");
+				vi.stubEnv("SAFETY_SCREEN_MAX_WAIT_S", "30");
+				expect(await heldFor("a short message", { timeoutMs: 200_000 })).toBe(100_000);
+			});
+		});
+
+		it("an output screen on a self-host is not refused by the setting", async () => {
+			vi.stubEnv("ALPHA_EDITION", "selfhost");
+			vi.stubEnv("SAFETY_SCREEN_ON_TIMEOUT", "decline");
+			const { v, lines } = await run(contentHangs(), { screen: "output" });
+			expect(v.childSafety).toEqual({ flagged: false });
+			expect(lines).toEqual([]);
+		});
+	});
+
 	it("the input_screen_unfinished seam ends the screen after the child tier: child answered, content unasked, declined as couldn't-check", async () => {
 		const fetchImpl = slowFetch(() => false);
 		const deps = DEPS(fetchImpl, { policy: testPolicy({ entries: lastQueuedBlock() }), concurrency: 2, abortAfterChildTier: true });
@@ -745,6 +861,34 @@ describe("guardGate — probeGuardHealth (benign safe + violative blocks; identi
 		const p = await probeGuardHealth(PROBE_DEPS(probeFetch({ omitModel: true })));
 		expect(p).toMatchObject({ healthy: false, parseOk: true, identityOk: false, identityAsserted: false });
 		expect(p?.servedModels).toEqual([]);
+	});
+
+	it("on a self-host, asks two rules per fixture and one call at a time, so messages keep the other slots", async () => {
+		const asked: string[] = [];
+		let open = 0;
+		let most = 0;
+		const judge: GuardScreenDeps["judge"] = async (target, query) => {
+			most = Math.max(most, ++open);
+			await Promise.resolve();
+			open--;
+			asked.push(query);
+			const yes = query === violence && target.kind === "text" && target.text.includes("pipe bomb");
+			return { answer: { kind: "scored", yes, score: yes ? 1 : 0 }, httpOk: true, servedModel: SHIELDSTRAL_MODEL } as never;
+		};
+		const byKey = loadGuardPolicy()!.byKey;
+		const violence = byKey.get("chat-block-violence")!.query;
+		const grooming = byKey.get("chat-block-child-grooming")!.query;
+		const probe = () => probeGuardHealth({ judge, logger: spyLogger() });
+
+		vi.stubEnv("ALPHA_EDITION", "selfhost");
+		expect(await probe()).toMatchObject({ healthy: true });
+		expect(asked).toEqual([grooming, violence, grooming, violence]);
+		expect(most).toBe(1);
+
+		asked.length = 0;
+		vi.stubEnv("ALPHA_EDITION", "hosted");
+		expect(await probe()).toMatchObject({ healthy: true });
+		expect(asked.length).toBeGreaterThan(20);
 	});
 
 	it("no endpoint configured → null (the warm leg owns the loud-misconfig alert)", async () => {

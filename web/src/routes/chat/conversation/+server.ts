@@ -26,7 +26,8 @@ import { enforceRequestRateLimits } from "$lib/chat/server/chat/rateLimit";
 import { MetricsServer } from "$lib/chat/server/metrics";
 import { activeWorkspaceIdFor } from "$lib/chat/server/currentWorkspace";
 import { CLIENT_INSTRUCTIONS_MAX_CHARS, exceedsClientInstructionsCap } from "$lib/chat/server/clientInstructions";
-import { conversationSealer, newMacSalt, sealPreprompt, splitMessage } from "$lib/chat/server/chat/sealedTurn";
+import { conversationSealerOrHttpError, newMacSalt, sealPreprompt, splitMessage } from "$lib/chat/server/chat/sealedTurn";
+import { demoMode } from "$lib/chat/server/demo";
 
 export const POST: RequestHandler = async ({ locals, request, getClientAddress }) => {
 	const body = await request.text();
@@ -126,8 +127,8 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 	// An enrolled owner's preprompt is never stored in plaintext: it is sealed here with the
 	// root system message that repeats it, whatever tab asked. The server decides from enrollment alone.
 	// No sealer (sealing off, no history key) leaves both plaintext. A recipient or key store that fails
-	// throws out of `conversationSealer`, so the create fails and no row is written.
-	const sealer = await conversationSealer(_id.toString(), owner);
+	// throws, so the create fails with words that say so and no row is written.
+	const sealer = await conversationSealerOrHttpError(_id.toString(), owner);
 	// The salts go back to the creating tab with the words, as its post would carry them from an opened
 	// blob.
 	const salts = { preprompt: newMacSalt(), root: newMacSalt() };
@@ -150,7 +151,8 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 		messages,
 		model: values.model,
 		preprompt: values.preprompt,
-		...(values.temporary ? { temporary: true } : {}),
+		// The no-data demo (demo.ts) makes every chat temporary, whatever the client asked for.
+		...(values.temporary || demoMode() ? { temporary: true } : {}),
 		...sealedPreprompt?.fields,
 		createdAt: new Date(),
 		updatedAt: new Date(),

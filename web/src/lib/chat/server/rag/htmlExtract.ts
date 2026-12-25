@@ -39,19 +39,24 @@ function collapse(s: string): string {
 	return s.replace(/\s+/g, " ").trim();
 }
 
+// A stack of its own rather than recursion: a page can nest tags deeper than the call stack goes.
 function walk(nodes: ChildNode[], out: string[]): void {
-	for (const node of nodes) {
-		if (node.type === ElementType.Text) {
-			out.push(node.data);
-		} else if (node.type === ElementType.Tag) {
-			if (SKIP.has(node.name)) continue;
-			if (node.name === "br") {
+	// A string on the stack is the separator that follows an element's children.
+	const pending: (ChildNode | string)[] = [...nodes].reverse();
+	let next: ChildNode | string | undefined;
+	while ((next = pending.pop()) !== undefined) {
+		if (typeof next === "string") {
+			out.push(next);
+		} else if (next.type === ElementType.Text) {
+			out.push(next.data);
+		} else if (next.type === ElementType.Tag) {
+			if (SKIP.has(next.name)) continue;
+			if (next.name === "br") {
 				out.push("\n");
 				continue;
 			}
-			walk(node.children, out);
-			if (BLOCK.has(node.name)) out.push("\n");
-			else out.push(" ");
+			pending.push(BLOCK.has(next.name) ? "\n" : " ");
+			for (let i = next.children.length - 1; i >= 0; i--) pending.push(next.children[i]);
 		}
 		// Comments, CDATA and directives carry no visible text in an HTML page.
 	}

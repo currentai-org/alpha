@@ -39,7 +39,10 @@ import { scanFileForCsam, type ScanTarget } from "./embeddedImageScan";
 import type { UploadKind } from "$lib/chat/constants/ragUpload";
 import {
 	memoKeyStore,
+	CustodialCryptoError,
+	isSealed,
 	openCustodialObject,
+	openSealedToOneOf,
 	ownerGrant,
 	ownerRecipient,
 	sealToRecipient,
@@ -52,7 +55,9 @@ import {
 	type KeyStore,
 	type OwnerLock,
 } from "./custodialCrypto";
+import { sha256 } from "$lib/chat/utils/sha256";
 import { withAdvisoryLock } from "$lib/chat/server/db/advisoryLock";
+import { databasePublicKeys } from "./publicKeyRecords";
 import { resetHistoryKey, tombstoneHistoryKey } from "./historyKey";
 import { ImageScreenBlockedError, screenStoredImages } from "./uploadImageGuard";
 import {
@@ -249,11 +254,50 @@ function sealWritesOn(): boolean {
 
 /** The bytes a write stores for this owner: an age file to their recipient while sealing is on, the
  *  content unchanged while it is off. The owner's key is made on their first sealed write.
- *  @throws CustodialCryptoError key_tombstoned for a wiped owner, master_missing with no master. */
+ *  @throws CustodialCryptoError key_tombstoned for a wiped owner, master_missing with no master,
+ *  recipient_mismatch and the rest of `ownerRecipient`'s refusals. */
 async function sealedForWrite(owner: Owner, content: Blob): Promise<Blob> {
 	if (!sealWritesOn()) return content;
-	const recipient = await ownerRecipient(ownerGrant(owner.root, owner.id), bucketKeys, withAdvisoryLock);
+	const recipient = await ownerRecipient(ownerGrant(owner.root, owner.id), bucketKeys, withAdvisoryLock, databasePublicKeys);
 	return new Blob([(await sealToRecipient(recipient, new Uint8Array(await content.arrayBuffer()))) as BlobPart]);
+}
+
+/** Seals the bytes of one files-table copy. */
+export type TableSeal = (content: Uint8Array) => Promise<Uint8Array>;
+
+/**
+ * How this owner's attachments are stored in the files table: sealed to the same key as their bucket
+ * copies while sealing is on, unchanged while it is off. The key is read here, once, so a turn with
+ * several files reads it once and learns that it can't seal before it writes any row.
+ * @throws what `sealedForWrite` throws, or the bucket's own error when the key could not be read.
+ */
+export async function filesTableSeal(owner: AttachmentOwnerRef | undefined): Promise<TableSeal> {
+	if (!sealWritesOn()) return async (content) => content;
+	if (!owner) throw new CustodialCryptoError("key_missing", "an attachment with no owner has no key to seal it to");
+	const { root, id } = ownerOf(owner);
+	const recipient = await ownerRecipient(ownerGrant(root, id), bucketKeys, withAdvisoryLock, databasePublicKeys);
+	return (content) => sealToRecipient(recipient, content);
+}
+
+/**
+ * The bytes of a files-table row, opened for whichever of `owners` it was sealed to: a conversation moved
+ * to an account at sign-in can hold rows sealed to its former guest session. `sha` is the one in the
+ * row's filename, over the text decoding of the file as attached. A row that still matches it was stored
+ * as it is, which tells a person's own age file in an older row from a sealed one.
+ * @throws CustodialCryptoError when a sealed row won't open, or opens to another file.
+ */
+export async function openFilesTableRow(
+	owners: readonly AttachmentOwnerRef[],
+	sha: string,
+	data: Uint8Array,
+	keys: KeyStore = bucketKeys
+): Promise<Uint8Array> {
+	const shaOf = async (bytes: Uint8Array) => sha256(await new Blob([bytes as BlobPart]).text());
+	if (!isSealed(data) || (await shaOf(data)) === sha) return data;
+	const grants = owners.map(ownerOf).map((o) => ownerGrant(o.root, o.id));
+	const opened = await openSealedToOneOf(grants, data, keys);
+	if ((await shaOf(opened)) !== sha) throw new CustodialCryptoError("decrypt_failed", "the row does not hold the file it is named for");
+	return opened;
 }
 
 /** Whether this deployment has a store at all: for the Hugging Face default, a token and a bucket to use
@@ -466,11 +510,11 @@ async function screenUpload(owner: Owner, relativePath: string, content: Blob, o
 		);
 		throw new CsamMatchError();
 	}
-	if (scanResult.status === "explicit") throw new ExplicitImageError();
-
 	// The hash check above only knows pictures already in a bank. Shieldstral's child-tier
-	// rules judge what a new picture shows. ImageScreenUnavailableError and TooManyImagesToScreenError
-	// propagate and refuse the file, like the hash scanner being down.
+	// rules judge what a new picture shows, and run before refusing an `explicit` classifier hit so a
+	// deployment running both still quarantines and reports a child-safety hit.
+	// ImageScreenUnavailableError and TooManyImagesToScreenError propagate and refuse the file, like
+	// the hash scanner being down.
 	const pictures = scanTarget === "image" ? [new Uint8Array(await content.arrayBuffer())] : collected;
 	try {
 		await screenStoredImages(pictures);
@@ -489,6 +533,7 @@ async function screenUpload(owner: Owner, relativePath: string, content: Blob, o
 		);
 		throw new CsamMatchError();
 	}
+	if (scanResult.status === "explicit") throw new ExplicitImageError();
 }
 
 /**
@@ -752,12 +797,12 @@ export async function wipeCustodialFiles(
 	// The key goes before any object: from here a sealed file left behind by a failed delete,
 	// or in a backup, cannot be opened, and a turn still writing for this account is refused.
 	try {
-		await tombstoneOwnerKey(ownerGrant("users", userId), bucketKeys, timedLock(t, "tombstone"));
+		await tombstoneOwnerKey(ownerGrant("users", userId), bucketKeys, timedLock(t, "tombstone"), databasePublicKeys);
 		// The conversation-history key too, so no turn seals to a deleted account's recipient.
 		// "Forget everything" keeps the account, so its slot is emptied rather than closed, and the person
 		// can enroll a new history key once this returns.
 		const wipeHistoryKey = opts.keepAccount ? resetHistoryKey : tombstoneHistoryKey;
-		await wipeHistoryKey(ownerGrant("users", userId), bucketKeys, timedLock(t, "historyKey"));
+		await wipeHistoryKey(ownerGrant("users", userId), bucketKeys, timedLock(t, "historyKey"), databasePublicKeys);
 	} catch (e) {
 		throw new CustodialWipeError(0, 0, e);
 	}
@@ -782,7 +827,7 @@ export async function wipeCustodialFiles(
 	if (opts.keepAccount) {
 		try {
 			const grant = ownerGrant("users", userId);
-			if (activeMasterKid()) await replaceOwnerKey(grant, bucketKeys, timedLock(t, "replace"));
+			if (activeMasterKid()) await replaceOwnerKey(grant, bucketKeys, timedLock(t, "replace"), databasePublicKeys);
 			else await clearOwnerKey(grant, async (keyPath) => (await custodialBackend()).delete(keyPath), timedLock(t, "replace"));
 		} catch (e) {
 			throw new CustodialWipeError(deleted, 0, e);
@@ -811,7 +856,7 @@ export async function countCustodialFilesForWipe(userId: string): Promise<number
  */
 export async function resetGuestHistoryKey(sessionId: string, timing: Record<string, number> = {}): Promise<void> {
 	if (!custodialStorageConfigured()) return;
-	await resetHistoryKey(ownerGrant("guests", sessionId), bucketKeys, timedLock(timing, "historyKey"));
+	await resetHistoryKey(ownerGrant("guests", sessionId), bucketKeys, timedLock(timing, "historyKey"), databasePublicKeys);
 }
 
 /** The advisory lock, recording into `t` how long `<label>LockWaitMs` it took to get (a database

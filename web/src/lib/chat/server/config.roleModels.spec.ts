@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ROLE_MODELS, roleModelSetting } from "../../../../config/inference";
+import { PICKER, pickerSites } from "../../../../config/picker";
 
 // a role's model is committed in config/inference.ts. config.ts snapshots the env at
 // import, so each case mocks it and imports a fresh copy.
@@ -55,5 +56,12 @@ describe("off Vercel the env var alone decides, so local dev and evals name thei
 	it("returns empty, not the committed model, when the env var is unset", async () => {
 		const config = await configWith({});
 		expect(config.TASK_MODEL).toBe("");
+	});
+});
+
+describe("the second-opinion seats name models every site's picker offers", () => {
+	it.each(pickerSites)("%s offers every panel, aggregator and second-opinion model", (site) => {
+		const seats = [...ROLE_MODELS.COMPARE_PANEL, ROLE_MODELS.AGGREGATOR_MODEL, ROLE_MODELS.SECOND_OPINION_MODEL];
+		expect(seats.filter((id) => !PICKER[site].includes(id))).toEqual([]);
 	});
 });

@@ -12,6 +12,9 @@ import { member } from "$lib/chat/server/db/schema";
 import { getWorkspaceUsage } from "$lib/chat/server/workspaceUsage";
 import { shadowUserId } from "$lib/chat/server/auth";
 import { gatewaySpendByUser } from "$lib/chat/server/gatewaySpend";
+import { gatewayUserId } from "$lib/chat/server/gatewayFallbackGate";
+import { collections } from "$lib/chat/server/database";
+import { ObjectId } from "bson";
 
 export async function GET({ request, url }) {
 	const organizationId = url.searchParams.get("organizationId");
@@ -32,9 +35,13 @@ export async function GET({ request, url }) {
 	const memberIds = members.map((m) => m.userId);
 	const usage = await getWorkspaceUsage(memberIds, organizationId);
 	// What each member has spent this budget period, from the operator's gateway (gatewaySpend.ts). The
-	// gateway knows a person by their doc-store id; the page knows them by their account id.
+	// gateway knows a person by their doc-store id, or by their Open WebUI user id for an account imported
+	// from Open WebUI (gatewayUserId); the page knows them by their account id.
 	const docStoreIds = await Promise.all(memberIds.map(shadowUserId));
-	const spend = await gatewaySpendByUser(docStoreIds);
-	const perMember = usage.perMember.map((u, i) => ({ ...u, spend: spend.get(docStoreIds[i]) ?? null }));
+	const gatewayIds = await Promise.all(
+		docStoreIds.map(async (id) => gatewayUserId(await collections.users.findOne({ _id: new ObjectId(id) })) ?? id)
+	);
+	const spend = await gatewaySpendByUser(gatewayIds);
+	const perMember = usage.perMember.map((u, i) => ({ ...u, spend: spend.get(gatewayIds[i]) ?? null }));
 	return json({ ...usage, perMember });
 }

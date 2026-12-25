@@ -191,9 +191,11 @@ export const hfBucketBackend: CustodialBackend = {
 
 // ── s3 ─────────────────────────────────────────────────────────────────────────────────────────────
 
-/** True for the SDK's answer to a missing object: NoSuchKey on GET, NotFound (a bare 404) on HEAD. */
+/** True for the SDK's answer to a missing object: NoSuchKey on GET, NotFound (a bare 404) on HEAD. A missing
+ *  bucket is a 404 too, but says nothing about the object, so it is an error. */
 function isMissingS3Object(e: unknown): boolean {
 	const err = e as { name?: string; $metadata?: { httpStatusCode?: number } } | null;
+	if (err?.name === "NoSuchBucket") return false;
 	return err?.name === "NoSuchKey" || err?.name === "NotFound" || err?.$metadata?.httpStatusCode === 404;
 }
 

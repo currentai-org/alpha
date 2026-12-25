@@ -19,7 +19,7 @@ const HOUR = 60 * 60_000;
 const inserted: string[] = [];
 
 /** A fail-closed child-safety row (label = the fallback "child_safety"), probe-marked or not. */
-async function insertDecline(opts: { probe?: string; userId?: string; kind?: "child_safety" | "content_policy" }) {
+async function insertDecline(opts: { probe?: string; userId?: string; kind?: "child_safety" | "content_policy" | "screen_unfinished" }) {
 	const id = newId();
 	const kind = opts.kind ?? "child_safety";
 	await getDb()
@@ -27,7 +27,7 @@ async function insertDecline(opts: { probe?: string; userId?: string; kind?: "ch
 		.values({
 			id,
 			kind,
-			label: kind === "child_safety" ? "child_safety" : "harmful",
+			label: kind === "child_safety" ? "child_safety" : kind === "screen_unfinished" ? null : "harmful",
 			userId: opts.userId ?? `cur4721-${crypto.randomUUID()}`,
 			probe: opts.probe ?? null,
 		});
@@ -76,5 +76,26 @@ describe.sequential("listDeclines: /admin/safety lists visitors' declines, not p
 		const ids = (await listDeclines()).map((r) => r.id);
 		expect(ids).not.toContain(probeRow);
 		expect(ids).toContain(visitorRow);
+	});
+});
+
+describe.sequential("a check that could not finish is recorded as screen_unfinished, not as child safety", () => {
+	it("records an unfinished decline as screen_unfinished and a real one under its own kind", async () => {
+		const { declineKind } = await import("$lib/chat/server/db/safetyEvents");
+		expect(declineKind({ kind: "child_safety", unscreened: true })).toBe("screen_unfinished");
+		expect(declineKind({ kind: "child_safety" })).toBe("child_safety");
+		expect(declineKind({ kind: "content_policy" })).toBe("content_policy");
+	});
+
+	it("still counts a screen_unfinished row in the fail-closed alert", async () => {
+		const before = await countFailClosedChildDeclines(HOUR);
+		await insertDecline({ kind: "screen_unfinished" });
+		expect(await countFailClosedChildDeclines(HOUR)).toBe(before + 1);
+	});
+
+	it("does not hold an account whose only decline is screen_unfinished", async () => {
+		const userId = `cur5783-${crypto.randomUUID()}`;
+		await insertDecline({ kind: "screen_unfinished", userId });
+		expect(await accountDeclinedSince(userId, new Date(Date.now() - HOUR))).toBe(false);
 	});
 });

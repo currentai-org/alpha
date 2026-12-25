@@ -50,6 +50,13 @@ describe("conversation page load when the chat can't be opened", () => {
 		expect(isRedirect(thrown) && thrown.location).toMatch(/\/\?unavailable=1$/);
 	});
 
+	it("sends an id no URL can carry to the chat home with the unavailable note, and asks the API nothing", async () => {
+		const fetch = answering(200);
+		const thrown = await opening("..", fetch);
+		expect(isRedirect(thrown) && thrown.location).toMatch(/\/\?unavailable=1$/);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
 	it("in the browser, sets the unavailable note and redirects to the chat home for a 400", async () => {
 		env.browser = true;
 		vi.stubGlobal("window", { location: { origin: "http://localhost:5173" } });

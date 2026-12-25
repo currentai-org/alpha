@@ -105,6 +105,8 @@ export async function cleanupTestData() {
 	// why — deliberately the app layer's job, not the DB's). `user` cascades to session/account.
 	// `verification` has no userId FK at all (keyed by `identifier`), so it needs its own delete.
 	await db.delete(authSchema.passkey);
+	// Holds which account signed in first; cleared so the next test's first sign-up is the first again.
+	await db.delete(authSchema.firstSignIn);
 	await db.delete(authSchema.user);
 	await db.delete(authSchema.verification);
 	await collections.conversations.deleteMany({});

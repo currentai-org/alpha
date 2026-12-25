@@ -48,9 +48,10 @@ grep -qx 'DATASETTE_MCP_URL=http://datasette:8001/-/mcp' .env || fail "setup.sh 
 [ -d data ] || fail "setup.sh with data=local did not make ./data"
 echo "setup.sh wrote: $(grep -E '^(COMPOSE_PROFILES|DATASETTE_MCP_URL)=' .env | tr '\n' ' ')" | tee -a "$summary"
 
-# The chat model becomes aimock; everything else is what setup.sh wrote.
+# The chat model becomes aimock, and Mailpit the mailer, since the spec signs in by email code; everything else
+# is what setup.sh wrote.
 sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' .env
-export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml"
+export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml:$PWD/../.github/selfhost-mailpit.compose.yaml"
 
 # The README's block, as written: the lines between its markers, without the fences.
 awk '/<!-- data-recipe:end -->/{on=0} on && !/^```/{print} /<!-- data-recipe:start -->/{on=1}' README.md > "$recipe"

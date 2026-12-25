@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Decrypter, Encrypter, generateHybridIdentity, generateX25519Identity, identityToRecipient } from "age-encryption";
 import { KEY_TOMBSTONE, ownerGrant } from "$lib/chat/server/storage/custodialCrypto";
 import { readHistoryRecipient, resetHistoryKey, tombstoneHistoryKey } from "$lib/chat/server/storage/historyKey";
+import { databasePublicKeys } from "$lib/chat/server/storage/publicKeyRecords";
 
 // GET/PUT /chat/api/v2/keys/history. The contract that matters most: a caller only ever
 // reaches their OWN history key, whatever the request says, because the owner comes from the session.
@@ -26,6 +27,10 @@ vi.mock("$lib/chat/server/storage/custodialStorageGate", () => ({
 	custodialStorageForGuestsEnabled: () => storage.guests(),
 }));
 const lockNames = vi.hoisted(() => [] as string[]);
+vi.mock("$lib/chat/server/storage/publicKeyRecords", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$lib/chat/server/storage/publicKeyRecords")>()),
+	databasePublicKeys: (await import("$lib/chat/server/storage/testPublicKeys")).mapPublicKeys(),
+}));
 vi.mock("$lib/chat/server/db/advisoryLock", () => ({
 	withAdvisoryLock: <T>(name: string, fn: () => Promise<T>) => {
 		lockNames.push(name);
@@ -47,7 +52,7 @@ vi.mock("$lib/chat/server/db/eventWindow", () => {
 
 // The opt-in seal of an account's existing chats, stood in for so these tests need no database.
 const sealing = vi.hoisted(() => ({ on: vi.fn(() => true), sealOwnerHistory: vi.fn(async (_userId: string) => ({ sealed: { conversations: 0, messages: 0 }, changedMeanwhile: 0 })) }));
-vi.mock("$lib/chat/server/chat/sealedTurn", () => ({ conversationSealWritesOn: () => sealing.on() }));
+vi.mock("$lib/chat/server/chat/sealedTurn", () => ({ historySealingReady: () => sealing.on() }));
 vi.mock("$lib/chat/server/chat/sealBackfill", () => ({ sealOwnerHistory: (id: string) => sealing.sealOwnerHistory(id) }));
 
 import { GET, PUT } from "./+server";
@@ -272,7 +277,7 @@ describe("history key route after a wipe", () => {
 		const before = [...store.keys()].filter((p) => p.includes(ALICE) && p.includes(".history."));
 		// Two generations, the list, the current wrap and the recipient.
 		expect(before).toHaveLength(5);
-		await tombstoneHistoryKey(ownerGrant("users", ALICE), bucket, lock);
+		await tombstoneHistoryKey(ownerGrant("users", ALICE), bucket, lock, databasePublicKeys);
 		const paths = [...store.keys()].filter((p) => p.includes(ALICE) && p.includes(".history."));
 		expect(paths.sort()).toEqual([...before, `_keys/user/${ALICE}.history.age.prev`].sort());
 		for (const p of paths) expect(new TextDecoder().decode(store.get(p)), p).toBe(KEY_TOMBSTONE);
@@ -283,7 +288,7 @@ describe("history key route after a wipe", () => {
 	});
 
 	it("account deletion closes the slot for an owner who never enrolled, so a later PUT is refused too", async () => {
-		await tombstoneHistoryKey(ownerGrant("users", BOB), bucket, lock);
+		await tombstoneHistoryKey(ownerGrant("users", BOB), bucket, lock, databasePublicKeys);
 		await expect(put(asUser(BOB), await wrapFor())).rejects.toMatchObject({ status: 410 });
 	});
 
@@ -292,7 +297,7 @@ describe("history key route after a wipe", () => {
 		await put(asUser(ALICE), first);
 		const wrapPath = `_keys/user/${ALICE}.history.age`;
 		const oldWrap = store.get(wrapPath)!;
-		await resetHistoryKey(ownerGrant("users", ALICE), bucket, lock);
+		await resetHistoryKey(ownerGrant("users", ALICE), bucket, lock, databasePublicKeys);
 		expect(Buffer.compare(Buffer.from(store.get(wrapPath)!), Buffer.from(oldWrap))).not.toBe(0);
 		// No object anywhere still holds the old wrap, generations included.
 		for (const [p, bytes] of store) expect(Buffer.compare(Buffer.from(bytes), Buffer.from(oldWrap)), p).not.toBe(0);
@@ -426,13 +431,19 @@ describe("history key route: turning encryption on seals the account's existing 
 		expect(logged).toHaveBeenCalledWith(expect.objectContaining({ event: "history-key-opt-in-seal-failed" }), expect.any(String));
 	});
 
-	it("seals nothing for a guest's device key, or where this deployment does not seal", async () => {
+	it("seals nothing for a guest's device key", async () => {
 		storage.guests.mockReturnValue(true);
 		expect((await put(asGuest("some-guest"), await wrapFor())).status).toBe(201);
-		sealing.on.mockReturnValue(false);
-		const bob = await put(asUser(BOB), await wrapFor());
-		expect(bob.status).toBe(201);
-		expect(await bob.json()).toMatchObject({ existingChats: "not_sealed" });
 		expect(sealing.sealOwnerHistory).not.toHaveBeenCalled();
+	});
+
+	it("where new chats are not sealed, refuses a first key with 503 and keeps none, and still takes a rewrap of a key already kept", async () => {
+		const alice = await wrapFor();
+		expect((await put(asUser(ALICE), alice)).status).toBe(201);
+		sealing.on.mockReturnValue(false);
+		await expect(put(asUser(BOB), await wrapFor())).rejects.toMatchObject({ status: 503 });
+		await expect(get(asUser(BOB))).rejects.toMatchObject({ status: 404 });
+		const { hash } = await served(asUser(ALICE));
+		expect((await put(asUser(ALICE), { ...(await wrapFor()), recipient: alice.recipient, replaces: hash })).status).toBe(200);
 	});
 });

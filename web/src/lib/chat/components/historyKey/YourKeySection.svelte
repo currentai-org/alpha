@@ -5,6 +5,8 @@
   person's history key by the labels kept inside it, adds a recovery key or a passkey, removes one
   (never the last), and forgets this browser's device key. Every change is a rewrap from this browser,
   so the section needs the key unlocked here first; a locked browser is offered the unlock prompt.
+  `creatable` is whether new chats are sealed here: without it an account with no key sees no section, and
+  one with a key is told its new chats are not encrypted.
 -->
 <script lang="ts">
 	import { brandOf } from '$lib/chat/brand';
@@ -36,7 +38,7 @@
 	import { historyKeyring } from '$lib/chat/crypto/historyKeyring.svelte';
 	import { newPasskeyLabel, newRecoveryKeyLabel, thisDeviceLabel } from './historyKeyLabels';
 
-	let { userId }: { userId: string } = $props();
+	let { userId, creatable }: { userId: string; creatable: boolean } = $props();
 
 	const api = historyKeyApi();
 	const owner = $derived(historyKeyOwner(userId));
@@ -149,6 +151,7 @@
 	}
 </script>
 
+{#if creatable || (keyState && keyState.kind !== 'none')}
 <section class="flex flex-col gap-2" data-testid="history-key-section">
 	<h3 class="type-caption text-fg-2 uppercase">Your key</h3>
 	<Surface level="2" border="auto">
@@ -194,9 +197,17 @@
 					{/if}
 				</p>
 			{/if}
+			{#if !creatable}
+				<p
+					class="border-b border-line-surface px-3 py-3 type-caption text-fg-1"
+					data-testid="history-key-not-sealing"
+				>
+					New chats aren't being encrypted right now. Chats that were encrypted stay that way.
+				</p>
+			{/if}
 			<p class="border-b border-line-surface px-3 py-3 type-caption text-fg-3">
-				These open your chat history. {brandOf(page.data).product} can't open it without one of them. If you lose all of
-				them, your history is lost.
+				These open your encrypted chats. {brandOf(page.data).product} can't open them without one of these. If you lose all of
+				them, those chats are lost.
 			</p>
 			{#each ways as r (wayId(r))}
 				{@const mine = unlocked !== null && isThisBrowser(r, unlocked.deviceRecipient)}
@@ -249,6 +260,7 @@
 		{/if}
 	</Surface>
 </section>
+{/if}
 
 {#if addingRecovery}
 	<Dialog.Root

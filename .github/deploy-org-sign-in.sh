@@ -67,7 +67,8 @@ fail() { echo "ORG SIGN-IN FAIL: $*" >&2; exit 1; }
 mapfile -t stack < <(docker compose config --services | grep -vx idp)
 docker compose up -d --wait --wait-timeout 600 "${stack[@]}"
 curl -fsS "$app/login" -o "$work/login.html" || fail "the sign-in page did not load"
-docker compose logs --no-color web | grep -q 'Discovery fetch failed for "org-oidc"' \
+# Read whole first: compose exits 255 when grep closes the pipe at its match, which pipefail reads as no match.
+grep -q 'Discovery fetch failed for "org-oidc"' <<< "$(docker compose logs --no-color web)" \
 	|| fail "web's discovery of the provider did not fail, so this run did not start web before its issuer"
 grep -q 'Org Check Login' "$work/login.html" || fail "with the provider down, the sign-in page shows no 'Org Check Login' button"
 echo "ok   web started with the provider down, and the sign-in page still shows the 'Org Check Login' button"

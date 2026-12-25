@@ -22,6 +22,12 @@ export const SAFETY_RECORD_RETENTION_DAYS = 60;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * The "Get involved" form's per-IP daily cap window (api/contribute). Past it a contribution row's
+ * ipHash counts nothing, so the daily sweep in db/cleanup.ts clears it.
+ */
+export const CONTRIBUTION_CAP_WINDOW_MS = DAY_MS;
+
 /** Where someone who wants to keep their history goes to run their own Alpha: the public MIT source. */
 export const SELF_HOST_URL = "https://github.com/currentai-org/alpha";
 

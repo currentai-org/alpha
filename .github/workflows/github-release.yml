@@ -1,10 +1,12 @@
 name: GitHub release
 
-# On a release tag, publishes the tag's GitHub release with its CHANGELOG.md section as the notes
+# On a release tag, writes the tag's GitHub release as a draft with its CHANGELOG.md section as the notes
 # (.github/release-notes.sh), marked a pre-release when the version has a pre-release part. Self-hosters read
 # the releases page first, and release-please, which would otherwise write it, runs only with the release app
 # configured (release.yml), so a release cut through a version-bump pull request and a tag needs this.
-# A tag whose release already exists is left alone. A tag with no CHANGELOG.md section fails red.
+# image.yml publishes the draft once it has tagged and signed the tag's image, so a release whose image never
+# published stays a draft, out of the releases page and the API's release list. A draft release-please wrote
+# gets this run's assets; a published release is left alone. A tag with no CHANGELOG.md section fails red.
 #
 # The release carries the tag's source tarball, an SPDX SBOM of that source, SHA256SUMS over both, and
 # SHA256SUMS.sigstore.json: a keyless cosign signature of SHA256SUMS made with this run's identity, the same
@@ -22,7 +24,7 @@ permissions: {}
 
 jobs:
   release:
-    name: publish the tag's GitHub release
+    name: write the tag's GitHub release as a draft
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -39,10 +41,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "::notice title=GitHub release::$TAG already has a release; left as it is."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
+          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) || draft=none
+          case "$draft" in
+          false)
+            echo "::notice title=GitHub release::$TAG already has a published release; left as it is."
+            echo "skip=true" >> "$GITHUB_OUTPUT" ;;
+          true) echo "draft=true" >> "$GITHUB_OUTPUT" ;;
+          esac
 
       - name: Source tarball
         if: steps.existing.outputs.skip != 'true'
@@ -81,18 +86,23 @@ jobs:
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
           sha256sum -c SHA256SUMS
 
-      - name: Publish the release from CHANGELOG.md
+      - name: Write the draft release from CHANGELOG.md
         if: steps.existing.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          DRAFT_EXISTS: ${{ steps.existing.outputs.draft }}
         run: |
           set -euo pipefail
           version=${TAG#v}
           .github/release-notes.sh "$version" > "$RUNNER_TEMP/notes.md"
-          pre=()
-          case "$version" in *-*) pre=(--prerelease) ;; esac
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${pre[@]}" --title "$TAG" \
-            --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/assets/*
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease \
-            --jq '"published \(.url) (pre-release: \(.isPrerelease))"' | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$DRAFT_EXISTS" = true ]; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP"/assets/*
+          else
+            pre=()
+            case "$version" in *-*) pre=(--prerelease) ;; esac
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft "${pre[@]}" --title "$TAG" \
+              --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/assets/*
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
+            --jq '"wrote \(env.TAG) (draft: \(.isDraft), pre-release: \(.isPrerelease)); image.yml publishes it"' | tee -a "$GITHUB_STEP_SUMMARY"

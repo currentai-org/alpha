@@ -28,7 +28,9 @@ import csv
 import io
 import json
 import os
-import zipfile
+import subprocess
+import sys
+import threading
 from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Literal
@@ -57,12 +59,16 @@ from sandbox_backend import (  # noqa: F401  (sandbox_env re-exported)
 # asks more than the maximum gets the maximum, so the caller chooses within a bound only the operator sets.
 RUN_TIMEOUT_SECS = float(os.environ.get("AGENT_SANDBOX_MCP_TIMEOUT_SECS", "7"))
 RUN_TIMEOUT_MAX_SECS = float(os.environ.get("AGENT_SANDBOX_MCP_TIMEOUT_MAX_SECS", "120"))
-# Chat caps a tool result at 8,000 characters; the rest of the reply is the exit line and the file list.
+# Chat cuts a tool result at 8,000 characters, counted as JavaScript does (serversKit.ts, MAX_RESULT_CHARS), and its cut
+# drops the end. So a run's whole reply stays within that, and only this file decides what the model misses.
+REPLY_MAX_CHARS = 8000
 OUTPUT_MAX_CHARS = 6000
+STDERR_MAX_CHARS = 2000
+AFTER_MAX_CHARS = 3000  # what follows the output: the new files and the notes about tables
 READ_MAX_BYTES = 200_000
 WRITE_MAX_BYTES = 2_000_000
 # Formats that are not text, so a write_file call naming one stores text no spreadsheet, word processor or PDF
-# reader opens. Each maps to the guest library that makes it (sandbox/deploy/e2b-template/guest-libraries.txt).
+# reader opens. Each maps to the guest library that makes it (sandbox/deploy/e2b-template/guest-libraries.in).
 BINARY_DOCUMENTS = {
     ".xlsx": "openpyxl", ".xlsm": "openpyxl", ".xls": "openpyxl (as .xlsx)",
     ".docx": "python-docx", ".doc": "python-docx (as .docx)",
@@ -73,6 +79,11 @@ BINARY_DOCUMENTS = {
 # two-decimal number format, so float error such as 259.906 or 87.09999999999999 never reaches the person.
 TABLE_FORMATS = (".xlsx", ".csv")
 TABLE_MAX_CELLS = 200_000
+# xlsx_read.py reads a workbook in a process with its own memory and CPU limits. Two at a time, so together they stay
+# under the service's own memory limit; this many seconds is the longest one may take, waiting on a busy machine.
+XLSX_READER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "xlsx_read.py")
+XLSX_READ_SECS = 40
+_XLSX_READS = threading.BoundedSemaphore(2)
 MONEY_FORMAT = "#,##0.00"
 CENT = Decimal("0.01")
 # write_table keeps each table's columns and totals here, beside the table, so a later run_code or run_command that
@@ -218,24 +229,25 @@ class NotPlainTable(SandboxRefused):
     through table_bytes would lose."""
 
 
-def workbook_extras(data: bytes) -> list[str]:
-    """What a workbook holds beyond one sheet of plain cells. openpyxl reads no chart back and a formula's value
-    only from a cache it never writes itself, so these are found in the file, not through a load."""
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        names = z.namelist()
-    extras = []
-    if sum(n.startswith("xl/worksheets/sheet") or n.startswith("xl/chartsheets/sheet") for n in names) > 1:
-        extras.append("more than one sheet")
-    if any(n.startswith(("xl/charts/", "xl/media/", "xl/pivotTables/"))
-           or (n.startswith("xl/drawings/") and not n.endswith(".vml")) for n in names):
-        extras.append("charts or pictures")
-    # A cell comment is an xl/comments part plus a .vml drawing under xl/drawings/; table_bytes writes neither back.
-    if any(n.startswith("xl/comments") for n in names):
-        extras.append("cell comments")
-    ws = openpyxl.load_workbook(io.BytesIO(data), read_only=True).worksheets[0]
-    if any(isinstance(v, str) and v.startswith("=") for r in ws.iter_rows(values_only=True) for v in r):
-        extras.append("formulas")
-    return extras
+def _read_xlsx(path: str, data: bytes) -> list[list]:
+    """The first worksheet's rows that hold anything, read by xlsx_read.py."""
+    # openpyxl imports numpy, whose OpenBLAS kills a process it can't start a thread per core in.
+    env = {"LANG": "C.UTF-8", "OPENBLAS_NUM_THREADS": "1"}
+    with _XLSX_READS:
+        try:
+            done = subprocess.run([sys.executable, "-I", XLSX_READER], input=data, capture_output=True,
+                                  env=env, timeout=XLSX_READ_SECS, check=False)
+        except subprocess.TimeoutExpired:
+            raise SandboxRefused(f"{path} could not be read as a table: it takes too long to open") from None
+    try:
+        reply = json.loads(done.stdout)
+    except ValueError:  # killed at a limit, or out of memory before it could say so
+        raise SandboxRefused(f"{path} could not be read as a table: it takes too much time or memory to open") from None
+    if "refused" in reply:
+        raise SandboxRefused(f"{path} could not be read as a table: {reply['refused']}")
+    if reply["extras"]:
+        raise NotPlainTable(f"{path} has {' and '.join(reply['extras'])}, which saving it as a table would lose")
+    return reply["rows"]
 
 
 def table_from_bytes(path: str, data: bytes) -> tuple[list[str], list[list[Cell]]]:
@@ -245,20 +257,12 @@ def table_from_bytes(path: str, data: bytes) -> tuple[list[str], list[list[Cell]
     if ext not in TABLE_FORMATS:
         raise SandboxRefused(f"{path}: a table is read from .xlsx or .csv")
     if ext == ".xlsx":
+        raw = _read_xlsx(path, data)
+    else:
         try:
-            extras = workbook_extras(data)
+            raw = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
         except Exception as e:  # noqa: BLE001 — any unreadable file is the same answer to the model
             raise SandboxRefused(f"{path} could not be read as a table ({type(e).__name__})") from None
-        if extras:
-            raise NotPlainTable(f"{path} has {' and '.join(extras)}, which saving it as a table would lose")
-    try:
-        if ext == ".csv":
-            raw: list[list] = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
-        else:
-            ws = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True).worksheets[0]
-            raw = [list(r) for r in ws.iter_rows(values_only=True)]
-    except Exception as e:  # noqa: BLE001 — any unreadable file is the same answer to the model
-        raise SandboxRefused(f"{path} could not be read as a table ({type(e).__name__})") from None
     raw = [r for r in raw if any(v is not None and str(v).strip() for v in r)]
     if not raw:
         raise SandboxRefused(f"{path} has no header row")
@@ -308,10 +312,36 @@ def confine(work: str, rel: str):
         raise SandboxRefused(str(e)) from None
 
 
-def _clip(text: str, limit: int = OUTPUT_MAX_CHARS) -> str:
-    if len(text) <= limit:
+def _size(text: str) -> int:
+    """The length of `text` in JavaScript's characters, where an emoji is two."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _clip(text: str, limit: int = OUTPUT_MAX_CHARS, *, keep_end: bool = True) -> str:
+    """`text` within `limit` by `_size`: its start and its end, with the number of characters missing between them. A
+    run's last line often says whether it worked. `keep_end=False` is for text that is itself only a start, whose last
+    characters are not the real end."""
+    if _size(text) <= limit:
         return text
-    return text[:limit] + f"\n… [{len(text) - limit} more characters cut]"
+    units = text.encode("utf-16-le", "surrogatepass")
+    room = limit - 100  # for the line that says what is missing
+    end_room = room // 2 if keep_end else 0
+    # "ignore" drops half an emoji at either edge of the cut.
+    start = units[: 2 * (room - end_room)].decode("utf-16-le", "ignore")
+    end = units[len(units) - 2 * end_room:].decode("utf-16-le", "ignore")
+    missing = len(text) - len(start) - len(end)
+    if not keep_end:
+        return f"{start}\n… [{missing} more characters cut]"
+    return f"{start}\n… [{missing} more characters cut here; the end of the output follows]\n{end}"
+
+
+def _run_reply(first: str, stdout: str, stderr: str, after: list[str], *, keep_end: bool = True) -> str:
+    """What a run answers, within REPLY_MAX_CHARS: its first line, both streams, then the files and notes."""
+    last = _clip("\n".join(after), AFTER_MAX_CHARS, keep_end=False)
+    err = _clip(stderr, STDERR_MAX_CHARS, keep_end=keep_end)
+    room = REPLY_MAX_CHARS - _size(first) - _size(err) - _size(last) - 30  # 30 for the labels and line breaks
+    out = _clip(stdout, min(OUTPUT_MAX_CHARS, room), keep_end=keep_end)
+    return "\n".join(part for part in (first, out and f"stdout:\n{out}", err and f"stderr:\n{err}", last) if part)
 
 
 def run_timeout(asked: str | None) -> float:
@@ -358,7 +388,7 @@ def files_lifetime(idle_secs: int, backend_name: str) -> str:
     span = f"{hours:g} hour{'' if hours == 1 else 's'}" if idle_secs >= 3600 else f"{max(1, idle_secs // 60)} minutes"
     note = f"Files you write stay until this conversation has gone {span} unused"
     if backend_name == "docker":
-        note += ", or the machine running the sandbox restarts"
+        note += ", or the machine running the sandbox restarts or needs the room for another conversation"
     return note + "."
 
 
@@ -479,6 +509,12 @@ def build_sandbox_server(
         if res.timed_out:
             log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="timeout", ms=res.ms)
             return f"Stopped after {timeout:g} s without finishing.{_background_hint(backend.name)}\n{_clip(res.stdout)}"
+        if res.cut:
+            log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="output_limit", ms=res.ms)
+            return _run_reply(
+                "Stopped before it finished: it printed more than the sandbox's output limit, so only the start is below."
+                " Print less, or send the output to a file and read the part you need.",
+                res.stdout, res.stderr, [], keep_end=False)
         log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="exit", code=res.code, ms=res.ms)
         written = [(rel, size) for rel, size in _files(backend, h, 501) if (rel, size) not in before]
         changed = [rel for rel, _ in written]
@@ -487,15 +523,8 @@ def build_sandbox_server(
         # Sizes read after the tables are saved again, so the list names what the person will get.
         sizes = dict(_files(backend, h, 501))
         new = [f"{rel} ({sizes.get(rel, size)} bytes)" for rel, size in written]
-        parts = [f"exit code {res.code} ({res.ms} ms)"]
-        if res.stdout:
-            parts.append("stdout:\n" + _clip(res.stdout))
-        if res.stderr:
-            parts.append("stderr:\n" + _clip(res.stderr, 2000))
-        if new:
-            parts.append("new files: " + ", ".join(new[:20]))
-        parts.extend(notes)
-        return "\n".join(parts)
+        files = ["new files: " + ", ".join(new[:20])] if new else []
+        return _run_reply(f"exit code {res.code} ({res.ms} ms)", res.stdout, res.stderr, files + notes)
 
     @server.tool(
         description="Run Python 3 code in this conversation's workspace and return what it printed. "
@@ -530,7 +559,8 @@ def build_sandbox_server(
             h = _existing(ctx)
             if h is None:
                 raise SandboxError("not a file")
-            return _clip(backend.read(h, path, READ_MAX_BYTES).decode("utf-8", "replace"))
+            # A file past READ_MAX_BYTES is read only to there, so the last characters may not be its end.
+            return _clip(backend.read(h, path, READ_MAX_BYTES).decode("utf-8", "replace"), keep_end=False)
         return await to_thread.run_sync(lambda: _refusing(go))
 
     @server.tool(

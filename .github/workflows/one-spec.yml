@@ -34,7 +34,8 @@ concurrency:
 jobs:
   run:
     name: One spec against a local copy of chat
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
@@ -80,7 +81,7 @@ jobs:
       - name: Install
         run: |
           pnpm install --frozen-lockfile
-          cd web && pnpm exec playwright install --with-deps chromium
+          cd web && sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
       # Listed under the environment mock-model-e2e.sh gives Playwright, so the count is what the run
       # below collects. Counted by file name, since the auth-setup dependency is listed whatever the filter.

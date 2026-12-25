@@ -1,4 +1,4 @@
-# Digest of the E2B template's build inputs, as last rebuilt on the hosts (scripts/e2b_template_lock.py).
-# Move it only after the E2B template has been rebuilt from these inputs: build-on-host.sh on the develop
-# host, and on production's before the change is promoted. Then `python scripts/e2b_template_lock.py --write`.
-inputs = 9b133e2f5f3f42e83ae92325fa7908685d6a3763b1ed98c6823430ac809fde99
+# Digest of the build inputs the E2B hosts' template must be rebuilt from (scripts/e2b_template_lock.py).
+# It moves in the PR that changes those inputs: `python scripts/e2b_template_lock.py --write`. It does not say that a
+# host was rebuilt. After the merge, rebuild both: deploy/aws/e2b/README.md, "Template builds from CI".
+inputs = b522b1e167379470581d067f8338e8199349310090395294df9ceb9f4465330f
