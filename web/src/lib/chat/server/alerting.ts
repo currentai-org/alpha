@@ -188,7 +188,7 @@ async function recordIncidentProbe(key: string, healthy: boolean, opts: ProbeOpt
 	if (post === "recover")
 		await postSlack(
 			key,
-			`🟢 ${alertSource()} — Model answers recovered: no model or turn alert has failed for 15 minutes.`
+			`🟢 ${alertSource()} — Model answers recovered: no model or turn alert has failed for at least 15 minutes.`
 		);
 }
 
