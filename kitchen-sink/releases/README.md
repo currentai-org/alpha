@@ -23,5 +23,6 @@ A draft may leave out a digest, a hash, a size or a licence date. Leave it out; 
 a release that lacks a block the profile deploys (dark blocks count), or whose total is not the sum of
 its parts.
 
-An image two blocks share is counted once. Alpha's own image and its database are not blocks, so they are
-not in the total.
+An image two blocks share is counted once, and both must give it the same size. The images the base stack
+always runs are not blocks, so they are not in the file or its total: Alpha's own, Postgres, and the
+watcher that restarts unhealthy services (deunhealth). A machine with no internet needs those too.

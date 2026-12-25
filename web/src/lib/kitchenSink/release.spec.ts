@@ -101,6 +101,20 @@ describe('checkRelease', () => {
 		]);
 	});
 
+	it('refuses two blocks that give one download different sizes', () => {
+		const r = good();
+		const other = {
+			version: '1',
+			license: mit,
+			images: [{ ...image(), bytes: { 'linux/amd64': 101, 'linux/arm64': 90 } }],
+			files: [{ ...file(), bytes: 6 }]
+		};
+		expect(check({ ...r, blocks: { ...r.blocks, 'a.y': other } })).toEqual([
+			'a.y: image example.org/x on linux/amd64: size is 101, but a.x gives the same download 100',
+			'a.y: file m.gguf: size is 6, but a.x gives the same download 5'
+		]);
+	});
+
 	it('refuses anything still listed as unknown', () => {
 		expect(check(withBlock({ unknown: ['the voices'] }))).toEqual([
 			'a.x: not known yet: the voices'

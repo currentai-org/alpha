@@ -130,6 +130,18 @@ export function checkRelease(
 		if (!licence.checked) errors.push(`${where}: no date for reading the ${licence.id} licence`);
 	};
 
+	// One digest or hash is one download, so every block that lists it must give it the same size.
+	const seen = new Map<string, { id: string; bytes: number }>();
+	const sameSize = (id: string, where: string, key: string, bytes: number | undefined) => {
+		if (bytes === undefined) return;
+		const first = seen.get(key);
+		if (!first) seen.set(key, { id, bytes });
+		else if (first.bytes !== bytes)
+			errors.push(
+				`${where}: size is ${bytes}, but ${first.id} gives the same download ${first.bytes}`
+			);
+	};
+
 	for (const [id, b] of Object.entries(release.blocks)) {
 		const manifest = manifests.get(id);
 		if (!manifest) errors.push(`${id}: no such block`);
@@ -152,12 +164,14 @@ export function checkRelease(
 			if (!i.digest) errors.push(`${where}: no digest`);
 			for (const p of PLATFORMS)
 				if (i.bytes[p] === undefined) errors.push(`${where}: no size for ${p}`);
+				else if (i.digest) sameSize(id, `${where} on ${p}`, `${i.digest} ${p}`, i.bytes[p]);
 			if (i.license) dated(where, i.license);
 		}
 		for (const f of b.files) {
 			const where = `${id}: file ${f.name}`;
 			if (!f.sha256) errors.push(`${where}: no hash`);
 			if (f.bytes === undefined) errors.push(`${where}: no size`);
+			if (f.sha256) sameSize(id, where, f.sha256, f.bytes);
 			if (f.license) dated(where, f.license);
 		}
 		for (const u of b.unknown ?? []) errors.push(`${id}: not known yet: ${u}`);

@@ -1,7 +1,10 @@
 # DRAFT. checkRelease (web/src/lib/kitchenSink/release.ts) refuses this file until every gap is filled.
-# What a machine downloads for profiles/local-inference-demo.yaml, beyond Alpha itself and its Postgres.
+# What a machine downloads for profiles/local-inference-demo.yaml, beyond the base stack.
+# Left out, because the base stack always runs them and no block owns them: Alpha's own image, Postgres
+# (postgres:17-alpine) and the watcher that restarts unhealthy services (qmcgaw/deunhealth, 3.3 MB on amd64).
+# An offline machine needs those too.
 # Read on 2026-12-25: image digests from the pins in selfhost/compose.yaml and deploy/compose.yaml, image
-# sizes from each registry's manifests, file hashes and sizes from Hugging Face. Nothing is guessed: what is
+# sizes and versions from each registry, file hashes and sizes from Hugging Face. Nothing is guessed: what is
 # not known is left out, or named under `unknown`. No licence has a `checked` date, because nobody has read one.
 release: "2027.01"
 status: draft
@@ -90,7 +93,7 @@ blocks:
         version: 3.5.0
         digest: sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d
         bytes: { linux/amd64: 11204391, linux/arm64: 10221773 }
-        license: { id: Apache-2.0 }
+        license: { id: MIT }
     files: []
 
   speech.tts:
@@ -116,11 +119,11 @@ blocks:
       - the address, hash, size and licence of inno_tuner/model.safetensors, which the server also fetches on its first start
 
   speech.asr:
-    version: v2.0.0
+    version: v2.0.1
     license: { id: MIT }
     images:
       - image: docker.io/onerahmet/openai-whisper-asr-webservice
-        version: v2.0.0
+        version: v2.0.1
         digest: sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b
         bytes: { linux/amd64: 852649375, linux/arm64: 584116438 }
     files:
