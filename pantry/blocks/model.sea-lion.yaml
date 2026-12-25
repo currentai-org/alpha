@@ -6,7 +6,7 @@ status: seed
 upstream:
   project: aisingapore/sea-lion
   url: https://huggingface.co/aisingapore
-  license: LicenseRef-NVIDIA-Open-Model-License
+  license: NOASSERTION
   license_checked: null
 alpha:
   flags: []
@@ -16,4 +16,4 @@ alpha:
   models: [aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B]
 requires: []
 ttl_days: 30
-notes: v4.8 is built on a Nemotron base, whose licence is not OSI-approved. Settle this before a release includes it.
+notes: Licence unsettled, so profiles keep this off. AI Singapore's card for v4.8 says MIT, but its NVIDIA Nemotron 3 Super base is under the NVIDIA Nemotron Open Model License, which is not OSI-approved. Settle this before a release includes it.
