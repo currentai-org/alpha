@@ -9,7 +9,3 @@ e2e/scenarios/reload-before-save.spec.ts › reloading before the question is sa
 
 # The welcome card paints before its fonts when the line is slow.
 e2e/scenarios/first-paint-fonts.spec.ts › the Welcome to Alpha card's first frame is already in its own fonts, even on a slow connection
-
-# The scenario's own set-up does not hold here: the window has no room to test, or the message is never redrawn.
-e2e/scenarios/photo-question.spec.ts › on a window with some centring room, less than the photo row needs › attaching a photo on the empty chat leaves the message box where it was, with the block pinned and the column scrolled @A6 @preview-only
-e2e/scenarios/photo-question.spec.ts › the sent photo stays on screen when the turn ends: drawn from the browser's own copy, never re-downloaded @A6 @preview-only
