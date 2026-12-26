@@ -119,7 +119,7 @@ test(
 		await journeyStep(page, 'C1', 8, async () => {
 			await link.click();
 			await expect(
-				page.getByText("That conversation couldn't be opened right now."),
+				page.getByRole('heading', { name: /That conversation couldn't be opened right now\./ }),
 				'a server error opening the chat said nothing, or dropped the visitor on an empty chat'
 			).toBeVisible({ timeout: 15_000 });
 			await expect(page, 'the link was dropped, so a reload cannot retry it').toHaveURL(

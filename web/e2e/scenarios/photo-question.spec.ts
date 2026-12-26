@@ -637,7 +637,8 @@ test(
 
 test(
 	"the sent photo stays on screen when the turn ends: drawn from the browser's own copy, never re-downloaded",
-	{ tag: ['@A6', '@preview-only'] },
+	// A mock's whole answer can land before this starts watching, and the reload it waits for with it.
+	{ tag: ['@A6', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		await openChat(page);
@@ -913,10 +914,10 @@ test(
 );
 
 test.describe('on a window with some centring room, less than the photo row needs', () => {
-	// The landing's free space is about the window height less 566 px (measured on preview),
-	// and the attachment row inside the composer adds 72 px, so the block pins only when that free space
-	// is under 72 px. 620 leaves about 54 px: some room, less than the row.
-	test.use({ viewport: { width: 1280, height: 620 } });
+	// The landing's free space is the window height less about 566 px on a preview and 616 px on a
+	// bare self-hosted install, and the attachment row inside the composer adds 72 px, so the block pins
+	// only when that free space is under 72 px. 630 leaves about 64 or 14 px: some room, less than the row.
+	test.use({ viewport: { width: 1280, height: 630 } });
 	test(
 		'attaching a photo on the empty chat leaves the message box where it was, with the block pinned and the column scrolled',
 		{ tag: ['@A6', '@preview-only'] },

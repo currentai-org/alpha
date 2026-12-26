@@ -9,6 +9,10 @@ Modified by Current AI from huggingface/chat-ui.
 	import ErrorCard from '$lib/components/error-card/error-card.svelte';
 </script>
 
+<svelte:head>
+	<title>{page.status} {page.error?.message}</title>
+</svelte:head>
+
 <ErrorCard />
 {#if page.status === 404}
 	<!-- A short, crawlable recovery path — not just a status code — so an agent
