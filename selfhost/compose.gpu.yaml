@@ -14,7 +14,7 @@
 # covered here and are untested.
 services:
   llama:
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:bd2da299042a1d169a7ca237a2a87b99473ee18829c44900518c62cdcde19772}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:c2a5213104868a3620e65d19d7610433783f59bdd08595425d9b7b3f47acf631}
     environment:
       LLAMA_ARG_N_GPU_LAYERS: ${LLAMA_ARG_N_GPU_LAYERS:-all}
     deploy:
@@ -26,7 +26,7 @@ services:
               capabilities: [gpu]
 
   shieldstral:
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:bd2da299042a1d169a7ca237a2a87b99473ee18829c44900518c62cdcde19772}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:c2a5213104868a3620e65d19d7610433783f59bdd08595425d9b7b3f47acf631}
     environment:
       LLAMA_ARG_N_GPU_LAYERS: ${LLAMA_ARG_N_GPU_LAYERS:-all}
     deploy:
@@ -38,7 +38,7 @@ services:
               capabilities: [gpu]
 
   qwen3guard:
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:bd2da299042a1d169a7ca237a2a87b99473ee18829c44900518c62cdcde19772}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:c2a5213104868a3620e65d19d7610433783f59bdd08595425d9b7b3f47acf631}
     environment:
       LLAMA_ARG_N_GPU_LAYERS: ${LLAMA_ARG_N_GPU_LAYERS:-all}
     deploy:
