@@ -7,10 +7,6 @@
 # After a reload before the question is saved, the answer reads "Stopped before any answer arrived".
 e2e/scenarios/reload-before-save.spec.ts › reloading before the question is saved still shows the question and its answer, with no second reload @C3 @preview-only
 
-# In a chat with sealed history, the finished answer never shows its buttons; the second needs a panel of models too.
-e2e/scenarios/history-sealed-stop-and-second-opinion.spec.ts › a sealed answer that finished before Stop is cut from the body the browser opened, and a forged body is refused @preview-only
-e2e/scenarios/history-sealed-stop-and-second-opinion.spec.ts › a second-opinion result is stored sealed @preview-only
-
 # The welcome card paints before its fonts when the line is slow.
 e2e/scenarios/first-paint-fonts.spec.ts › the Welcome to Alpha card's first frame is already in its own fonts, even on a slow connection
 
