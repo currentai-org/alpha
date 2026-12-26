@@ -161,6 +161,9 @@ check "a store holding CURRENTBOT_BRIEF_SWEEP_REPO writes it to the config" "$rc
 # Who gets the weekday brief, the table of who works on what, and the team map.
 secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_BRIEF_RECIPIENT CURRENTBOT_LANES_DB CURRENTBOT_TEAM_MAP"
 check "a store holding the brief's recipient, the lanes table and the team map writes all three to the config" "$rc $(grep -cxE 'CURRENTBOT_(BRIEF_RECIPIENT|LANES_DB|TEAM_MAP)=v' "$work/config")" "0 3"
+# The backup model, and the two names the replay needs for another model provider.
+secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_BACKUP_MODEL REPLAY_JUDGE_MODEL REPLAY_SEED_FIELD"
+check "a store holding the backup model and the replay's two model settings writes all three to the config" "$rc $(grep -cxE '(CURRENTBOT_BACKUP_MODEL|REPLAY_JUDGE_MODEL|REPLAY_SEED_FIELD)=v' "$work/config")" "0 3"
 secrets CONFIG_ERR="An error occurred (AccessDeniedException)"
 check "a config it cannot read writes nothing" "$rc $wrote" "1 "
 
