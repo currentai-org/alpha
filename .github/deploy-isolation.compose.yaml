@@ -1,0 +1,20 @@
+# CI only (.github/deploy-isolation.sh): deploy/compose.yaml with the echo model answering, and the database and
+# the sandbox service published on this machine's loopback, where the isolation spec reads them. A
+# self-hoster's `docker compose up` never reads this file.
+services:
+  echo:
+    image: ${ALPHA_IMAGE:?the image under test, which also has node for the echo model}
+    entrypoint: [node, /echo/isolation-echo-model.mjs]
+    environment:
+      ECHO_LEAK: ${ECHO_LEAK:-}
+    volumes: ["${GITHUB_WORKSPACE:-..}/.github/isolation-echo-model.mjs:/echo/isolation-echo-model.mjs:ro"]
+  web:
+    depends_on:
+      echo: { condition: service_started }
+    environment:
+      MODEL_ALLOWLIST: mistral-large-2610
+      TASK_MODEL: mistral-large-2610
+  db:
+    ports: ["127.0.0.1:5432:5432"]
+  agent:
+    ports: ["127.0.0.1:8731:8731"]

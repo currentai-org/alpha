@@ -390,7 +390,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read # isolation-fresh.sh lists no-replay-develop.yml's runs
+      actions: read # isolation-fresh.sh lists isolation-selfhost.yml's runs
     env:
       BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
     steps:

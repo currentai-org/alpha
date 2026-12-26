@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # release.yml's gate: may a release be tagged? Only when the newest finished run of the cross-conversation
-# isolation check (no-replay-develop.yml, titled "Isolation check on develop") passed within the last 7 days.
+# isolation check on main (isolation-selfhost.yml, titled "Isolation check on a self-host install") passed within
+# the last 7 days.
 # A failed run means a leak, or a check that never ran; either way nothing shows isolation holds. A cancelled
 # or skipped run checked nothing either way, so the gate reads past it to the run before.
 # Prints ok=true or ok=false for $GITHUB_OUTPUT, and the reason, naming the run it read, on stderr and in
@@ -13,22 +14,21 @@ say() {
 	echo "$1" >&2
 	echo "${1#::warning title=release held::}" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
-title="Isolation check on develop"
+title="Isolation check on a self-host install"
 if [ -n "${RUNS_JSON:-}" ]; then
 	runs=$(cat "$RUNS_JSON")
 else
-	# An isolation check is dispatched with grep @on-demand (it ran on a weekly schedule until that stopped). The workflow also
-	# runs after every develop deploy, so the newest 100 runs of every kind can hold no isolation check at all.
-	api="repos/$GITHUB_REPOSITORY/actions/workflows/no-replay-develop.yml/runs?status=completed&per_page=100"
+	# Scheduled and dispatched runs on main only: a run on another branch checked code that isn't being released.
+	api="repos/$GITHUB_REPOSITORY/actions/workflows/isolation-selfhost.yml/runs?branch=main&status=completed&per_page=100"
 	runs=$({ gh api "$api&event=workflow_dispatch" && gh api "$api&event=schedule"; } | jq -s '{workflow_runs: map(.workflow_runs[])}') || {
 		say "::warning title=release held::could not list the isolation runs"
 		echo ok=false
 		exit 0
 	}
 fi
-latest=$(jq -c --arg t "$title" '[.workflow_runs[] | select(.display_title == $t and .conclusion != "cancelled" and .conclusion != "skipped")] | sort_by(.created_at) | last // empty' <<< "$runs")
+latest=$(jq -c --arg t "$title" '[.workflow_runs[] | select(.display_title == $t and .head_branch == "main" and .conclusion != "cancelled" and .conclusion != "skipped")] | sort_by(.created_at) | last // empty' <<< "$runs")
 if [ -z "$latest" ]; then
-	say "::warning title=release held::no finished \"$title\" run yet; dispatch no-replay-develop.yml with grep @on-demand"
+	say "::warning title=release held::no finished \"$title\" run yet; dispatch isolation-selfhost.yml on main"
 	echo ok=false
 	exit 0
 fi
