@@ -29,7 +29,9 @@ jobs:
     permissions:
       contents: read
       actions: read # alert-on-change.sh reads earlier runs of this workflow
-      vulnerability-alerts: read # this repository's Dependabot alerts
+      # Lets the built-in token list this repository's Dependabot alerts:
+      # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions
+      vulnerability-alerts: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
