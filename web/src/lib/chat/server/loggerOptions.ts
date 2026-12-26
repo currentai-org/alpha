@@ -22,6 +22,7 @@
 import { createRequire } from "node:module";
 import type { LoggerOptions } from "pino";
 import { getRequestContext } from "$lib/chat/server/requestContext";
+import { maskLogins } from "$lib/chat/server/loginShapes";
 import { redactBareErrorMessage, redactLogObject, redactingErrSerializer } from "$lib/chat/server/logRedaction";
 
 export function buildLoggerOptions({
@@ -70,7 +71,11 @@ export function buildLoggerOptions({
 			log: redactLogObject,
 		},
 		serializers: { err: redactingErrSerializer, error: redactingErrSerializer },
-		hooks: { logMethod: redactBareErrorMessage },
+		hooks: {
+			logMethod: redactBareErrorMessage,
+			// The finished line, so a login is masked wherever it sits: a field, an error's own body, the message.
+			streamWrite: maskLogins,
+		},
 		// Request context, flattened to top-level snake_case keys so a query can say
 		// `where request_id == "…"` rather than reaching through a nested object. Absent keys are
 		// omitted rather than sent as null — a null would match `isnotnull()` filters.

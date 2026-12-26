@@ -332,6 +332,45 @@ export async function clearRateLimitTrip(key: string): Promise<void> {
 	}
 }
 
+/** One key for every shape, so a host that returns three kinds of login posts once. */
+const MODEL_LOGIN_KEY = "model:login-shape";
+
+/**
+ * A model host sent back something shaped like a login (modelLogins.ts). It posts on the first one, not
+ * after a run of failures: a single key in an answer is already the event. While it goes on it posts at
+ * most every REALERT_MS. There is no recovery line, because nothing here can tell that the cause is gone.
+ * It takes the shapes' names only, so the matched text cannot reach the alert. Best-effort, never throws.
+ */
+export async function recordModelLogin(shapes: readonly string[], host: string): Promise<void> {
+	try {
+		const due = await withAdvisoryLock(MODEL_LOGIN_KEY, async () => {
+			const [row] = await getDb().select().from(alertState).where(eq(alertState.key, MODEL_LOGIN_KEY));
+			const now = new Date();
+			const last = row?.lastFiredAt ?? null;
+			const post = !last || now.getTime() - last.getTime() >= REALERT_MS;
+			await upsert(MODEL_LOGIN_KEY, {
+				consecutiveFailures: post ? 1 : (row?.consecutiveFailures ?? 0) + 1,
+				firing: true,
+				lastFiredAt: post ? now : last,
+				updatedAt: now,
+			});
+			return post;
+		});
+		if (!due) return;
+		await postSlack(
+			MODEL_LOGIN_KEY,
+			`🔴 ${alertSource()} — the model host ${host} sent back text shaped like a login: ${shapes.join(", ")}. ` +
+				`Chat keeps running. Find the turn in the logs by '[model-login]' and its request_id, then ask whoever runs the host whether the login is real. ` +
+				`A model asked to write a sample key can also set this off.`
+		);
+	} catch (e) {
+		logger.warn(
+			{ err: e instanceof Error ? e.message : String(e) },
+			"[alert] recordModelLogin failed (swallowed — alerting is best-effort)"
+		);
+	}
+}
+
 /**
  * A CSAM hash match, one alert per occurrence — deliberately NOT routed through
  * recordRateLimitTrip's debounce (repeated identical alerts are the correct behavior here; the

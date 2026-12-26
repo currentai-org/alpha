@@ -75,6 +75,7 @@ import { runTurnLoop } from "$lib/chat/server/loop/runTurnLoop";
 import type { InlineToolParameters } from "./inlineToolReference";
 import { HEDGE_TOOL_ROUNDS_FLAG } from "../failover";
 import { GATEWAY_ERROR_CODE_HEADER } from "../retryPolicy";
+import { watchForLogins } from "$lib/chat/server/modelLogins";
 import { upstreamFetch } from "../../upstreamFetch";
 import { backendForDeployment } from "./gatewayDeployments";
 import {
@@ -296,8 +297,8 @@ export async function endpointOai(
 
 	// A user's own local endpoint goes through the private-address guard; every other lane is ours and
 	// reaches its configured host directly, keeping its connection to the router open
-	// between calls (upstreamFetch.ts).
-	const baseFetch = routerProvider === "local" ? localEndpointFetch : upstreamFetch;
+	// between calls (upstreamFetch.ts), with what it sends back checked for logins (modelLogins.ts).
+	const baseFetch = routerProvider === "local" ? localEndpointFetch : watchForLogins(upstreamFetch);
 
 	// Custom fetch wrapper to capture response headers for router metadata.
 	//

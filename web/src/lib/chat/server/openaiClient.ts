@@ -1,6 +1,7 @@
 import type { ClientOptions } from "openai";
 import type OpenAI from "openai";
 import { config } from "$lib/chat/server/config";
+import { watchForLogins } from "$lib/chat/server/modelLogins";
 import { upstreamFetch } from "$lib/chat/server/upstreamFetch";
 
 /**
@@ -40,7 +41,7 @@ export async function createOpenAIClient(
 	const { OpenAI } = await import("openai");
 	return new OpenAI({
 		...opts,
-		fetch: opts.fetch ?? upstreamFetch,
+		fetch: opts.fetch ?? watchForLogins(upstreamFetch),
 		maxRetries: Number(Reflect.get(config, "OPENAI_MAX_RETRIES")) || 0,
 	});
 }

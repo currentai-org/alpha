@@ -11,6 +11,7 @@ import type OpenAI from "openai";
 import type { APIPromise } from "openai";
 import { acceptedEffort, rolesNeedFlattening, type Effort } from "./modelProfiles";
 import { reasoningOffRequest } from "./endpoints/openai/thinkFilter";
+import { watchForLogins } from "./modelLogins";
 import { flattenForApertus } from "./endpoints/openai/flattenForApertus";
 
 type ChatBody = OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming;
@@ -80,7 +81,7 @@ export function postChatCompletion(
 	quirks: Omit<ChatQuirks, "baseURL">,
 	init: { headers: Record<string, string>; signal?: AbortSignal }
 ): Promise<Response> {
-	return fetch(`${baseURL}/chat/completions`, {
+	return watchForLogins((url, options) => fetch(url, options))(`${baseURL}/chat/completions`, {
 		method: "POST",
 		headers: init.headers,
 		body: JSON.stringify(buildChatRequest(body, { ...quirks, baseURL })),
