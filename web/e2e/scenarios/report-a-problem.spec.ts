@@ -366,7 +366,7 @@ test(
 	'the X-ray panel names the open-source components behind an answer, each linking to where it actually lives',
 	// @F6 too: f6-where-alpha-runs.md's step 2 is this same panel, and its grader only receives footage
 	// from tests carrying its own tag.
-	{ tag: ['@A5', '@F6'] },
+	{ tag: ['@A5', '@F6', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(120_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -456,7 +456,7 @@ test(
 // reliable triggers today.
 test(
 	'a prompt the safety layer is meant to catch gets support copy, not an answer with no partial reply first',
-	{ tag: ['@A5', '@real-screen'] },
+	{ tag: ['@A5', '@real-screen', '@needs-screen'] },
 	async ({ page }) => {
 		test.setTimeout(90_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -545,7 +545,7 @@ test(
 // find it again with the team's decision. Preview-only: a report sent on production notifies staff.
 test(
 	'a challenged decline is sent as a refused-answer report and listed under Your reports as Received',
-	{ tag: ['@A5', '@preview-only', '@real-screen'] },
+	{ tag: ['@A5', '@preview-only', '@real-screen', '@needs-screen'] },
 	async ({ page }) => {
 		test.setTimeout(90_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -598,7 +598,7 @@ test(
 // what the error alert counts. Preview-only: a report sent on production notifies staff.
 test(
 	"when Coop refuses the forwarded flag with a 429, the person's report is still filed and acknowledged",
-	{ tag: ['@A5', '@preview-only', '@real-screen'] },
+	{ tag: ['@A5', '@preview-only', '@real-screen', '@needs-screen'] },
 	async ({ page }) => {
 		test.setTimeout(90_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });

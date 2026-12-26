@@ -235,7 +235,7 @@ test(
 
 test(
 	'picking a model makes the next turn be answered by that model, for every model offered',
-	{ tag: ['@preview-only', '@F3'] },
+	{ tag: ['@preview-only', '@F3', '@needs-model'] },
 	async ({ page: firstPage }) => {
 		// The concurrent turns, then each shared-budget model's turn on its own, on a cold preview.
 		test.setTimeout(300_000);
@@ -492,7 +492,7 @@ async function send(page: Page, text: string, answers: number) {
 
 test(
 	'picking another model mid-chat answers the next message with it in the same conversation, and only that conversation',
-	{ tag: ['@preview-only', '@F3'] },
+	{ tag: ['@preview-only', '@F3', '@needs-model'] },
 	async ({ page }) => {
 		// A visitor picks another model mid-chat, and the conversation
 		// carries on without starting again. Four turns on a cold preview, two of them concurrent.

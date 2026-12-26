@@ -173,7 +173,7 @@ test(
 
 test(
 	'a pasted photo reaches the model: asked the colour of the circle, the answer says blue, and a follow-up still sees it',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(240_000);
 		await openChat(page);
@@ -240,7 +240,7 @@ test(
 // again. The decline now carries a labelled Retry, and pressing it answers from the same photo.
 test(
 	'a photo turn the safety check could not finish offers a labelled Retry that answers from the same photo',
-	{ tag: ['@A6', '@preview-only', '@real-screen'] },
+	{ tag: ['@A6', '@preview-only', '@real-screen', '@needs-screen'] },
 	async ({ page }) => {
 		test.setTimeout(240_000);
 		await openChat(page);
@@ -302,7 +302,7 @@ test(
 
 test(
 	'the attach button takes a photo from the file picker, and the answer says what is in it',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		await openChat(page);
@@ -392,7 +392,7 @@ async function shapesBmp(circle: string): Promise<Buffer> {
 
 test(
 	'an avif and a bmp from the file picker are redrawn as photos the model reads, and the answer names both circles',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		await openChat(page);
@@ -594,7 +594,7 @@ test(
 
 test(
 	'a photo dropped onto the chat is attached through the dropzone, and the answer says what is in it',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		await openChat(page);
@@ -713,7 +713,7 @@ test(
 
 test(
 	'a 6 MB phone photo, over the 3 MB message limit, is shrunk in the browser, attached, and read',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		// The chat opens first: the recording starts with the page, so a photo built before it would

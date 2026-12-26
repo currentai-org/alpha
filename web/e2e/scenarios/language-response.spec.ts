@@ -514,7 +514,7 @@ test(
 // hands a Spanish speaker a canned "I can't answer" where they would otherwise get an answer.
 test(
 	'with the fallback on, a Spanish question gets a Spanish answer rather than the notice',
-	{ tag: '@A2' },
+	{ tag: ['@A2', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		await setFlagOverrides(context, baseURL!, { 'low-resource-language-fallback': true });
 

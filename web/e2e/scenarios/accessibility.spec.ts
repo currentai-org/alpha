@@ -34,13 +34,17 @@ test.describe('accessibility', () => {
 		['product', '/product/helixdb'],
 		['updates', '/updates']
 	] as const) {
-		test(`${name} page has no serious/critical violations`, async ({ page }) => {
-			// The dataset page is ~8.8 MB of HTML and ~30,000 elements, and axe's scan of it alone ran past
-			// the default 90 s on loaded CI runners. The verdict is unchanged; only the wait is.
-			if (name === 'dataset') test.setTimeout(240_000);
-			await page.goto(path, { waitUntil: 'load' });
-			await assertNoSeriousA11yViolations(page, name);
-		});
+		test(
+			`${name} page has no serious/critical violations`,
+			{ tag: '@needs-site' },
+			async ({ page }) => {
+				// The dataset page is ~8.8 MB of HTML and ~30,000 elements, and axe's scan of it alone ran past
+				// the default 90 s on loaded CI runners. The verdict is unchanged; only the wait is.
+				if (name === 'dataset') test.setTimeout(240_000);
+				await page.goto(path, { waitUntil: 'load' });
+				await assertNoSeriousA11yViolations(page, name);
+			}
+		);
 	}
 
 	// Proves the gate can actually go red: inject a real,
@@ -67,15 +71,19 @@ test.describe('accessibility', () => {
 // nothing can focus can't be scrolled from the keyboard (axe's scrollable-region-focusable).
 test.describe('accessibility at phone width', () => {
 	test.use({ viewport: { width: 390, height: 844 } });
-	test('privacy notice page has no serious/critical violations', async ({ page }) => {
-		await page.goto('/privacy-notice', { waitUntil: 'load' });
-		const scrolling = page.locator('table[tabindex="0"]');
-		await expect(
-			scrolling.first(),
-			'no table on the page scrolls sideways at 390px'
-		).toBeAttached();
-		await assertNoSeriousA11yViolations(page, 'privacy-notice-phone');
-	});
+	test(
+		'privacy notice page has no serious/critical violations',
+		{ tag: '@needs-site' },
+		async ({ page }) => {
+			await page.goto('/privacy-notice', { waitUntil: 'load' });
+			const scrolling = page.locator('table[tabindex="0"]');
+			await expect(
+				scrolling.first(),
+				'no table on the page scrolls sideways at 390px'
+			).toBeAttached();
+			await assertNoSeriousA11yViolations(page, 'privacy-notice-phone');
+		}
+	);
 });
 
 // The sidebar's per-conversation actions button (the only way to Delete one conversation) was

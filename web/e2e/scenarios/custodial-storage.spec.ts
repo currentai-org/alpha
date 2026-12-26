@@ -263,7 +263,7 @@ test(
 // the file is gone. Without the token the done panel's count is the evidence, and the run says so.
 test(
 	'deleting the account deletes the files the person uploaded, and the done panel says how many',
-	{ tag: ['@preview-only', '@A3'] },
+	{ tag: ['@preview-only', '@A3', '@needs-hosted'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(120_000);
 		await setFlagOverrides(context, baseURL!, {
@@ -554,7 +554,7 @@ async function dropRotaOnComposer(page: Page, name: string) {
 // anywhere but under the conversation it was attached to.
 test(
 	'a file attached in chat lands in My files under its conversation, dated and linked back to it, reaches a later turn, and goes when the conversation is deleted',
-	{ tag: ['@preview-only', '@A3'] },
+	{ tag: ['@preview-only', '@A3', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(180_000);
 		await setFlagOverrides(context, baseURL!, {
@@ -944,7 +944,7 @@ test(
 for (const fault of ['storage_hub_rate_limited'] as const) {
 	test(
 		`an attachment the bucket refuses (${fault}) still reaches the model, through the files table`,
-		{ tag: ['@preview-only', '@A3'] },
+		{ tag: ['@preview-only', '@A3', '@needs-model'] },
 		async ({ page, context, baseURL }) => {
 			test.setTimeout(180_000);
 			await setFlagOverrides(context, baseURL!, { 'custodial-storage-view': true });
@@ -1432,7 +1432,7 @@ test(
 // after the bucket reads normally, so the advice would be wrong.
 test(
 	'asking again after the bucket read recovers gets an answer that uses the stored file',
-	{ tag: ['@preview-only', '@A3', '@real-screen'] },
+	{ tag: ['@preview-only', '@A3', '@real-screen', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(240_000);
 		await setFlagOverrides(context, baseURL!, { 'custodial-storage-view': true });

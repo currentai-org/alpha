@@ -14,7 +14,7 @@ const ROTA = 'Volunteer rota\nSaturday: bake the bread\nSunday: wash the cups\n'
 
 test(
 	"a new chat's empty composer offers Attach files, and the first message's answer reads the file",
-	{ tag: ['@preview-only', '@A6'] },
+	{ tag: ['@preview-only', '@A6', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(180_000);
 		await signInAsFreshUser(page);

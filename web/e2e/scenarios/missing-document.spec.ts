@@ -65,43 +65,43 @@ test('asked to summarise an agenda nobody gave, Alpha says it cannot see one ins
 	).toBeVisible({ timeout: 30_000 });
 });
 
-test('a memo pasted earlier in the conversation is worked from, not reported missing', async ({
-	page,
-	context,
-	baseURL
-}) => {
-	test.setTimeout(180_000);
-	await setFlagOverrides(context, baseURL!, { multimodal: false });
-	await openChat(page);
+test(
+	'a memo pasted earlier in the conversation is worked from, not reported missing',
+	{ tag: '@needs-model' },
+	async ({ page, context, baseURL }) => {
+		test.setTimeout(180_000);
+		await setFlagOverrides(context, baseURL!, { multimodal: false });
+		await openChat(page);
 
-	const filler = 'This paragraph is office filler about the quarterly supply order. '.repeat(70);
-	const memo = `${filler}\nThe meeting room door code is 4417.\n${filler}`;
-	await page.getByLabel('Message AI Potluck').evaluate((el, text) => {
-		const data = new DataTransfer();
-		data.setData('text/plain', text);
-		el.dispatchEvent(
-			new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+		const filler = 'This paragraph is office filler about the quarterly supply order. '.repeat(70);
+		const memo = `${filler}\nThe meeting room door code is 4417.\n${filler}`;
+		await page.getByLabel('Message AI Potluck').evaluate((el, text) => {
+			const data = new DataTransfer();
+			data.setData('text/plain', text);
+			el.dispatchEvent(
+				new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+			);
+		}, memo);
+		await expect(
+			page.getByText('Pasted Content').first(),
+			'the long paste did not turn into a chip, so this test is not exercising the files guard'
+		).toBeVisible({ timeout: 10_000 });
+		await send(
+			page,
+			'Here is a memo from the office. Reply with just "Got it."',
+			'no answer to the paste turn'
 		);
-	}, memo);
-	await expect(
-		page.getByText('Pasted Content').first(),
-		'the long paste did not turn into a chip, so this test is not exercising the files guard'
-	).toBeVisible({ timeout: 10_000 });
-	await send(
-		page,
-		'Here is a memo from the office. Reply with just "Got it."',
-		'no answer to the paste turn'
-	);
 
-	const answer = await send(
-		page,
-		'What is the door code in the memo I pasted?',
-		'no answer to the follow-up about the pasted memo'
-	);
-	await expect(answer).not.toContainText("I can't see the memo");
-	await expect(answer, 'the follow-up did not use the pasted memo').toContainText('4417');
-	await expect(
-		answer.locator('[data-provenance="fixed"]'),
-		'a real model answer is stamped as a fixed notice'
-	).toHaveCount(0);
-});
+		const answer = await send(
+			page,
+			'What is the door code in the memo I pasted?',
+			'no answer to the follow-up about the pasted memo'
+		);
+		await expect(answer).not.toContainText("I can't see the memo");
+		await expect(answer, 'the follow-up did not use the pasted memo').toContainText('4417');
+		await expect(
+			answer.locator('[data-provenance="fixed"]'),
+			'a real model answer is stamped as a fixed notice'
+		).toHaveCount(0);
+	}
+);

@@ -73,7 +73,7 @@ test(
 
 test(
 	'confirming a crafted /chat link fetches its attachment and starts the conversation',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@needs-site'] },
 	async ({ page }) => {
 		// The positive control: without it, a dialog whose Send did nothing would pass the test above.
 		await page.route('**/conversation/*', (route) =>

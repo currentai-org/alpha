@@ -4,10 +4,11 @@
 # leaves out a real model's answer (@no-replay), the real agent service, third-party services, a
 # linked bucket and the output screen.
 #
-# Some scenarios need what a local stack lacks, so they always fail here. They are listed in
-# web/e2e/known-failures-local.txt, and a shard goes red when a scenario off that list fails, when one on
-# it passes, or when the suite does not finish. Each shard also reports the first error line of each
-# failure. A scenario that needs a hosted preview stays the hosted suite's to run.
+# A scenario that needs what this stack lacks carries a tag that says so (@needs-model and the others in
+# playwright.config.ts), and this run leaves it out: it stays the hosted suite's to run. Any other scenario
+# that fails here is listed in web/e2e/known-failures-local.txt under its cause. A shard goes red when a
+# scenario off that list fails, when one on it passes, or when the suite does not finish. Each shard also
+# reports the first error line of each failure.
 #
 # It runs nightly on main, on dispatch, and on a pull request that edits this file, the runner or the list.
 name: Scenario suite, local
@@ -87,6 +88,8 @@ jobs:
         env:
           MOCK_E2E_GREP: ${{ inputs.grep || '.' }}
           MOCK_E2E_SHARE_FAULT_TOKEN: "1"
+          # Leaves out the scenarios tagged with something this stack has none of (playwright.config.ts).
+          SCENARIO_BARE_STACK: "1"
           LOG_DIR: ${{ github.workspace }}/web/test-results/scenario-suite-local
         run: |
           set +e -o pipefail

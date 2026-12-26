@@ -205,7 +205,7 @@ async function expectPlayableClip(
 
 test(
 	'the dictation control says it records the user own message, and a recorded phrase comes back as the words spoken',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-hosted'] },
 	async ({ page }) => {
 		test.setTimeout(120_000);
 		await openComposer(page);
@@ -304,7 +304,7 @@ async function useFixtureMicrophone(page: Page): Promise<void> {
 // takes for a whole file.)
 test(
 	'pressing Dictate and confirming puts the spoken words in the composer, unsent',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-hosted'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		await useFixtureMicrophone(page);
@@ -367,7 +367,7 @@ test(
 // server's own 504; the retry goes through to the real endpoint.
 test(
 	'a dictation that times out says to try a shorter recording, keeps the draft, and a retry still works',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-hosted'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		await useFixtureMicrophone(page);
@@ -436,7 +436,7 @@ async function recordableTypes(page: Page, types: string[]): Promise<void> {
 // and showed the browser's own exception text. The transcribe endpoint already takes mp4.
 test(
 	'a browser that records only mp4 still dictates, and the clip goes up as mp4',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-hosted'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		await recordableTypes(page, ['audio/mp4']);
@@ -927,7 +927,7 @@ test(
 // says there is no German voice, and the English voice reads it only after the visitor asks.
 test(
 	'a German answer has no German voice, so the English voice plays only when the visitor asks for it, on that one tap',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(180_000);
 		// The English clip is synthesized when the player fetches it, so the canned clip stands in
@@ -993,7 +993,7 @@ test(
 // Brazil, so the player names the accent rather than leaving a Lisbon visitor to wonder.
 test(
 	'a Portuguese answer plays in a voice the player names as Brazilian Portuguese',
-	{ tag: ['@A6'] },
+	{ tag: ['@A6', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(180_000);
 		await openComposer(page);

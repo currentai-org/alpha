@@ -154,7 +154,7 @@ const PRODUCTION_HOSTS = ['www.aipotluck.org', 'alpha.aipotluck.org'];
 
 test(
 	'a guest can paste a document and get an answer from it, then sign in from that conversation and keep it',
-	{ tag: '@live' },
+	{ tag: ['@live', '@needs-model'] },
 	async ({ page, baseURL }) => {
 		test.setTimeout(180_000);
 		const onProduction = PRODUCTION_HOSTS.includes(new URL(baseURL!).host);
@@ -260,7 +260,7 @@ test(
 
 test(
 	'the privacy notice on this deployment tells a person where to write to exercise their rights',
-	{ tag: '@live' },
+	{ tag: ['@live', '@needs-site'] },
 	async ({ page }) => {
 		await page.goto('/privacy-notice', { waitUntil: 'domcontentloaded' });
 		await expect(

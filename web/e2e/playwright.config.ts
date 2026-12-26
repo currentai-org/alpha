@@ -144,6 +144,18 @@ const EXCLUDED_TAGS = [
 	// Auto's pick per language). mock-model-e2e.sh serves one model under one id, so they would test
 	// a stand-in for the thing they name; a run against a deployment that serves those models runs them.
 	process.env.SCENARIO_MOCK_MODEL === '1' ? 'multi-model' : null,
+	// What "Scenario suite, local" has none of, one tag for each kind. Only that run sets
+	// SCENARIO_BARE_STACK=1; every other run, one with a real model on the same script included, keeps them.
+	// @needs-model: a real model's own words, a tool call it decides on, or several models to choose from.
+	// @needs-screen: a verdict from the safety judge, the child-safety screen or the support classifier.
+	// @needs-search: web results, or the catalog's own documents with their embeddings.
+	// @needs-site: the website's pages, or chat under /chat beside them.
+	// @needs-hosted: an outside account or a setting of a hosted deployment: PostHog, the sign-in providers,
+	// the Hugging Face bucket and transcription, the public status page, the visitor's country, message
+	// limits, NODE_ENV=production.
+	...(process.env.SCENARIO_BARE_STACK === '1'
+		? ['needs-model', 'needs-screen', 'needs-search', 'needs-site', 'needs-hosted']
+		: []),
 	// A model on config/picker.ts's WITHDRAWN list is served nowhere, so a spec that pins it
 	// (`@needs-apertus`) has nothing to talk to. Deleting the entry brings the model and its specs back.
 	...WITHDRAWN.map((w) => w.specTag)

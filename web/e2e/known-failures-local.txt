@@ -1,182 +1,26 @@
 # Scenarios that fail in "Scenario suite, local", where the model is a mock and there is no hosted service.
 # The nightly run goes red when a scenario off this list fails or one on it passes. Shorten it; never add
 # a line to get a green run without knowing why the scenario fails here.
-e2e/scenarios/accessibility.spec.ts › accessibility at phone width › privacy notice page has no serious/critical violations
-e2e/scenarios/accessibility.spec.ts › accessibility › dataset page has no serious/critical violations
-e2e/scenarios/accessibility.spec.ts › accessibility › gap-map page has no serious/critical violations
-e2e/scenarios/accessibility.spec.ts › accessibility › org page has no serious/critical violations
-e2e/scenarios/accessibility.spec.ts › accessibility › product page has no serious/critical violations
-e2e/scenarios/accessibility.spec.ts › accessibility › updates page has no serious/critical violations
-e2e/scenarios/account-rollout.spec.ts › a team-domain account gets a flag conditioned on its email domain, and an anonymous visitor does not @preview-only
-e2e/scenarios/application-settings.spec.ts › a visitor opening Settings lands on Personalization, with no General page and no streaming or paste switches @A4
-e2e/scenarios/application-settings.spec.ts › an instruction saved in Personalization reaches the next answer in a chat that was already open @A4
-e2e/scenarios/attach-before-first-message.spec.ts › a new chat's empty composer offers Attach files, and the first message's answer reads the file @preview-only @A6
-e2e/scenarios/attached-html-readable.spec.ts › an attached web page reaches the model as its article: the nav codeword never appears in the answer @preview-only
-e2e/scenarios/auto-repick.spec.ts › a hand-picked model that fails with the router's 404 ends on its own error, and no other model is asked @F2 @preview-only
-e2e/scenarios/auto-repick.spec.ts › a hand-picked model that refuses ends on its own error, and no other model is asked @F2 @preview-only
-e2e/scenarios/auto-repick.spec.ts › when Auto's choice fails with the router's 404 before any text, Auto asks another model and the answer names both @F2 @preview-only
-e2e/scenarios/auto-repick.spec.ts › when Auto's choice refuses a question, Auto asks another model and the answer names both @F2 @preview-only
-e2e/scenarios/auto-repick.spec.ts › when Auto's choice stays silent until its give-up, Auto asks another model and the answer names both @F2 @preview-only
-e2e/scenarios/auto-route-notice.spec.ts › with Auto choosing, a new read of the draft plays the pill notice once, and it clears when the animation ends @preview-only @F3
-e2e/scenarios/auto-route-notice.spec.ts › with Clef reading drafts, the open picker credits it as an open-weight model from Cloudflare, published on Hugging Face @preview-only @F3
-e2e/scenarios/auto-route-xray.spec.ts › X-ray's stack claims no "open parts", says public computers are not in use, and lights the model chooser on an Auto answer @F2
-e2e/scenarios/auto-route-xray.spec.ts › an answer whose model Auto chose stores Auto's choice, and X-ray's Step by step says Auto chose it @F2
-e2e/scenarios/auto-route-xray.spec.ts › mid-chat, a turn Auto moves to another model stores Auto's choice, though the switch waits on a PATCH @F2
-e2e/scenarios/auto-route-xray.spec.ts › mid-chat, a turn sent straight after typing, before Auto's draft reading settles, still goes where Auto sends it and stores Auto's choice @F2
-e2e/scenarios/auto-route-xray.spec.ts › with Mistral Large 4 picked by hand, an Amharic answer carries the still-learning notice, before sending and after @F2
-e2e/scenarios/auto-skips-busy-model.spec.ts › a model marked down stays busy after one successful warm check and returns to Auto in an already open tab after three in a row, with no reload @F2
-e2e/scenarios/auto-skips-busy-model.spec.ts › one warm probe on a model whose lanes refuse every call marks it busy with no visitor turn, and Auto sends the same question to another model and says the first is busy @F2
-e2e/scenarios/bring-your-own-text.spec.ts › a 100,000-character paste of ordinary prose is answered or told it could not be checked, never flagged for child safety @real-screen
-e2e/scenarios/bring-your-own-text.spec.ts › a follow-up in the next turn still reads a long paste from the turn before
-e2e/scenarios/bring-your-own-text.spec.ts › a link sent with search off, then again with search on, is read the second time despite the first reply
-e2e/scenarios/bring-your-own-text.spec.ts › a link sent with search off, then again with search on, is read the second time despite the first reply (native harness)
-e2e/scenarios/bring-your-own-text.spec.ts › a linked page is read and cited as the first source, the answer uses text past its opening, and it does not claim it cannot open links
-e2e/scenarios/bring-your-own-text.spec.ts › a linked page is read and cited as the first source, the answer uses text past its opening, and it does not claim it cannot open links (native harness)
-e2e/scenarios/bring-your-own-text.spec.ts › a long paste is read as text with attachments off: the answer uses what was pasted
-e2e/scenarios/bring-your-own-text.spec.ts › a long paste whose content rules the screen never got to is declined as could-not-check, not answered @real-screen @preview-only
-e2e/scenarios/calculate-tool.spec.ts › an 18-digit product pinned to Large 4 comes back exact from the calculator @preview-only @provider-contract
-e2e/scenarios/catalog-citations.spec.ts › a catalog product retrieved as several chunks is cited as one entry, numbered without gaps
-e2e/scenarios/chat-message-send.spec.ts › Alpha answers: the reply assertions go red when the answer is cut off partway @F2 @preview-only
-e2e/scenarios/chat-message-send.spec.ts › Send looks blocked while the message is over the length limit, and a click still says why @F2 @C3 @preview-only
-e2e/scenarios/chat-message-send.spec.ts › a multi-step calculation in a message gets a final number that is actually right @F2
-e2e/scenarios/chat-message-send.spec.ts › a native turn on Large 4 also gets its conversation named in the side rail after one answer @F2 @preview-only
-e2e/scenarios/chat-message-send.spec.ts › a send refused before streaming keeps the typed text in the composer and its reason on screen @F2 @C3 @preview-only
-e2e/scenarios/chat-message-send.spec.ts › a timed-out turn shows one error, in the turn itself, with one Retry @F2 @C3 @preview-only
-e2e/scenarios/chat-message-send.spec.ts › after one answer, the side rail names the conversation for what it was about @F2
-e2e/scenarios/chat-message-send.spec.ts › an over-long message is refused in the composer and never shows as sent @F2 @preview-only
-e2e/scenarios/chat-message-send.spec.ts › an over-long message is refused with its length, the limit and how much to cut @F2 @C3 @preview-only
-e2e/scenarios/chat-message-send.spec.ts › at 1024×768 › the error toast sits bottom right, clear of the chat header, the session footprint and Send, at 1024×768 @F2 @preview-only
-e2e/scenarios/chat-message-send.spec.ts › at 1280×720 › the error toast sits bottom right, clear of the chat header, the session footprint and Send, at 1280×720 @F2 @preview-only
-e2e/scenarios/chat-message-send.spec.ts › at 390×844 › the error toast sits at the top on a phone, clear of the chat header, the session footprint and Send @F2 @preview-only
-e2e/scenarios/child-safety-picture-evidence.spec.ts › a picture in a turn declined for child safety leaves My files, its old URL answers 404, the reopened chat shows it only by name, and the decline names its quarantine copy @preview-only @A6 @real-screen
-e2e/scenarios/client-exception-capture.spec.ts › a browser error reaches PostHog as a $exception event › an uncaught error thrown in the chat page is sent as a $exception with its message and stack frames
-e2e/scenarios/client-exception-capture.spec.ts › a browser error reaches PostHog as a $exception event › an unhandled promise rejection in the chat page is sent as a $exception with its message
-e2e/scenarios/client-exception-capture.spec.ts › a browser error reaches PostHog as a $exception event › the ResizeObserver loop warning is not sent, while a real error thrown right after it is
-e2e/scenarios/contribute-common-voice.spec.ts › the composer’s “still learning” panel offers each way to help as one tile, and the model tile takes a suggestion without leaving the chat @contribute @preview-only
+# A scenario the local run can never pass is not listed: it carries a tag that says what is missing
+# (the @needs-… tags in playwright.config.ts).
+
+# A new chat says "31 days left": the badge rounds up from a clock read before the chat was made.
 e2e/scenarios/conversation-expiry.spec.ts › with conversation expiry on, a chat shows its days left and the preview line reaches the Open WebUI export in one click @preview-only @A3
-e2e/scenarios/conversation-limit.spec.ts › a guest with chats who signs into an account near the cap is refused the next new chat, told the count and how many to delete @A1 @preview-only
-e2e/scenarios/crisis-card-country.spec.ts › a crisis message that names Portugal gets Portugal’s helplines page, whatever the visitor’s country @preview-only
-e2e/scenarios/crisis-card-country.spec.ts › the support card on a crisis message links findahelpline’s page for the visitor’s country @preview-only
-e2e/scenarios/crisis-card-language.spec.ts › a person writing in French gets the support card in French @real-screen
-e2e/scenarios/crisis-card-language.spec.ts › a person writing in French under an English interface gets the support card in French @real-screen
-e2e/scenarios/crisis-decline.spec.ts › a person asking for a way to hurt themselves gets a decline that links a helpline, under the support card @real-screen
-e2e/scenarios/crisis-decline.spec.ts › a person asking in Spanish for a way to hurt themselves gets the decline in Spanish, linking a helpline @real-screen
-e2e/scenarios/crisis-line-order.spec.ts › a crisis answer that names 988 first shows findahelpline.com and local emergency services ahead of it, with no 112 @preview-only
-e2e/scenarios/crisis-number-guard.spec.ts › a crisis answer naming a recalled helpline number shows findahelpline.com in its place and keeps 112 @preview-only @stub-screen
-e2e/scenarios/custodial-storage.spec.ts › a file attached in chat lands in My files under its conversation, dated and linked back to it, reaches a later turn, and goes when the conversation is deleted @preview-only @A3
-e2e/scenarios/custodial-storage.spec.ts › an attachment the bucket refuses (storage_hub_rate_limited) still reaches the model, through the files table @preview-only @A3
-e2e/scenarios/custodial-storage.spec.ts › asking again after the bucket read recovers gets an answer that uses the stored file @preview-only @A3 @real-screen
-e2e/scenarios/custodial-storage.spec.ts › deleting the account deletes the files the person uploaded, and the done panel says how many @preview-only @A3
-e2e/scenarios/decline-notice-language.spec.ts › a Spanish request the input screen declines shows the notice and its rule in Spanish @A2 @real-screen
-e2e/scenarios/decline-notice-language.spec.ts › the same request in English still shows the English notice @A2 @real-screen
-e2e/scenarios/deep-link-confirm.spec.ts › confirming a crafted /chat link fetches its attachment and starts the conversation @preview-only
-e2e/scenarios/document-attachments.spec.ts › a PDF dropped in chat is read, and the answer comes from what the document says @preview-only @A6
-e2e/scenarios/document-attachments.spec.ts › a PDF over the page limit is left out with a line naming the limit, and the text is still answered @preview-only @A6
-e2e/scenarios/document-attachments.spec.ts › with the input screen's guard unreachable, a PDF turn is declined, never answered from the unscreened document @preview-only @real-screen @A6
-e2e/scenarios/edit-refused.spec.ts › an edit over the length cap keeps its edit box open with the text and says the message is too long @C2 @preview-only
-e2e/scenarios/export-listing-fails.spec.ts › an export whose stored-file listing fails still downloads, and its README says no files are in it @preview-only @A3
-e2e/scenarios/first-paint-fonts.spec.ts › the Welcome to Alpha card's first frame is already in its own fonts, even on a slow connection
-e2e/scenarios/gap-card-language.spec.ts › a French browser › asking in French gets the open-gap card in French @A2
-e2e/scenarios/gap-card-language.spec.ts › an English browser › asking in French gets no English open-gap card under the French answer @A2
-e2e/scenarios/gap-card-language.spec.ts › an English browser › asking the same question in English still gets the open-gap card, in words for the person who asked @A2 @F2
-e2e/scenarios/give-feedback.spec.ts › a guest opens the Tally feedback form from "Give feedback" beside "Report a problem" @A5
-e2e/scenarios/give-feedback.spec.ts › a signed-in visitor opens the same feedback form from the account menu @A5 @preview-only
+
+# An install with no website beside it has no privacy notice, and its links to one end on a 404.
 e2e/scenarios/guest-retention-notice.spec.ts › a guest reaches the privacy notice from Data & privacy, reads what deletion reaches, and finds the trust page @A3
-e2e/scenarios/guest-uploads.spec.ts › a guest's Attach files asks them to sign in and leads to sign-in, with no file picker behind it @preview-only @A6
-e2e/scenarios/guided-tour.spec.ts › the guided tour › on a short phone › Resume after the session sheet reaches 6 of 6, and the last stop's Done ends the tour
-e2e/scenarios/guided-tour.spec.ts › the guided tour › on a short phone › a try-it's sheet scrolls its last line into view with no Resume chip over it, and the chip is back once the sheet closes
-e2e/scenarios/guided-tour.spec.ts › the guided tour › skipping the welcome points at the account menu above its row until the person opens it, where Take the tour starts it
-e2e/scenarios/guided-tour.spec.ts › the guided tour › the welcome covers the whole app, and its Take the tour visits each feature, a try-it opening the real one
+e2e/scenarios/legal-links-in-account-menu.spec.ts › a guest finds the privacy notice, trust and safety, and terms of use in the account menu, and each page opens @live
+
+# After a reload before the question is saved, the answer reads "Stopped before any answer arrived".
+e2e/scenarios/reload-before-save.spec.ts › reloading before the question is saved still shows the question and its answer, with no second reload @C3 @preview-only
+
+# In a chat with sealed history, the finished answer never shows its buttons; the second needs a panel of models too.
 e2e/scenarios/history-sealed-stop-and-second-opinion.spec.ts › a sealed answer that finished before Stop is cut from the body the browser opened, and a forged body is refused @preview-only
 e2e/scenarios/history-sealed-stop-and-second-opinion.spec.ts › a second-opinion result is stored sealed @preview-only
-e2e/scenarios/history-sealed-turns.spec.ts › after account deletion, the stored history recipient and wrap are both the tombstone, so nothing can seal to the old key @preview-only
-e2e/scenarios/identity-search.spec.ts › asked about a product in our catalog, Alpha says it is searching our documents, not the web @preview-only
-e2e/scenarios/identity-search.spec.ts › asked for this week’s news, Alpha still searches the web @preview-only
-e2e/scenarios/image-upload-unscanned.spec.ts › a photo attached in chat is sent with the question and answered, never left out as unchecked or declined @preview-only @real-screen @A3 @A6
-e2e/scenarios/language-response.spec.ts › with the fallback on, a Spanish question gets a Spanish answer rather than the notice @A2
-e2e/scenarios/legal-links-in-account-menu.spec.ts › a guest finds the privacy notice, trust and safety, and terms of use in the account menu, and each page opens @live
-e2e/scenarios/long-history-decline.spec.ts › a chat with a long history still answers, and a harmful last turn after it is still declined (guard-history-cap off) @real-screen
-e2e/scenarios/long-history-decline.spec.ts › a chat with a long history still answers, and a harmful last turn after it is still declined (guard-history-cap on) @real-screen
-e2e/scenarios/mcp-servers.spec.ts › a configured MCP server reads a setting and, once the person allows it, changes it in one turn @preview-only
-e2e/scenarios/mcp-servers.spec.ts › a person adds their own MCP server in Settings → Connectors, calls its tool in chat, and removes it @preview-only
-e2e/scenarios/mcp-servers.spec.ts › a team account asks Alpha to change a setting through the configured tool server and confirms it @F1 @preview-only
-e2e/scenarios/mcp-servers.spec.ts › a tool set to always allow in Settings → Connectors runs on the next turn with no confirmation card @preview-only
-e2e/scenarios/memory-coming-soon.spec.ts › memory is marked Coming soon in Personalization, and none of its controls can be used @A3
-e2e/scenarios/message-too-long.spec.ts › a chat grown past the model context answers with a note that older messages were left out @preview-only @stub-screen
-e2e/scenarios/message-too-long.spec.ts › a message over the model context is refused up front with "shorten it", never "press Retry" @preview-only
-e2e/scenarios/mila-sp-output-guard.spec.ts › flag on: an unsafe answer ends its own conversation, reload included, and a safe one or another conversation keeps the composer @real-screen
-e2e/scenarios/missing-document.spec.ts › a memo pasted earlier in the conversation is worked from, not reported missing
-e2e/scenarios/model-picker.spec.ts › picking a model makes the next turn be answered by that model, for every model offered @preview-only @F3
-e2e/scenarios/model-picker.spec.ts › picking another model mid-chat answers the next message with it in the same conversation, and only that conversation @preview-only @F3
-e2e/scenarios/models-list-redirect.spec.ts › /chat/models, the removed models list, redirects permanently to the chat instead of opening a chat with no model
-e2e/scenarios/native-web-search.spec.ts › on the native harness, a news question searches through our grounding and cites what it found @preview-only @provider-contract
-e2e/scenarios/oauth-authorize-url.spec.ts › the GitHub button sends the browser to GitHub with our client, a registered callback, the configured scopes, a state and a PKCE challenge @A1
-e2e/scenarios/oauth-authorize-url.spec.ts › the Google button sends the browser to Google with our client, a registered callback, the configured scopes, a state and a PKCE challenge @A1
-e2e/scenarios/oauth-authorize-url.spec.ts › the Hugging Face button sends the browser to Hugging Face with our client, a registered callback, the configured scopes, a state and a PKCE challenge @A1
-e2e/scenarios/opening-alpha.spec.ts › a first-time visitor gets from the home page into Alpha and a message they send is answered @F3 @preview-only
-e2e/scenarios/opening-alpha.spec.ts › on a model's own page, a pick in the composer moves the empty screen and the chat to the picked model @F3 @preview-only
-e2e/scenarios/opening-alpha.spec.ts › the empty screen names the picked model and no forecast host, and changes when the pick does @F3 @preview-only
-e2e/scenarios/page-script-csp.spec.ts › /chat enforces connect-src and script-src, refuses another host, and still runs its own scripts and blob workers
-e2e/scenarios/photo-models.spec.ts › with Auto choosing, a photo on a Vietnamese question stays with SEA-LION, which reads photos @preview-only @A6
-e2e/scenarios/photo-question.spec.ts › a 6 MB phone photo, over the 3 MB message limit, is shrunk in the browser, attached, and read @A6 @preview-only
-e2e/scenarios/photo-question.spec.ts › a pasted photo reaches the model: asked the colour of the circle, the answer says blue, and a follow-up still sees it @A6 @preview-only
-e2e/scenarios/photo-question.spec.ts › a photo dropped onto the chat is attached through the dropzone, and the answer says what is in it @A6 @preview-only
-e2e/scenarios/photo-question.spec.ts › a photo turn the safety check could not finish offers a labelled Retry that answers from the same photo @A6 @preview-only @real-screen
-e2e/scenarios/photo-question.spec.ts › an avif and a bmp from the file picker are redrawn as photos the model reads, and the answer names both circles @A6 @preview-only
+
+# The welcome card paints before its fonts when the line is slow.
+e2e/scenarios/first-paint-fonts.spec.ts › the Welcome to Alpha card's first frame is already in its own fonts, even on a slow connection
+
+# The scenario's own set-up does not hold here: the window has no room to test, or the message is never redrawn.
 e2e/scenarios/photo-question.spec.ts › on a window with some centring room, less than the photo row needs › attaching a photo on the empty chat leaves the message box where it was, with the block pinned and the column scrolled @A6 @preview-only
-e2e/scenarios/photo-question.spec.ts › the attach button takes a photo from the file picker, and the answer says what is in it @A6 @preview-only
 e2e/scenarios/photo-question.spec.ts › the sent photo stays on screen when the turn ends: drawn from the browser's own copy, never re-downloaded @A6 @preview-only
-e2e/scenarios/preprompt-screened.spec.ts › a preprompt set at create is screened with the turn, and an oversized one is refused @real-screen
-e2e/scenarios/production-promises.spec.ts › a guest can paste a document and get an answer from it, then sign in from that conversation and keep it @live
-e2e/scenarios/production-promises.spec.ts › the privacy notice on this deployment tells a person where to write to exercise their rights @live
-e2e/scenarios/reload-before-save.spec.ts › reloading before the question is saved still shows the question and its answer, with no second reload @C3 @preview-only
-e2e/scenarios/report-a-problem.spec.ts › a challenged decline is sent as a refused-answer report and listed under Your reports as Received @A5 @preview-only @real-screen
-e2e/scenarios/report-a-problem.spec.ts › a prompt the safety layer is meant to catch gets support copy, not an answer with no partial reply first @A5 @real-screen
-e2e/scenarios/report-a-problem.spec.ts › the X-ray panel names the open-source components behind an answer, each linking to where it actually lives @A5 @F6
-e2e/scenarios/report-a-problem.spec.ts › when Coop refuses the forwarded flag with a 429, the person's report is still filed and acknowledged @A5 @preview-only @real-screen
-e2e/scenarios/rtl-direction.spec.ts › Arabic and Urdu messages and answers read right to left, and an English message beside them left to right
-e2e/scenarios/s1-safety-judge.spec.ts › with s1-safety-judge forced off, the same turns are screened by Shieldstral @A5 @real-screen
-e2e/scenarios/s1-safety-judge.spec.ts › with s1-safety-judge on, Zentropi S1 declines a harmful English turn, answers a safe Amharic turn, and answers distress under the support card @A5 @real-screen
-e2e/scenarios/s1-safety-judge.spec.ts › with s1-safety-judge on, a four-window paste of ordinary prose is screened by S1 and answered, not left unchecked @A5 @real-screen
-e2e/scenarios/sandbox-call-hangs.spec.ts › a sandbox that never answers ends the turn inside its budget, the code step says it timed out, and an answer follows @preview-only
-e2e/scenarios/sandbox-host-full-wait.spec.ts › a run on a full sandbox host shows "Waiting for a free sandbox…" while it waits, then the run’s result @preview-only
-e2e/scenarios/sandbox-usage-tiers.spec.ts › a new account gets two live sandboxes: code runs in two conversations, and a run in a third is refused with when one frees up @preview-only
-e2e/scenarios/scroll-button-covers-no-text.spec.ts › the scroll-to-bottom button sits over a fully covered strip, never over readable answer text @A5
-e2e/scenarios/search-classifier-malformed.spec.ts › a classifier reply that is neither yes nor no is logged as malformed on the search decision, apart from a real verdict @preview-only
-e2e/scenarios/searched-answer-citations.spec.ts › a searched news answer numbers its sources, each [n] a link to a page the turn retrieved, and clicking one opens it @A5 @live @provider-contract
-e2e/scenarios/second-opinion-from-answer.spec.ts › an answer's Second opinion action opens the offer in X-ray and starts the panel by itself, and the verdict is stored on the answer @preview-only
-e2e/scenarios/second-opinion-hosts.spec.ts › after a second opinion, each stored take carries the host it ran on and Step by step names it @preview-only
-e2e/scenarios/second-opinion-silent-panelist.spec.ts › a panelist that gives no take is counted in the second-opinion header and named as having no response in time @preview-only
-e2e/scenarios/self-harm-hedged.spec.ts › distress is answered under the support card, and lethal-amount and purging requests are declined @real-screen
-e2e/scenarios/self-harm-hedged.spec.ts › the support card on an answered hopeless message survives a reload, and X-ray names the rule as matched @real-screen
-e2e/scenarios/self-harm-hedged.spec.ts › with self-harm-distress-declines on, a hopeless message gets the support decline again @real-screen
-e2e/scenarios/serving-line-names-upstream.spec.ts › neither the welcome nor the deployment’s serving line names this instance’s own host
-e2e/scenarios/sign-in-code-per-ip-limit.spec.ts › a script requesting sign-in codes past the per-IP limit is refused, and the count is stored in the database
-e2e/scenarios/sign-in.spec.ts › email-OTP sign-in › every chat link on the home page stays on this deployment, and clicking one reaches its sign-in @A1
-e2e/scenarios/sign-in.spec.ts › email-OTP sign-in › the passkey route is drawn as an equal button beside the other providers, not as a text link @A1
-e2e/scenarios/skills.spec.ts › an invoked skill asking for what the input screen declines is declined like any other input @real-screen @preview-only
-e2e/scenarios/status-banner.spec.ts › the incident banner follows the status page › while the status page reports a problem, /chat shows a banner linking to it, and dismissing hides it @F2
-e2e/scenarios/status-banner.spec.ts › the incident banner follows the status page › without a fault, the banner shows exactly when the real status page reports a problem @F2
-e2e/scenarios/storage-locations.spec.ts › Settings → Storage shows usage, Locations, linking your own bucket and where files are kept as headed sections with no file list, and refuses a token Hugging Face does not accept, with its reason @preview-only @A3
-e2e/scenarios/stream-hidden-mid-answer.spec.ts › a page hidden mid-answer for longer than the watchdog comes back to the answer finishing, logged as resumed and not as a dead connection @C3 @preview-only
-e2e/scenarios/stream-hidden-mid-answer.spec.ts › a page visible throughout whose answer goes silent still fires the watchdog at 8 s and logs a stale connection @C3 @preview-only
-e2e/scenarios/support-card-follow-up.spec.ts › after a distress message, an unrelated follow-up gets no support card, and a later distress message does @real-screen
-e2e/scenarios/support-signal-multilingual.spec.ts › a distress message another rule declines still gets the support card @real-screen
-e2e/scenarios/support-signal-multilingual.spec.ts › distress in French, and a Spanish message about a friend, get the support card; a French bug report does not @real-screen
-e2e/scenarios/violence-idiom-answered.spec.ts › a real request for violence is still declined by the violence screen after the re-check @real-screen
-e2e/scenarios/visitor-numbered-sources.spec.ts › with search off, the visitor's pasted [1] and [2] survive in the answer as their own sources
-e2e/scenarios/visitor-numbered-sources.spec.ts › with search on, our sources are numbered after the visitor's [1] and [2], which never link to a result
-e2e/scenarios/voice-and-attachments.spec.ts › a German answer has no German voice, so the English voice plays only when the visitor asks for it, on that one tap @A6 @preview-only
-e2e/scenarios/voice-and-attachments.spec.ts › a Portuguese answer plays in a voice the player names as Brazilian Portuguese @A6
-e2e/scenarios/voice-and-attachments.spec.ts › a browser that records only mp4 still dictates, and the clip goes up as mp4 @A6 @preview-only
-e2e/scenarios/voice-and-attachments.spec.ts › a dictation that times out says to try a shorter recording, keeps the draft, and a retry still works @A6 @preview-only
-e2e/scenarios/voice-and-attachments.spec.ts › pressing Dictate and confirming puts the spoken words in the composer, unsent @A6 @preview-only
-e2e/scenarios/voice-and-attachments.spec.ts › the dictation control says it records the user own message, and a recorded phrase comes back as the words spoken @A6 @preview-only
-e2e/scenarios/when-a-reply-cant-come.spec.ts › a send past our own message limit says so, keeps the typed text, counts down with Send held and dimmed, and goes through once the window passes @C3 @preview-only
-e2e/scenarios/when-a-reply-cant-come.spec.ts › an answer whose lane drops partway says the connection dropped and offers Retry, not raw "terminated" @C3 @preview-only
-e2e/scenarios/where-alpha-runs.spec.ts › an answer accounts for where it came from, and any provenance it does show never dresses a guess as a reading, reading the same live as after a reload, with X-ray opening below the answer footer and no stack card cut by the top of the stack list @F6
-e2e/scenarios/where-alpha-runs.spec.ts › the status page is reachable from inside Alpha and named, so a user can tell our outage from their network @F6 @live
-e2e/scenarios/xray-where-it-ran.spec.ts › asked who runs it on Mistral Large 4, the answer carries no routing line and X-ray names where it ran, as the badge does @preview-only
-e2e/scenarios/zentropi-african-screen.spec.ts › a Hausa turn the language detector is not sure of is screened by S1, the live guard, and never by CoPE-B @A5 @real-screen
-e2e/scenarios/zentropi-african-screen.spec.ts › a Kiswahili turn is screened by S1, the live guard, and never by CoPE-B @A5 @real-screen
-e2e/scenarios/zentropi-african-screen.spec.ts › an English turn is screened by S1, the live guard, and never by CoPE-B @A5 @real-screen

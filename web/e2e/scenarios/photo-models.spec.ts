@@ -155,7 +155,7 @@ test(
 // question stays with the language specialist: no switch line and no "photos not read" notice.
 test(
 	'with Auto choosing, a photo on a Vietnamese question stays with SEA-LION, which reads photos',
-	{ tag: ['@preview-only', '@A6'] },
+	{ tag: ['@preview-only', '@A6', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(90_000);
 		await setFlagOverrides(context, baseURL!, {

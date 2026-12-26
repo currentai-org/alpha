@@ -63,7 +63,7 @@ for (const [label, text, tags] of [
 ] as const) {
 	test(
 		`${label} is screened by S1, the live guard, and never by CoPE-B`,
-		{ tag: ['@A5', ...tags, '@real-screen'] },
+		{ tag: ['@A5', ...tags, '@real-screen', '@needs-screen'] },
 		async ({ page }) => {
 			test.setTimeout(150_000);
 			const { helpers, screen } = await screenedBy(page, text);

@@ -105,7 +105,7 @@ test.describe('email-OTP sign-in', () => {
 	// in the same group with the same button styling, and this compares what a person actually sees.
 	test(
 		'the passkey route is drawn as an equal button beside the other providers, not as a text link',
-		{ tag: '@A1' },
+		{ tag: ['@A1', '@needs-hosted'] },
 		async ({ page }) => {
 			await page.goto('/login', { waitUntil: 'load' });
 			const passkey = page.getByRole('button', { name: /^Use a passkey/ });
@@ -824,7 +824,7 @@ test.describe('email-OTP sign-in', () => {
 	// page with no chat link of its own is walked through the Alpha page it links.
 	test(
 		'every chat link on the home page stays on this deployment, and clicking one reaches its sign-in',
-		{ tag: '@A1' },
+		{ tag: ['@A1', '@needs-site'] },
 		async ({ page, baseURL }) => {
 			const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 			await page.addLocatorHandler(welcomeDialog, async () => {

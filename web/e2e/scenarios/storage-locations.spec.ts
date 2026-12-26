@@ -84,7 +84,7 @@ async function flagsOn(
 
 test(
 	'Settings → Storage shows usage, Locations, linking your own bucket and where files are kept as headed sections with no file list, and refuses a token Hugging Face does not accept, with its reason',
-	{ tag: ['@preview-only', '@A3'] },
+	{ tag: ['@preview-only', '@A3', '@needs-hosted'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(120_000);
 		await flagsOn(context, baseURL!);

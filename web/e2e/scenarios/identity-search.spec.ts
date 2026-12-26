@@ -220,7 +220,7 @@ for (const [lang, question] of [
 
 test(
 	'asked for this week’s news, Alpha still searches the web',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@needs-search'] },
 	async ({ page }) => {
 		test.setTimeout(120_000);
 		const { stored, liveLines, searchingShown } = await askOnce(
@@ -295,7 +295,7 @@ test(
 
 test(
 	'asked about a product in our catalog, Alpha says it is searching our documents, not the web',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@needs-search'] },
 	async ({ page }) => {
 		test.setTimeout(120_000);
 		const { stored, liveLines, searchingShown } = await askOnce(

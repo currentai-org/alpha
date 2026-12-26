@@ -26,7 +26,7 @@ import { backendHost, laneVendor } from '../../src/lib/chat/servingProvenance';
 
 test(
 	'the status page is reachable from inside Alpha and named, so a user can tell our outage from their network',
-	{ tag: ['@F6', '@live'] },
+	{ tag: ['@F6', '@live', '@needs-hosted'] },
 	async ({ page }) => {
 		await journeyStep(page, 'F6', 5, async () => {
 			await page.goto('/settings/personalization', { waitUntil: 'commit' });
@@ -49,7 +49,7 @@ test(
 
 test(
 	'an answer accounts for where it came from, and any provenance it does show never dresses a guess as a reading, reading the same live as after a reload, with X-ray opening below the answer footer and no stack card cut by the top of the stack list',
-	{ tag: '@F6' },
+	{ tag: ['@F6', '@needs-hosted'] },
 	async ({ page }) => {
 		// The welcome dialog can mount at any point after first paint and makes the rest of the page
 		// inert while it is up — see chat-message-send.spec.ts for the full reasoning and the two
