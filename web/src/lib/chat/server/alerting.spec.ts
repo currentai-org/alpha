@@ -73,7 +73,7 @@ vi.mock("$lib/chat/server/logger", () => ({
 	securityLogger: { info: vi.fn(), warn: vi.fn() },
 }));
 
-import { recordProbe, recordRateLimitTrip, clearRateLimitTrip, HEARTBEAT_ENV_BY_KEY } from "./alerting";
+import { recordProbe, recordRateLimitTrip, clearRateLimitTrip, recordModelLogin, HEARTBEAT_ENV_BY_KEY } from "./alerting";
 import { logger } from "$lib/chat/server/logger";
 
 const KEY = "coop:verdict";
@@ -431,5 +431,27 @@ describe("an alert from a non-production deployment says so", () => {
 			sourceEnv.origin = "https://chat.example.org";
 		}
 		expect(bodyOf(0)).toContain("this installation (unknown environment) — Coop verdict path");
+	});
+});
+
+describe("recordModelLogin", () => {
+	it("posts on the first login-shaped answer, naming the host and the shapes", async () => {
+		await recordModelLogin(["AWS access key", "private key"], "models.example.org");
+		expect(slackCalls()).toHaveLength(1);
+		expect(bodyOf(0)).toContain("models.example.org");
+		expect(bodyOf(0)).toContain("AWS access key, private key");
+	});
+
+	it("posts once while it keeps happening, and again after 30 minutes", async () => {
+		vi.useFakeTimers();
+		try {
+			for (let i = 0; i < 5; i++) await recordModelLogin(["AWS access key"], "models.example.org");
+			expect(slackCalls()).toHaveLength(1);
+			vi.advanceTimersByTime(30 * 60_000);
+			await recordModelLogin(["AWS access key"], "models.example.org");
+			expect(slackCalls()).toHaveLength(2);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
