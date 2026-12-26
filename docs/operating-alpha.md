@@ -198,7 +198,7 @@ restored this way.
 ## What watches the hosted install
 
 The deploy smoke, the app's own scheduled job and the scheduled watchers (`synthetic-turn.yml`,
-`release-drift.yml` and `prod-config.yml`, in the `watchers` environment, and `sandbox-alert.yml`, in its own) run from this repository. The URL monitor runs from
+`release-drift.yml`, `prod-config.yml` and `overdue.yml`, in the `watchers` environment, and `sandbox-alert.yml`, in its own) run from this repository. The URL monitor runs from
 the maintainers' monitoring, outside it. A watcher posts when its check starts failing and again when it
 recovers (`.github/scripts/alert-on-change.sh`).
 
@@ -212,6 +212,7 @@ recovers (`.github/scripts/alert-on-change.sh`).
 | Release drift (`release-drift.yml`): production's `/api/version` commit and the sandbox service's `/healthz` build are the newest release tag's | scheduled every 30 minutes | the alerts channel and a red run, once the web app has drifted for over an hour or the sandbox service for over four |
 | Default image (`default-image.yml`): every `ghcr.io/currentai-org/alpha:<version>` pin on main (the compose defaults and the README commands), and every other ghcr.io image a deploy/ or selfhost/ compose file pins, resolves anonymously, as a self-hoster's pull asks | on every push to main, and hourly | a red run naming the file, line and tag, once an alpha pin is missing for over two hours, or at once for any other image |
 | Production config (`prod-config.yml`): production serves the search-trigger strategy `web/config/prod-config-expectations.json` names | scheduled hourly | the alerts channel, on the first failed run |
+| Security fixes (`overdue.yml`): no high or critical Dependabot alert has been open for more than three days; the run and the post give only the count | scheduled daily | the alerts channel, on the first failed run |
 | The sandbox service's Axiom dataset (`sandbox-alert.yml`): the E2B host near full or refusing sandboxes, the judge unreachable, turns rejected or capped, orphaned tasks, a log sink dropping records | scheduled every 30 minutes | the alerts channel, on every run a check trips |
 
 `/chat/healthcheck` answers 503 only when the model registry can't serve a turn. It answers 200 while a
