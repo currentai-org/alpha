@@ -15,7 +15,7 @@ test(
 	async ({ page, context, baseURL }) => {
 		// Past-chat search is the one memory control that works, behind its own flag. With the
 		// flag off, the whole section stays Coming soon.
-		await setFlagOverrides(context, baseURL!, { 'past-chat-search': false });
+		await setFlagOverrides(context, baseURL!, { 'past-chat-search': false, 'memory-notes': false });
 		await page.addLocatorHandler(
 			page.getByRole('dialog', { name: /Welcome to Alpha/ }),
 			async (d) => {

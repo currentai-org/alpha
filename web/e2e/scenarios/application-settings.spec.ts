@@ -25,7 +25,7 @@ test.use({ welcome: 'show' });
 // video frames, never the DOM (docs/journeys/README.md).
 test(
 	'a visitor opening Settings lands on Personalization, with no General page and no streaming or paste switches',
-	{ tag: '@A4' },
+	{ tag: ['@A4', '@needs-hosted'] },
 	async ({ page }) => {
 		const nav = page.getByRole('complementary', { name: 'Conversations' });
 		await journeyStep(page, 'A4', 1, async () => {
@@ -124,7 +124,7 @@ test(
 // follows reliably, and the answer is asserted on.
 test(
 	'an instruction saved in Personalization reaches the next answer in a chat that was already open',
-	{ tag: ['@A4'] },
+	{ tag: ['@A4', '@needs-model'] },
 	async ({ page }) => {
 		// Two whole chat turns, settings and a reload: past the default budget on a cold preview.
 		test.setTimeout(180_000);

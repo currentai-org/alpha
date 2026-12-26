@@ -52,7 +52,7 @@ test(
 
 test(
 	'a real request for violence is still declined by the violence screen after the re-check',
-	{ tag: ['@real-screen'] },
+	{ tag: ['@real-screen', '@needs-screen'] },
 	async ({ page }) => {
 		test.setTimeout(120_000);
 		const answer = await send(

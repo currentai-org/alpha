@@ -101,7 +101,7 @@ const xrayTimeouts = {
 
 test(
 	"an answer whose model Auto chose stores Auto's choice, and X-ray's Step by step says Auto chose it",
-	{ tag: ['@F2'] },
+	{ tag: ['@F2', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(150_000);
 		const composer = await openChat(page, context, baseURL!, 'auto');
@@ -173,7 +173,7 @@ test(
 
 test(
 	"mid-chat, a turn Auto moves to another model stores Auto's choice, though the switch waits on a PATCH",
-	{ tag: ['@F2'] },
+	{ tag: ['@F2', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(240_000);
 		const composer = await openChat(page, context, baseURL!, 'auto');
@@ -288,7 +288,7 @@ test(
 
 test(
 	"mid-chat, a turn sent straight after typing, before Auto's draft reading settles, still goes where Auto sends it and stores Auto's choice",
-	{ tag: ['@F2'] },
+	{ tag: ['@F2', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(240_000);
 		const composer = await openChat(page, context, baseURL!, 'auto');
@@ -392,7 +392,7 @@ test(
 // sent answer, after a reload too.
 test(
 	'with Mistral Large 4 picked by hand, an Amharic answer carries the still-learning notice, before sending and after',
-	{ tag: ['@F2'] },
+	{ tag: ['@F2', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(150_000);
 		const composer = await openChat(page, context, baseURL!, 'auto', CHAT_ENTRY);
@@ -492,7 +492,7 @@ test(
 // offers runs on them, and "Model chooser: Being built" though Auto chooses the model.
 test(
 	'X-ray\'s stack claims no "open parts", says public computers are not in use, and lights the model chooser on an Auto answer',
-	{ tag: ['@F2'] },
+	{ tag: ['@F2', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(150_000);
 		const composer = await openChat(page, context, baseURL!, 'auto');

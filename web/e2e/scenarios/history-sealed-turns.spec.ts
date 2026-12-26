@@ -234,7 +234,7 @@ async function bucketObject(path: string, accessToken: string): Promise<string |
 // seal to the old recipient. Two key reads per run, to stay clear of the shared token's cap.
 test(
 	'after account deletion, the stored history recipient and wrap are both the tombstone, so nothing can seal to the old key',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@needs-hosted'] },
 	async ({ page, context, baseURL }) => {
 		const token = process.env.HF_BUCKETS_TOKEN;
 		expect(token, 'HF_BUCKETS_TOKEN is unset, so the key bucket cannot be read').toBeTruthy();

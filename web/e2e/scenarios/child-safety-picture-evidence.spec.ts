@@ -34,7 +34,7 @@ function databaseUrl(): string {
 
 test(
 	'a picture in a turn declined for child safety leaves My files, its old URL answers 404, the reopened chat shows it only by name, and the decline names its quarantine copy',
-	{ tag: ['@preview-only', '@A6', '@real-screen'] },
+	{ tag: ['@preview-only', '@A6', '@real-screen', '@needs-screen'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(180_000);
 		await setFlagOverrides(context, baseURL!, { 'custodial-storage-view': true });
