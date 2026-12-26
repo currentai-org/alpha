@@ -155,8 +155,11 @@ test(
 	{ tag: ['@preview-only'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(180_000);
-		// The recovery step is not what this tests, and the key route does not depend on the flag.
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': false });
+		// The recovery step is not what this tests, but a key is made only where chats are sealed.
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': false,
+			'history-seal-writes': true
+		});
 		await signInAsFreshUser(page);
 		await composerHydrated(page);
 
