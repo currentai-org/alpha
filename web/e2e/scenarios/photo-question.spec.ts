@@ -793,9 +793,6 @@ test(
 	}
 );
 
-// The attachment row inside the composer adds 72 px, so the block pins only when the free space is under that.
-const ROOM_UNDER_A_PHOTO_ROW = 40;
-
 // The empty chat centres its greeting and composer, and the photo row grows the composer,
 // so attaching a photo moved the message box out from under the person about to type. Measured as
 // the box's top edge before the paste and once the photo shows; a few pixels of rounding pass.
@@ -805,22 +802,18 @@ async function attachLeavesTheBoxInPlace(page: Page, name: string, pinned: boole
 	const box = page.getByLabel('Message AI Potluck');
 	const top = async () => (await box.boundingBox())?.y ?? Number.NaN;
 	// The landing settles (fonts, the model line) before the baseline is read.
-	let before = Number.NaN;
-	const settle = async () => {
-		before = await top();
-		await expect
-			.poll(
-				async () => {
-					const now = await top();
-					const steady = Math.abs(now - before) < 1;
-					before = now;
-					return steady;
-				},
-				{ timeout: 10_000, intervals: [300] }
-			)
-			.toBe(true);
-	};
-	await settle();
+	let before = await top();
+	await expect
+		.poll(
+			async () => {
+				const now = await top();
+				const steady = Math.abs(now - before) < 1;
+				before = now;
+				return steady;
+			},
+			{ timeout: 10_000, intervals: [300] }
+		)
+		.toBe(true);
 	// The free space around the centred block, which decides whether the lift alone can absorb the row.
 	const landingStyle = () =>
 		page.evaluate(() => {
@@ -834,15 +827,7 @@ async function attachLeavesTheBoxInPlace(page: Page, name: string, pinned: boole
 				marginBottom: landing.style.marginBottom || null
 			};
 		});
-	let centring = (await landingStyle())?.free ?? Number.NaN;
-	const view = page.viewportSize();
-	if (pinned && view) {
-		// The rows around the landing differ between installs, so the height that leaves this much room does too.
-		const height = Math.round(view.height - centring + ROOM_UNDER_A_PHOTO_ROW);
-		await page.setViewportSize({ width: view.width, height });
-		await settle();
-		centring = (await landingStyle())?.free ?? Number.NaN;
-	}
+	const centring = (await landingStyle())?.free ?? Number.NaN;
 
 	await pasteImage(page, 'shapes.png', 'image/png', await shapesPng());
 	await expect(
@@ -929,8 +914,10 @@ test(
 );
 
 test.describe('on a window with some centring room, less than the photo row needs', () => {
-	// Tall enough that the landing has room to spare; the test then shortens it to leave some room, less than the row.
-	test.use({ viewport: { width: 1280, height: 800 } });
+	// The landing's free space is the window height less about 566 px on a preview and 616 px on a
+	// bare self-hosted install, and the attachment row inside the composer adds 72 px, so the block pins
+	// only when that free space is under 72 px. 630 leaves about 64 or 14 px: some room, less than the row.
+	test.use({ viewport: { width: 1280, height: 630 } });
 	test(
 		'attaching a photo on the empty chat leaves the message box where it was, with the block pinned and the column scrolled',
 		{ tag: ['@A6', '@preview-only'] },
