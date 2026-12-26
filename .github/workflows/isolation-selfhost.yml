@@ -26,6 +26,7 @@ on:
       - .github/deploy-isolation.compose.yaml
       - .github/isolation-echo-model.mjs
       - .github/scripts/isolation-verdict.mjs
+      - web/e2e/isolation-selfhost.config.ts
       - web/e2e/scenarios/cross-conversation-isolation.spec.ts
   workflow_dispatch:
     inputs:

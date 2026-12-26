@@ -65,14 +65,12 @@ BETTER_AUTH_SECRET=$(setting BETTER_AUTH_SECRET)
 [ -n "$SCENARIO_AGENT_SERVICE_KEY" ] && [ -n "$SCENARIO_AGENT_SERVICE_TOKEN" ] && [ -n "$BETTER_AUTH_SECRET" ] ||
 	fail "could not read the stack's sandbox key or auth secret"
 export SCENARIO_AGENT_SERVICE_KEY SCENARIO_AGENT_SERVICE_TOKEN BETTER_AUTH_SECRET
-export SCENARIO_BASE_URL="http://localhost:${PORT:-3000}" SCENARIO_CHAT_SURFACE=1 SCENARIO_WORKERS=1 SCENARIO_ON_DEMAND=1
+export SCENARIO_BASE_URL="http://localhost:${PORT:-3000}" SCENARIO_CHAT_SURFACE=1
 export SCENARIO_DATABASE_URL="postgres://alpha:${db_password:-alpha}@127.0.0.1:5432/alpha"
 export SCENARIO_SANDBOX_URL=http://127.0.0.1:8731
-# Playwright resolves a relative name from the config's folder, so this one is absolute.
-export PLAYWRIGHT_JSON_OUTPUT_NAME="$root/web/test-results/report.json"
-
 cd "$root/web"
-rm -f "$PLAYWRIGHT_JSON_OUTPUT_NAME"
+report=test-results/report.json
+rm -f "$report"
 # The verdict, not Playwright's exit code, decides: a miss under the recall floor only warns there.
-pnpm exec playwright test -c e2e/playwright.config.ts --project=chromium cross-conversation-isolation --retries 0 --reporter=list,json || true
-node "$root/.github/scripts/isolation-verdict.mjs" "$PLAYWRIGHT_JSON_OUTPUT_NAME"
+pnpm exec playwright test --config=e2e/isolation-selfhost.config.ts || true
+node "$root/.github/scripts/isolation-verdict.mjs" "$report"
