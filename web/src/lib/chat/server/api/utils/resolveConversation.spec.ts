@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// resolveConversation's owner-mismatch branch logs the owner's actual sessionId/userId
-// alongside the requester's, so a live occurrence names which identity won rather than only
-// "cookie was present". Mirrors auth.betterAuthBridge.spec.ts's DB-mocking convention.
+// resolveConversation's owner-mismatch branch logs whether the session and the account match the owner's,
+// so a live occurrence names which identity differs. It logs no id of either side. Mirrors
+// auth.betterAuthBridge.spec.ts's DB-mocking convention.
 vi.mock("$lib/chat/server/database", () => ({
 	collections: {
 		conversations: {
@@ -32,7 +32,7 @@ describe("resolveConversation — 403 identity logging", () => {
 		warn.mockReset();
 	});
 
-	it("answers another session's conversation with the same 404 as a missing one, and logs both identities", async () => {
+	it("answers another session's conversation with the same 404 as a missing one, and logs that the session differs", async () => {
 		conversationsFindOne
 			.mockResolvedValueOnce(null) // the authCondition-scoped lookup: no match for this requester
 			.mockResolvedValueOnce({ _id: new ObjectId(id), sessionId: "owner-session-hash", userId: undefined }); // the bare existence re-check
@@ -46,11 +46,18 @@ describe("resolveConversation — 403 identity logging", () => {
 		expect(warn).toHaveBeenCalledTimes(1);
 		const [fields, message] = warn.mock.calls[0];
 		expect(message).toContain("[auth][CUR-1315]");
-		expect(fields).toMatchObject({
-			conversationId: id,
-			requesterSessionId: "requester-session-hash",
-			ownerSessionId: "owner-session-hash",
-		});
+		expect(fields).toEqual({ sameSession: false, sameUser: true });
+	});
+
+	it("tells another account's conversation from another session's, and holds no raw account or session id", async () => {
+		conversationsFindOne
+			.mockResolvedValueOnce(null)
+			.mockResolvedValueOnce({ _id: new ObjectId(id), sessionId: "shared-session-hash", userId: "owner-account" });
+		const locals = { sessionId: "shared-session-hash", user: { _id: "requester-account" } } as unknown as App.Locals;
+
+		await expect(resolveConversation(id, locals)).rejects.toMatchObject({ status: 404 });
+
+		expect(warn.mock.calls[0][0]).toEqual({ sameSession: true, sameUser: false });
 	});
 
 	it("does not log when the conversation genuinely does not exist", async () => {
