@@ -8,9 +8,14 @@ services:
     environment:
       ECHO_LEAK: ${ECHO_LEAK:-}
     volumes: ["${GITHUB_WORKSPACE:-..}/.github/isolation-echo-model.mjs:/echo/isolation-echo-model.mjs:ro"]
+    # The image's own health check asks for web, which this container doesn't run.
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4010/v1/models').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      retries: 6
   web:
     depends_on:
-      echo: { condition: service_started }
+      echo: { condition: service_healthy }
     environment:
       MODEL_ALLOWLIST: mistral-large-2610
       TASK_MODEL: mistral-large-2610
