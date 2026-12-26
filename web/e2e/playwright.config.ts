@@ -126,7 +126,7 @@ const EXCLUDED_TAGS = [
 	// it out. No workflow in this repository sets it today.
 	process.env.SCENARIO_SKIP_APEX_RP === '1' ? 'apex-rp' : null,
 	// @on-demand specs are too large for a whole-suite run (fifty accounts, a hundred turns), so every run
-	// leaves them out unless SCENARIO_ON_DEMAND=1 asks for them (isolation-selfhost.yml).
+	// leaves them out unless SCENARIO_ON_DEMAND=1 asks for them. isolation-selfhost.config.ts runs its own.
 	process.env.SCENARIO_ON_DEMAND === '1' ? null : 'on-demand',
 	// @no-replay specs need a live model answer every run, so a mock-model run leaves them out and
 	// answers the rest from the mock. no-replay-develop.yml runs them live, signed in, against develop.
