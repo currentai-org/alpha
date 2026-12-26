@@ -1,0 +1,123 @@
+# The cross-conversation isolation check: fifty-eight accounts at once on a self-host install started here, and
+# none may see another's text, files or long tasks (web/e2e/scenarios/cross-conversation-isolation.spec.ts, run by
+# .github/deploy-isolation.sh). The install is this commit's web and sandbox. A stand-in model repeats every
+# marker it is sent, so the job needs no key and no hosted site.
+#
+# A release tags, and a version bump merges, only after a green run on main under 7 days old
+# (.github/scripts/isolation-fresh.sh, which finds these runs by their title). It runs nightly, so the newest
+# is normally hours old. A pull request that changes the check itself runs it too, and the gate ignores that run.
+#
+# .github/scripts/isolation-verdict.mjs grades it: a leak, or a path that never ran, fails it; recall under the
+# spec's floor only warns. A leak also posts to the alerts channel, from a job in web-develop because that
+# environment holds SLACK_ALERT_WEBHOOK.
+#
+# Budget: 30 minutes wall. Each sandbox conversation waits out the one before it, which is most of that.
+name: Isolation check on a self-host install
+# A proof run fails on purpose, so it gets a title the release gate doesn't read.
+run-name: ${{ inputs.prove_red == 'leak' && 'Isolation alert proof (prove_red)' || github.event_name == 'pull_request' && 'Isolation check on a pull request' || 'Isolation check on a self-host install' }}
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  pull_request:
+    paths:
+      - .github/workflows/isolation-selfhost.yml
+      - .github/deploy-isolation.sh
+      - .github/deploy-isolation.compose.yaml
+      - .github/isolation-echo-model.mjs
+      - .github/scripts/isolation-verdict.mjs
+      - web/e2e/isolation-selfhost.config.ts
+      - web/e2e/scenarios/cross-conversation-isolation.spec.ts
+  workflow_dispatch:
+    inputs:
+      prove_red:
+        description: '"leak" has the stand-in model answer with another conversation''s marker, to show the run fails and the alert fires (the alert goes to the summary, not the channel)'
+        required: false
+        default: none
+        type: choice
+        options: [none, leak]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: isolation-selfhost-${{ github.ref }}-${{ inputs.prove_red || 'none' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  isolation:
+    name: no conversation sees another's text, files or long tasks
+    if: github.repository == 'currentai-org/alpha'
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      leaks: ${{ steps.check.outputs.leaks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: Local registry
+        run: docker run -d --name registry -p 5000:5000 registry:2
+      # Web's image builds while its dependencies and Chromium install.
+      - name: Start building this commit's image
+        run: |
+          image=localhost:5000/alpha:isolation
+          echo "ALPHA_IMAGE=$image" >> "$GITHUB_ENV"
+          # shellcheck disable=SC2016 # $1, $2 and $? expand in the inner bash, not here
+          nohup bash -c 'docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t "$1" . && docker push "$1"; echo $? > "$2"' \
+            build "$image" "$RUNNER_TEMP/image-build.status" > "$RUNNER_TEMP/image-build.log" 2>&1 &
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install web's dependencies and Playwright's Chromium
+        run: |
+          pnpm install --frozen-lockfile
+          cd web && sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
+      - name: This commit's image is built
+        run: |
+          status=$RUNNER_TEMP/image-build.status
+          waited=0
+          until [ -f "$status" ] || [ "$waited" -ge 900 ]; do sleep 2; waited=$((waited + 2)); done
+          tail -n 40 "$RUNNER_TEMP/image-build.log"
+          [ "$(cat "$status" 2>/dev/null)" = 0 ] || { echo "::error::this commit's image did not build and push"; exit 1; }
+      - name: The isolation check against the install
+        id: check
+        env:
+          ECHO_LEAK: ${{ inputs.prove_red == 'leak' && '1' || '' }}
+          # A proof needs only enough conversations to cross.
+          ISOLATION_TEXT: ${{ inputs.prove_red == 'leak' && '4' || '' }}
+          ISOLATION_FILES: ${{ inputs.prove_red == 'leak' && '0' || '' }}
+        run: .github/deploy-isolation.sh
+      # The accounts, markers and keys in it were made in this run and end with the stack.
+      - name: Upload what the failure looked like
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: isolation-selfhost-${{ github.run_attempt }}
+          path: web/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  alert-leak:
+    name: Alert the channel on an isolation leak
+    needs: isolation
+    if: always() && github.event_name != 'pull_request' && needs.isolation.outputs.leaks != '' && needs.isolation.outputs.leaks != '0'
+    environment: web-develop
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Tell the alerts channel
+        env:
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          LEAKS: ${{ needs.isolation.outputs.leaks }}
+          PROVE_RED: ${{ inputs.prove_red || 'none' }}
+        run: |
+          .github/scripts/tell-alerts.sh "🔴 cross-conversation isolation on a self-host install: $LEAKS leak(s), one account's conversation saw another's marker, id or file."

@@ -8,10 +8,10 @@ trap 'rm -rf "$dir"' EXIT
 bad=0
 now=$(date -d 2026-12-14T12:00:00Z +%s)
 version=$(jq -r '."."' .release-please-manifest.json)
-I="Isolation check on develop"
-printf '%s\n' "$I|success|2026-12-10T06:17:00Z" | jq -R 'split("|") | {display_title: .[0], conclusion: .[1], created_at: .[2], html_url: "https://example.test/run"}' | jq -s '{workflow_runs: .}' > "$dir/green.json"
-printf '%s\n' "$I|failure|2026-12-12T06:17:00Z" | jq -R 'split("|") | {display_title: .[0], conclusion: .[1], created_at: .[2], html_url: "https://example.test/run"}' | jq -s '{workflow_runs: .}' > "$dir/leak.json"
-printf '%s\n' "$I|success|2026-12-01T06:17:00Z" | jq -R 'split("|") | {display_title: .[0], conclusion: .[1], created_at: .[2], html_url: "https://example.test/run"}' | jq -s '{workflow_runs: .}' > "$dir/stale.json"
+I="Isolation check on a self-host install"
+printf '%s\n' "$I|success|2026-12-10T06:17:00Z" | jq -R 'split("|") | {display_title: .[0], conclusion: .[1], created_at: .[2], head_branch: (.[3] // "main"), html_url: "https://example.test/run"}' | jq -s '{workflow_runs: .}' > "$dir/green.json"
+printf '%s\n' "$I|failure|2026-12-12T06:17:00Z" | jq -R 'split("|") | {display_title: .[0], conclusion: .[1], created_at: .[2], head_branch: (.[3] // "main"), html_url: "https://example.test/run"}' | jq -s '{workflow_runs: .}' > "$dir/leak.json"
+printf '%s\n' "$I|success|2026-12-01T06:17:00Z" | jq -R 'split("|") | {display_title: .[0], conclusion: .[1], created_at: .[2], head_branch: (.[3] // "main"), html_url: "https://example.test/run"}' | jq -s '{workflow_runs: .}' > "$dir/stale.json"
 
 expect() { # name base-version runs want-exit
 	BASE_VERSION=$2 RUNS_JSON="$dir/$3.json" NOW=$now .github/scripts/release-bump-isolation.sh > /dev/null 2>&1
