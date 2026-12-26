@@ -11,6 +11,9 @@ releases: no new features, and no fixes for bugs that aren't security holes. Rep
 A `deploy/` stack moves to each patch release with `./update.sh`, which verifies the new image's signature
 first. To take Alpha further, fork it; [`GOVERNANCE.md`](GOVERNANCE.md) covers forking.
 
+The hosted demo at [alpha.aipotluck.org](https://alpha.aipotluck.org) keeps running until the project that
+succeeds Alpha has a demo of its own, and no later than 2027-01-31.
+
 ### Upgrading from an earlier preview
 
 Anyone running an earlier 0.3.0 preview should upgrade: the later previews and 0.3.0 carry fixes to sign-in
