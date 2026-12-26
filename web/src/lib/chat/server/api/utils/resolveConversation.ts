@@ -27,22 +27,16 @@ export async function resolveConversation(id: string, locals: App.Locals) {
 	});
 
 	if (!conversation) {
-		// findOne rather than a countDocuments existence check, so a denial (below) can log the
-		// ACTUAL identity mismatch, not just "cookie was present". Without the owner's sessionId, a 403 after a
-		// 200 on the same resource from the same apparent client cannot be told apart as a cookie-value
-		// change or a read consistency issue.
-		// sessionId is already a one-way sha256 hash stored in plaintext on every conversation row
-		// (never the raw secret cookie), so logging it here exposes nothing the DB doesn't already.
+		// findOne rather than a countDocuments existence check, so a denial (below) can say WHICH identity
+		// differs, not just "cookie was present". That tells a changed cookie from another account's
+		// conversation. Neither side's ids are logged: whether they match is all the line is for.
 		const owner = await collections.conversations.findOne({ _id: new ObjectId(id) });
 
 		if (owner) {
 			logger.warn(
 				{
-					conversationId: id,
-					requesterSessionId: locals.sessionId,
-					requesterUserId: locals.user?._id?.toString(),
-					ownerSessionId: owner.sessionId,
-					ownerUserId: owner.userId?.toString(),
+					sameSession: owner.sessionId === locals.sessionId,
+					sameUser: owner.userId?.toString() === locals.user?._id?.toString(),
 				},
 				"[auth][CUR-1315] resolveConversation denied — owner identity did not match the requester"
 			);

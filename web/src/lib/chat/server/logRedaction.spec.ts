@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import pino from "pino";
+import { ObjectId } from "bson";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { buildLoggerOptions } from "./loggerOptions";
 import { runWithRequestContext } from "./requestContext";
@@ -166,6 +167,27 @@ describe("server log lines never carry a user's message body", () => {
 			logger.info({ qLength: 42, model: "mistral-large-2512", ms: 812, ok: true }, "[rag] timing")
 		);
 		expect(JSON.parse(line)).toMatchObject({ qLength: 42, model: "mistral-large-2512", ms: 812, ok: true });
+	});
+});
+
+describe("server log lines never carry a raw account id", () => {
+	const ACCOUNT = "made-up-account-1";
+
+	it.each(["userId", "ownerUserId", "user_id"])("hashes `%s` as it hashes `user`, at the top and nested", (field) => {
+		const [line] = capture((logger) => logger.warn({ [field]: ACCOUNT, turn: { [field]: ACCOUNT } }, "a line"));
+		expect(line).not.toContain(ACCOUNT);
+		expect(JSON.parse(line)[field]).toBe(hashUser(ACCOUNT));
+		expect(JSON.parse(line).turn[field]).toBe(hashUser(ACCOUNT));
+	});
+
+	it("hashes an ObjectId account id as its string, and leaves an absent one absent", () => {
+		const id = new ObjectId();
+		const [line, none] = capture((logger) => {
+			logger.info({ userId: id }, "Exported user data");
+			logger.info({ userId: undefined }, "a guest");
+		});
+		expect(JSON.parse(line).userId).toBe(hashUser(id.toHexString()));
+		expect(JSON.parse(none)).not.toHaveProperty("userId");
 	});
 });
 
