@@ -93,7 +93,7 @@ from the first that holds it. The store must hold every secret in `modules/bot/s
 `LINEAR_API_TOKEN`, `MISTRAL_CHAT_API_KEY`, `NOTION_API_TOKEN`, `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`,
 `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY` (a multi-line PEM; its newlines are kept),
 `OSO_API_KEY` (the Gap Map tools' key), `TAFEREEL_KEY` and `TAFEREEL_DEPLOY_KEY` (the read-only task-tracker tool,
-which the bot turns on only when both are set), and `CURRENTBOT_ROUTE_APP_ID`, `CURRENTBOT_ROUTE_APP_INSTALLATION_ID` and
+which the bot turns on only when both are set, with the settings `TAFEREEL_AGENT` and `TAFEREEL_ROOTS`), and `CURRENTBOT_ROUTE_APP_ID`, `CURRENTBOT_ROUTE_APP_INSTALLATION_ID` and
 `CURRENTBOT_ROUTE_APP_PRIVATE_KEY` (the GitHub App that opens issues for the coding agent on the repositories in the
 `CURRENTBOT_ROUTE_REPOS` setting; the bot routes tasks only when all three, that setting and the task-tracker pair are set),
 and `AXIOM_QUERY_TOKEN` and `AXIOM_ORG_ID` (a read-only Axiom query token and the organization's id; the bot reads the
