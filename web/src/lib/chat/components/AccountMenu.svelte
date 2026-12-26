@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { base } from '$lib/chat/paths';
+	import { base, hasSitePages } from '$lib/chat/paths';
 	import { accountInitials } from '$lib/chat/accountInitials';
 	import { page } from '$app/state';
 	import { dev } from '$app/env';
@@ -428,15 +428,17 @@
 						<RiFeedbackLine aria-hidden="true" /> {m.product_giveFeedback()}
 						<RiArrowRightUpLine aria-hidden="true" class="ml-auto" />
 					</Menu.LinkItem>
-					<Menu.LinkItem href={`${base}/privacy-notice`}>
-						<RiFileTextLine aria-hidden="true" /> {m.product_privacyNotice()}
-					</Menu.LinkItem>
-					<Menu.LinkItem href={`${base}/trust-and-safety`}>
-						<RiShieldCheckLine aria-hidden="true" /> {m.product_trustSafety()}
-					</Menu.LinkItem>
-					<Menu.LinkItem href={`${base}/terms-of-use`}>
-						<RiFileTextLine aria-hidden="true" /> {m.product_termsOfUse()}
-					</Menu.LinkItem>
+					{#if hasSitePages()}
+						<Menu.LinkItem href={`${base}/privacy-notice`}>
+							<RiFileTextLine aria-hidden="true" /> {m.product_privacyNotice()}
+						</Menu.LinkItem>
+						<Menu.LinkItem href={`${base}/trust-and-safety`}>
+							<RiShieldCheckLine aria-hidden="true" /> {m.product_trustSafety()}
+						</Menu.LinkItem>
+						<Menu.LinkItem href={`${base}/terms-of-use`}>
+							<RiFileTextLine aria-hidden="true" /> {m.product_termsOfUse()}
+						</Menu.LinkItem>
+					{/if}
 					{#if __COPY_EDIT__}
 						<Menu.Item onSelect={() => void startCopyEdit()} data-dev-edit-text>
 							<RiEditLine aria-hidden="true" /> Edit text

@@ -44,6 +44,11 @@ describe("delete-date banner", () => {
 		expect(expiryWarningShows(expires, now)).toBe(true);
 	});
 
+	it("says 30, not 31, on a page opened a moment before its chat was made", () => {
+		const expires = conversationExpiresAt(new Date(now.getTime() + 2_000), longAgoLaunch, now);
+		expect(daysUntil(expires, now)).toBe(30);
+	});
+
 	it("with no launch recorded yet, counts from now: nothing warns before the first sweep", () => {
 		const expires = conversationExpiresAt(ago(100), null, now);
 		expect(daysUntil(expires, now)).toBe(30);

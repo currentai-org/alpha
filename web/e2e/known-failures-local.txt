@@ -4,13 +4,6 @@
 # A scenario the local run can never pass is not listed: it carries a tag that says what is missing
 # (the @needs-… tags in playwright.config.ts).
 
-# A new chat says "31 days left": the badge rounds up from a clock read before the chat was made.
-e2e/scenarios/conversation-expiry.spec.ts › with conversation expiry on, a chat shows its days left and the preview line reaches the Open WebUI export in one click @preview-only @A3
-
-# An install with no website beside it has no privacy notice, and its links to one end on a 404.
-e2e/scenarios/guest-retention-notice.spec.ts › a guest reaches the privacy notice from Data & privacy, reads what deletion reaches, and finds the trust page @A3
-e2e/scenarios/legal-links-in-account-menu.spec.ts › a guest finds the privacy notice, trust and safety, and terms of use in the account menu, and each page opens @live
-
 # After a reload before the question is saved, the answer reads "Stopped before any answer arrived".
 e2e/scenarios/reload-before-save.spec.ts › reloading before the question is saved still shows the question and its answer, with no second reload @C3 @preview-only
 

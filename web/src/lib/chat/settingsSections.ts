@@ -3,7 +3,7 @@ import type { Component } from 'svelte';
 import { writable } from 'svelte/store';
 import { dev } from '$app/env';
 import { redirect } from '@sveltejs/kit';
-import { base } from '$lib/chat/paths';
+import { base, hasSitePages } from '$lib/chat/paths';
 import RiPaletteLine from '~icons/ri/palette-line';
 import RiUserHeartLine from '~icons/ri/user-heart-line';
 import RiShieldUserLine from '~icons/ri/shield-user-line';
@@ -255,10 +255,12 @@ export interface SettingsExternalLink {
 /**
  * Pages outside settings that the settings list links to. They open in a new tab, so settings stays.
  * The status page is the deployment's own (page.data.statusPageUrl, statusPage.ts); a self-host with no
- * STATUS_PAGE_URL has none, so the entry is left out rather than sending people to ours.
+ * STATUS_PAGE_URL has none, so the entry is left out rather than sending people to ours. A self-host with no
+ * site beside it has no privacy notice page either.
  */
 export function settingsExternalLinks(statusPageUrl: string | null | undefined): SettingsExternalLink[] {
-	const links: SettingsExternalLink[] = [{ href: '/privacy-notice', label: m.product_aboutPrivacy(), icon: RiInformationLine }];
+	const links: SettingsExternalLink[] = [];
+	if (hasSitePages()) links.push({ href: '/privacy-notice', label: m.product_aboutPrivacy(), icon: RiInformationLine });
 	if (statusPageUrl) links.push({ href: statusPageUrl, label: m.product_statusPage(), icon: RiPulseLine });
 	return links;
 }

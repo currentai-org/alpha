@@ -93,7 +93,7 @@ test(
 // beside 30-day guest retention, and the gateway's unbounded log of prompts.
 test(
 	'a guest reaches the privacy notice from Data & privacy, reads what deletion reaches, and finds the trust page',
-	{ tag: '@A3' },
+	{ tag: ['@A3', '@needs-site'] },
 	async ({ page }) => {
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 		await page.addLocatorHandler(welcomeDialog, async () => {
