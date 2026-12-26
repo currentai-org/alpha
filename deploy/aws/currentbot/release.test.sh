@@ -164,6 +164,9 @@ check "a store holding the brief's recipient, the lanes table and the team map w
 # Who may ask the bot from another app, and the sign-in server that vouches for them.
 secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_DOOR_ISSUER CURRENTBOT_DOOR_PEOPLE CURRENTBOT_DOOR_KEYS_URL"
 check "a store holding the settings for asking from another app writes all three to the config" "$rc $(grep -cxE 'CURRENTBOT_DOOR_(ISSUER|PEOPLE|KEYS_URL)=v' "$work/config")" "0 3"
+# Who each person is on GitHub: without it, the bot answers nobody about a private repository.
+secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_GITHUB_LOGINS"
+check "a store holding people's GitHub logins writes them to the config" "$rc $(grep -cx 'CURRENTBOT_GITHUB_LOGINS=v' "$work/config")" "0 1"
 # The backup model, and the two names the replay needs for another model provider.
 secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_BACKUP_MODEL REPLAY_JUDGE_MODEL REPLAY_SEED_FIELD"
 check "a store holding the backup model and the replay's two model settings writes all three to the config" "$rc $(grep -cxE '(CURRENTBOT_BACKUP_MODEL|REPLAY_JUDGE_MODEL|REPLAY_SEED_FIELD)=v' "$work/config")" "0 3"
