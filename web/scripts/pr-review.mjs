@@ -15,6 +15,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createJsonCall } from "./lib/anthropicJson.mjs";
+import { claudeSignIn } from "./lib/claudeSignIn.mjs";
 import {
 	SCHEMA,
 	checkFindings,
@@ -103,7 +104,7 @@ if (args.reuse) {
 
 const { chunks, oversized } = chunkFiles(fileDiffs);
 const log = (line) => console.log(line);
-// A reviewer that cannot be built (no key) still runs: every chunk fails, so the verdict is incomplete
+// A reviewer that cannot be built (no way to sign in) still runs: every chunk fails, so the verdict is incomplete
 // with the reason named, never a pass.
 const orFail = (make) => {
 	try {
@@ -116,7 +117,7 @@ const orFail = (make) => {
 };
 const call = orFail(() =>
 	createJsonCall({
-		apiKey: process.env.REVIEW_ANTHROPIC_API_KEY,
+		authorize: claudeSignIn({ env: process.env, log }),
 		model: MODEL,
 		system: SYSTEM,
 		schema: SCHEMA,

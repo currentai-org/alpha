@@ -13,9 +13,11 @@ name: Code review
 # The repository variable PR_REVIEW_ENFORCE decides what a blocking or unfinished review does. At `true`
 # it fails the check, which is required on main. Unset, it is a warning on the run and the check ends green.
 #
-# It needs a repository secret, DOPPLER_TOKEN_REVIEW, a Doppler token that can read REVIEW_ANTHROPIC_API_KEY.
-# Without it (a pull request from a fork, or before the secret is set) nothing is reviewed or posted, and
-# the run says so in a notice.
+# It signs in to Claude with the run's own GitHub identity (workload identity federation), under the rule named by
+# the variables REVIEW_FEDERATION_RULE_ID and REVIEW_FEDERATION_ORGANIZATION_ID. The secret DOPPLER_TOKEN_REVIEW, a
+# Doppler token that can read REVIEW_ANTHROPIC_API_KEY, is used where there is no rule or the rule refuses the run.
+# With neither (a pull request from a fork gets neither) nothing is reviewed or posted, and the run says so in a
+# notice.
 #
 # It reviews the merge commit GitHub checks out against its first parent, the base tip: exactly what would
 # land. A push that leaves that diff as it was reuses the earlier verdict by diff hash, so merging the base
@@ -71,6 +73,7 @@ jobs:
       REVIEW_PUBLIC_RULES: ${{ inputs.public_rules }}
     permissions:
       contents: read
+      id-token: write # the run's own identity, traded for a short-lived Claude token
       pull-requests: write
       checks: read # the queue step reads each batch pull request's Code review check run
       actions: read # and lists a pull request's earlier Code review runs, to find a head a rebase replaced
@@ -111,11 +114,18 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN_REVIEW }}
+          REVIEW_FEDERATION_RULE_ID: ${{ vars.REVIEW_FEDERATION_RULE_ID }}
+          REVIEW_FEDERATION_ORGANIZATION_ID: ${{ vars.REVIEW_FEDERATION_ORGANIZATION_ID }}
+        # GitHub gives a fork's run no identity to ask for. A run Dependabot starts could ask, and still waits for a
+        # person's label below.
         run: |
           if [ -n "${DOPPLER_TOKEN:-}" ]; then
+            printf 'has=1\ndoppler=1\n' >> "$GITHUB_OUTPUT"
+          elif [ -n "$REVIEW_FEDERATION_RULE_ID" ] && [ -n "$REVIEW_FEDERATION_ORGANIZATION_ID" ] &&
+            [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ "$GITHUB_ACTOR" != 'dependabot[bot]' ]; then
             echo "has=1" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice title=Code review did not run::No review key is available to this run (the DOPPLER_TOKEN_REVIEW secret is empty, as it is for a pull request from a fork), so this head was not reviewed and nothing was posted."
+            echo "::notice title=Code review did not run::This run has no way to sign in to Claude (no federation rule and no DOPPLER_TOKEN_REVIEW secret, as for a pull request from a fork), so this head was not reviewed and nothing was posted."
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.key.outputs.has == '1'
@@ -142,7 +152,7 @@ jobs:
         with:
           node-version-file: .reviewer/.nvmrc
       - uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-        if: steps.key.outputs.has == '1'
+        if: steps.key.outputs.doppler == '1'
       - name: Hash the diff
         id: hash
         if: steps.key.outputs.has == '1'
@@ -162,6 +172,8 @@ jobs:
         if: steps.key.outputs.has == '1'
         env:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN_REVIEW }}
+          REVIEW_FEDERATION_RULE_ID: ${{ vars.REVIEW_FEDERATION_RULE_ID }}
+          REVIEW_FEDERATION_ORGANIZATION_ID: ${{ vars.REVIEW_FEDERATION_ORGANIZATION_ID }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           # Actions runs this under `bash -e`, so the reviewer's own exit (1 blocking, 2 incomplete) is
@@ -172,8 +184,9 @@ jobs:
           if [ -f "$RUNNER_TEMP/cached/verdict.json" ]; then
             node .reviewer/web/scripts/pr-review.mjs --base HEAD^1 --head HEAD --commits-from HEAD^2 --out "$out" --reuse "$RUNNER_TEMP/cached/verdict.json" || rc=$?
           else
-            doppler run --only-secrets REVIEW_ANTHROPIC_API_KEY -- \
-              node .reviewer/web/scripts/pr-review.mjs --base HEAD^1 --head HEAD --commits-from HEAD^2 --out "$out" || rc=$?
+            with_key=()
+            [ -z "${DOPPLER_TOKEN:-}" ] || with_key=(doppler run --only-secrets REVIEW_ANTHROPIC_API_KEY --)
+            "${with_key[@]}" node .reviewer/web/scripts/pr-review.mjs --base HEAD^1 --head HEAD --commits-from HEAD^2 --out "$out" || rc=$?
           fi
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
           if [ -f "$out/comment.md" ]; then
@@ -231,7 +244,7 @@ jobs:
           github.event_name == 'pull_request' && steps.key.outputs.has != '1' && inputs.enforce == 'true' &&
           github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
         run: |
-          echo "::error::Code review did not run: this repository's DOPPLER_TOKEN_REVIEW secret is empty, so this head is unreviewed. Set the secret (docs/guides/code-review-check.md in currentai-org/alpha) and re-run this job."
+          echo "::error::Code review did not run: this run has no way to sign in to Claude, so this head is unreviewed. Set it up (docs/guides/code-review-check.md in currentai-org/alpha) and re-run this job."
           exit 1
       # Dependabot's runs get no Actions secrets, so nothing here can read its pull request. Adding the label
       # starts a run as the person who added it, which has the key.

@@ -5,11 +5,12 @@
  * A `call(user)` bound to one system prompt and one JSON schema, resolving to the parsed object.
  * Logs time to first byte, total time and token use through `log`. A 429, a 5xx or a network error is
  * tried again up to `retries` times, waiting 5 s, then 10 s.
- * @param {{apiKey: string, model: string, system: string, schema: object, maxTokens?: number,
+ * `authorize` resolves to the headers that authorize a request, and is asked before each one.
+ * @param {{authorize: () => Promise<Record<string, string>>, model: string, system: string, schema: object, maxTokens?: number,
  *          timeoutMs?: number, retries?: number, fetchImpl?: typeof fetch, log?: (line: string) => void}} opts
  */
 export function createJsonCall({
-	apiKey,
+	authorize,
 	model,
 	system,
 	schema,
@@ -19,12 +20,12 @@ export function createJsonCall({
 	fetchImpl = fetch,
 	log = () => {},
 }) {
-	if (!apiKey) throw new Error("createJsonCall needs an Anthropic API key");
 	async function call(user, label = "") {
+		const signedIn = await authorize();
 		const started = performance.now();
 		const res = await fetchImpl("https://api.anthropic.com/v1/messages", {
 			method: "POST",
-			headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+			headers: { "content-type": "application/json", ...signedIn, "anthropic-version": "2023-06-01" },
 			body: JSON.stringify({
 				model,
 				max_tokens: maxTokens,

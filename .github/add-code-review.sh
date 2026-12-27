@@ -37,7 +37,8 @@ else
 # A model reviews each pull request into $base; its verdict is the check \`Code review / Code review\`.
 # The review itself is ${SELF}'s .github/workflows/pr-review.yml at the release commit pinned below.
 # Dependabot (github-actions) moves the pin to each later release.
-# It needs the DOPPLER_TOKEN_REVIEW secret: a Doppler token that reads REVIEW_ANTHROPIC_API_KEY alone.
+# It signs in to Claude with the run's own identity, or with the DOPPLER_TOKEN_REVIEW secret where no federation
+# rule covers this commit (docs/guides/code-review-check.md in $SELF).
 name: Code review
 
 on:
@@ -52,6 +53,7 @@ jobs:
     name: Code review
     permissions:
       contents: read
+      id-token: write
       pull-requests: write
       checks: read
       actions: read
@@ -76,14 +78,14 @@ EOF
 	[[ -z "$pr" ]] || echo "pull request already open: $pr"
 	[[ -n "$pr" ]] || gh pr create --repo "$repo" --base "$base" --head "$BRANCH" --label review \
 		--title "ci: run the shared Code review check on pull requests" \
-		--body "Adds a caller of $SELF's Code review workflow, pinned to release $tag; Dependabot moves the pin with each release. Set the DOPPLER_TOKEN_REVIEW secret before merging: without it the check fails on this repository's own pull requests."
+		--body "Adds a caller of $SELF's Code review workflow, pinned to release $tag; Dependabot moves the pin with each release. Before merging, let the review sign in to Claude (docs/guides/code-review-check.md there): without that the check fails on this repository's own pull requests."
 fi
 
 cat <<EOF
 
 An admin of $repo finishes it:
-  1. Set the secret DOPPLER_TOKEN_REVIEW on $repo to a new read-only service token of the Doppler config
-     that holds REVIEW_ANTHROPIC_API_KEY and nothing else (one token per repository, so one can be revoked
-     alone), piped from \`doppler configs tokens create ... --access read --plain\` into \`gh secret set\`.
+  1. Check that the Claude federation rule names the pinned commit, and that $repo can read the organization
+     variables REVIEW_FEDERATION_RULE_ID and REVIEW_FEDERATION_ORGANIZATION_ID
+     (docs/guides/code-review-check.md in $SELF, "Signing in to Claude").
   2. Add the required status check "Code review / Code review" to the ruleset on $base.
 EOF

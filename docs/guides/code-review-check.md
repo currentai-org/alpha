@@ -19,17 +19,44 @@ callable reviewer.
 
 An admin then does two things the script leaves alone, because each changes who can do what:
 
-1. Sets the repository secret `DOPPLER_TOKEN_REVIEW` to a new read-only service token of the Doppler
-   config that holds `REVIEW_ANTHROPIC_API_KEY` and nothing else. One token per repository, so one can be
-   revoked without the others. Set it before the caller merges: until it is set, the check fails on every
-   pull request from the repository's own branches.
+1. Gives the review its sign-in to Claude (next section). Do it before the caller merges: until then, the
+   check fails on every pull request from the repository's own branches.
 2. Adds `Code review / Code review` to the required status checks of the ruleset on the default branch.
 
 In the calling repository the check is named `Code review / Code review`, the caller's job and then the
 called one. The caller passes `enforce: "true"`, so a blocking or unfinished review fails the check, and so
 does a missing key. A merge gate reads only the check's colour, and a caller has no merge queue to look
-closer. A pull request from a fork gets no secrets, so it gets a notice that it was not reviewed and a
+closer. A pull request from a fork gets no secrets and no identity, so it gets a notice that it was not reviewed and a
 green check, as here.
+
+## Signing in to Claude
+
+The review stores no key. Each run asks GitHub for a signed statement of what it is, and trades it for a
+Claude token that lasts minutes. This is
+[workload identity federation](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation).
+Two organization variables name the federation rule: `REVIEW_FEDERATION_RULE_ID` and
+`REVIEW_FEDERATION_ORGANIZATION_ID`. They are identifiers, not secrets. The caller's job must grant
+`id-token: write`, or GitHub refuses to start it.
+
+The rule accepts a run only when all of these claims match exactly:
+
+| Claim                 | Value                                                                       |
+| --------------------- | --------------------------------------------------------------------------- |
+| `job_workflow_ref`    | `currentai-org/alpha/.github/workflows/pr-review.yml@` and the pinned commit |
+| `repository_owner_id` | the organization's numeric id                                               |
+| `event_name`          | `pull_request`                                                              |
+
+`job_workflow_ref` is the file and commit GitHub ran the job from. A branch that edits its caller, or calls
+the review from another branch, carries a different value and gets no token. Leave `sub` out of the rule:
+newer repositories write it with numeric ids in it, and older ones don't.
+
+Moving callers to a newer reviewer therefore starts in the Claude Console, where an admin adds the new
+commit to the rule. Once every caller has moved, the old commit comes out.
+
+A repository without the rule can use a stored key instead: the secret `DOPPLER_TOKEN_REVIEW`, a read-only
+service token of the Doppler config that holds `REVIEW_ANTHROPIC_API_KEY` and nothing else, one token per
+repository. Where both are set the run's identity is tried first, and the log of the `Review` step says
+which one signed in.
 
 ## Public and private repositories
 
@@ -40,8 +67,8 @@ its text is held to the public rules from then on.
 
 ## Dependabot's pull requests
 
-A run Dependabot starts gets no secrets either, so it cannot review anything, and the check fails. To get
-the review, add the `review` label to the pull request: that run is yours, so it has the key. When
+A run Dependabot starts is not reviewed, and the check fails. To get the review, add the `review` label to
+the pull request: that run is yours, so it can sign in. When
 Dependabot pushes again, remove the label and add it back. Here, the merge queue also refuses a Dependabot
 head nobody reviewed or approved.
 
