@@ -21,13 +21,19 @@ fail() {
 prs=$("$(dirname "$0")/merge-queue-prs.sh")
 [ -n "$prs" ] || fail "No open pull request found in this batch, so no review could be matched to it."
 
-# The newest Code review run on one commit, as "<conclusion> <run id> <annotation count>", or "none 0 0". A
-# skipped run is no review, and it does not hide an earlier one: adding any other label starts a run the
-# job skips.
+# The newest Code review run on one commit, as "<conclusion> <run id> <annotation count>", or "none 0 0". The check
+# has two names: its own, and the one it gets when a workflow calls it. A skipped run is no review, and it does
+# not hide an earlier one: adding any other label starts a run the job skips. A failed read prints nothing, which
+# no caller takes for a review.
 review_at() {
-	gh api "repos/$REPO/commits/$1/check-runs?check_name=Code%20review&filter=all" \
-		--jq '[.check_runs[] | select(.status == "completed" and .conclusion != "skipped")] | sort_by(.completed_at) | last | "\(.conclusion // "none") \(.id // 0) \(.output.annotations_count // 0)"'
-	sleep 1
+	local name runs
+	runs=$(for name in Code%20review Code%20review%20%2F%20Code%20review; do
+		gh api "repos/$REPO/commits/$1/check-runs?check_name=$name&filter=all" \
+			--jq '.check_runs[] | select(.status == "completed" and .conclusion != "skipped") | "\(.completed_at) \(.conclusion) \(.id) \(.output.annotations_count // 0)"' || exit 1
+		sleep 1
+	done) || return 1
+	[ -n "$runs" ] || { echo "none 0 0"; return; }
+	sort <<< "$runs" | tail -n 1 | cut -d ' ' -f 2-
 }
 
 unreviewed=()
@@ -45,8 +51,10 @@ for pr in $prs; do
 				sleep 1
 				# Earlier heads come from this pull request's own Code review workflow runs, newest first. The pull
 				# request's commit list would lose them: a rebase or force-push leaves only the new commits there.
-				earlier=$(gh api -X GET "repos/$REPO/actions/workflows/pr-review.yml/runs" -f event=pull_request -f branch="$head_ref" -f per_page=100 --paginate \
-					--jq "[.workflow_runs[] | select(any(.pull_requests[]; .number == $pr)) | .head_sha] | .[]" | awk -v h="$head" '$0 != h && !seen[$0]++')
+				# Both workflow files count: the review's own, and the one that calls it.
+				earlier=$(gh api -X GET "repos/$REPO/actions/runs" -f event=pull_request -f branch="$head_ref" -f per_page=100 --paginate \
+					--jq ".workflow_runs[] | select((.path | test(\"/(pr|code)-review.yml\")) and any(.pull_requests[]; .number == $pr)) | .head_sha" |
+					awk -v h="$head" '$0 != h && !seen[$0]++')
 				sleep 1
 				for sha in $earlier; do
 					read -r verdict run_id notes <<< "$(review_at "$sha")"
