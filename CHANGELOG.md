@@ -16,6 +16,12 @@ first. To take Alpha further, fork it; [`GOVERNANCE.md`](GOVERNANCE.md) covers f
 Anyone running an earlier 0.3.0 preview should upgrade: the later previews and 0.3.0 carry fixes to sign-in
 attempt limits and to sandbox container isolation.
 
+### Repositories that call the Code review workflow
+
+The review now signs in with the run's own identity, so its job asks for `id-token: write`. Add that line to your
+caller's `permissions` in the pull request that moves its pin past 0.3.0-preview.51, whether or not you use a
+stored key: GitHub refuses to start the review without it.
+
 ### Package installs
 
 pnpm now refuses a package version published less than a week ago when it writes the lockfile, unless

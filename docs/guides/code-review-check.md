@@ -36,8 +36,12 @@ The review stores no key. Each run asks GitHub for a signed statement of what it
 Claude token that lasts minutes. This is
 [workload identity federation](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation).
 Two organization variables name the federation rule: `REVIEW_FEDERATION_RULE_ID` and
-`REVIEW_FEDERATION_ORGANIZATION_ID`. They are identifiers, not secrets. The caller's job must grant
-`id-token: write`, or GitHub refuses to start it.
+`REVIEW_FEDERATION_ORGANIZATION_ID`. They are identifiers, not secrets.
+
+The caller's job must grant `id-token: write`, or GitHub refuses to start the review, with a stored key too. A
+caller written before the review asked for it needs that one line under `permissions`, in the same pull request
+that moves its pin. A Dependabot pull request that moves the pin alone fails its review check; push the line to
+its branch. `.github/add-code-review.sh <owner>/<repo>` says whether a repository's caller has it.
 
 The rule accepts a run only when all of these claims match exactly:
 

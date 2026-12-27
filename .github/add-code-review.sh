@@ -31,7 +31,15 @@ gh label create review --repo "$repo" --force --color 5319e7 \
 echo "label: review on $repo"
 
 if gh api "repos/$repo/contents/$WF?ref=$base" >/dev/null 2>&1; then
-	echo "$WF is already on $base of $repo; nothing to open"
+	caller=$(gh api "repos/$repo/contents/$WF?ref=$base" --jq .content | base64 -d)
+	if grep -q '^ *id-token: write' <<<"$caller"; then
+		echo "$WF is already on $base of $repo; nothing to open"
+	else
+		# GitHub refuses to start a called job that asks for a permission its caller does not grant.
+		echo "$WF on $base of $repo does not grant id-token: write, which the review at $tag may ask for." >&2
+		echo "Add that line under the review job's permissions before its pin moves to a release that does." >&2
+		exit 1
+	fi
 else
 	body=$(cat <<EOF
 # A model reviews each pull request into $base; its verdict is the check \`Code review / Code review\`.
