@@ -1,0 +1,30 @@
+name: Code review
+
+# Reviews every pull request into main and answers the merge queue, with pr-review.yml at the commit pinned below.
+# A pull request can change pr-review.yml, so the review never runs from the pull request's own copy: the Claude
+# federation rule accepts the pinned commit alone (docs/guides/code-review-check.md). A change to the reviewer takes
+# effect here once it is on main, the rule names its commit, and this pin moves to it.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  # A required check must also report in the merge queue. The queue's run reads nothing again: it checks
+  # that Code review finished green on the current head of every pull request in the batch.
+  merge_group:
+
+permissions: {}
+
+jobs:
+  review:
+    name: Code review
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+      checks: read
+      actions: read
+    uses: currentai-org/alpha/.github/workflows/pr-review.yml@3705b6ad9946e4a64e90350ea3abbca833cf9963 # main, after v0.3.0-preview.51
+    with:
+      enforce: ${{ vars.PR_REVIEW_ENFORCE }}
+    secrets:
+      DOPPLER_TOKEN_REVIEW: ${{ secrets.DOPPLER_TOKEN_REVIEW }}
