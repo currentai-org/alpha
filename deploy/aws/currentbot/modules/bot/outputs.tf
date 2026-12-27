@@ -36,6 +36,12 @@ output "alarm_arns" {
   aws_cloudwatch_metric_alarm.heartbeat, aws_cloudwatch_metric_alarm.withheld] : a.arn]
 }
 
+output "outbound" {
+  description = "Everywhere the host's security group lets it reach, as protocol, port and range."
+  value = [for r in concat([aws_vpc_security_group_egress_rule.https], aws_vpc_security_group_egress_rule.private_link[*]) :
+  "${r.ip_protocol} ${r.from_port} ${r.cidr_ipv4}"]
+}
+
 output "fixed_address" {
   description = "The Elastic IP the bot's requests leave from, for Slack's IP allow-list. Null without one."
   value       = one(aws_eip.host[*].public_ip)

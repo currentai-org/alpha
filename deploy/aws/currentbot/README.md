@@ -22,7 +22,7 @@ certificate, and there is no SSH key or port. The bot dials out to Slack (Socket
 Shell access is SSM Session Manager, for whoever the account already lets use it.
 
 **What it can reach.** Outbound TCP 443 only, to anywhere: Slack, Linear, the model router, and on the host side SSM,
-S3 and Amazon Linux's package repositories. DNS, the clock and instance metadata are link-local and need no rule. The
+S3 and Amazon Linux's package repositories. Where `private_link_to` is set, also UDP 51820 to that one address. DNS, the clock and instance metadata are link-local and need no rule. The
 container cannot reach instance metadata (hop limit 1), so it cannot use the host's role.
 
 **What the host's role may do.** Read its own SSM parameters (`/currentbot-<env>/*`: one SecureString per secret in `modules/bot/secrets.txt`
@@ -314,6 +314,23 @@ Where the address was attached by hand, import it before the next apply, with th
 tofu import <apply-args> 'module.bot["prd"].aws_eip.host[0]' <eipalloc-id>
 tofu import <apply-args> 'module.bot["prd"].aws_eip_association.host[0]' <eipassoc-id>
 ```
+
+## A private link to one server
+
+A server whose people ask the bot questions can reach it over WireGuard. The bot's host dials that server, so the host
+still has no inbound rule. `private_link_to = "<the server's public IPv4 address>"` in an environment's `bots` entry lets
+the host send UDP 51820 to that address and nowhere else; without it, HTTPS is the only way out. `tofu output outbound`
+prints what each host may reach. Give the server a fixed address first, since the rule names it. This root makes the rule
+alone: the tunnel is set up on the two machines, and a replaced host needs it set up again.
+
+An apply leaves a rule that was added by hand in place, and neither shows it nor removes it. Import it before setting
+`private_link_to`, or AWS refuses the second copy:
+
+```sh
+tofu import <apply-args> 'module.bot["prd"].aws_vpc_security_group_egress_rule.private_link[0]' <sgr-id>
+```
+
+`<apply-args>` must already hold `private_link_to`. Removing the setting later removes the rule.
 
 ## Restoring the data volume
 
