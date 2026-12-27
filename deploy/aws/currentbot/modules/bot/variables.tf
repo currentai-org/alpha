@@ -45,6 +45,12 @@ variable "fixed_address" {
   default     = false
 }
 
+variable "private_link_to" {
+  description = "The public IPv4 address of one server this host may dial over WireGuard (UDP 51820). Null: HTTPS is the only way out."
+  type        = string
+  default     = null
+}
+
 variable "host_parameters" {
   description = "Names under /currentbot-<env>/ that only the host's root reads, such as a registry token for docker login. The host's policy allows them; the bot never gets them and release.sh does not write them."
   type        = list(string)

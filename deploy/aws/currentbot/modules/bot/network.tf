@@ -1,5 +1,5 @@
 # The bot's own VPC with one public subnet. No NAT: the host takes a public address for outbound traffic only, and its
-# security group admits nothing in and lets out HTTPS alone. DNS (the VPC resolver), the clock (169.254.169.123) and
+# security group admits nothing in and lets out HTTPS alone, plus WireGuard to one server where private_link_to names it. DNS (the VPC resolver), the clock (169.254.169.123) and
 # instance metadata are link-local and need no rule.
 
 data "aws_availability_zones" "up" {
@@ -55,6 +55,18 @@ resource "aws_vpc_security_group_egress_rule" "https" {
   from_port         = 443
   to_port           = 443
   cidr_ipv4         = "0.0.0.0/0"
+}
+
+# A private link to one server that asks this bot questions. The host dials it, so nothing is let in here; the tunnel
+# itself is set up on the two machines, not by this root.
+resource "aws_vpc_security_group_egress_rule" "private_link" {
+  count             = var.private_link_to == null ? 0 : 1
+  security_group_id = aws_security_group.host.id
+  description       = "WireGuard to the server that asks this bot questions"
+  ip_protocol       = "udp"
+  from_port         = 51820
+  to_port           = 51820
+  cidr_ipv4         = "${var.private_link_to}/32"
 }
 
 # Slack's IP allow-list refuses the bot's token from any address it doesn't name, so a replaced host must leave from
