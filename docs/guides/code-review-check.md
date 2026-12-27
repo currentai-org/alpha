@@ -27,7 +27,8 @@ In the calling repository the check is named `Code review / Code review`, the ca
 called one. The caller passes `enforce: "true"`, so a blocking or unfinished review fails the check, and so
 does a missing key. A merge gate reads only the check's colour, and a caller has no merge queue to look
 closer. A pull request from a fork gets no secrets and no identity, so it gets a notice that it was not
-reviewed and a green check, as here.
+reviewed and a green check, as here. A caller that needs the verdict in a job of its own
+reads the called job's `verdict` output: `0` is clean, and empty means nothing was reviewed.
 
 ## Signing in to Claude
 

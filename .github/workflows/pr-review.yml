@@ -47,6 +47,10 @@ on:
       DOPPLER_TOKEN_REVIEW:
         description: A Doppler token that can read REVIEW_ANTHROPIC_API_KEY.
         required: false
+    outputs:
+      verdict:
+        description: "`0` clean, `1` blocking, `2` unfinished; empty when nothing was reviewed."
+        value: ${{ jobs.review.outputs.verdict }}
 
 permissions: {}
 
@@ -66,6 +70,8 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      verdict: ${{ steps.review.outputs.rc }}
     env:
       # What GitHub says of the repository under review, for the reviewer's prompt. Both the hash and the review
       # read these, so a change of either reviews again.
