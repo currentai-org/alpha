@@ -5,12 +5,7 @@
 # (uv pip compile --generate-hashes from requirements.in). selfhost/ builds it from the checkout; each release
 # publishes it as ghcr.io/currentai-org/alpha-datasette (.github/workflows/datasette-image.yml), which
 # deploy/'s `data` profile pulls.
-FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
-# The base carries passwd and login.defs 1:4.17.4-2; Debian's fix is 1:4.17.5-0+deb13u1. Remove this
-# step once the python:3.14-slim digest above carries that version.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade passwd login.defs \
-    && rm -rf /var/lib/apt/lists/*
+FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install --require-hashes -r /tmp/requirements.txt && rm /tmp/requirements.txt
