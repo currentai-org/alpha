@@ -38,10 +38,11 @@ check=${CHECK:-0}
 [ "$check" != 1 ] || unset APPLY INSTALL
 # Step 8 must see only this environment's target and the adopted variables: a stray -target or -destroy in the
 # arguments, or a missing var file, could plan a change (even a destroy) to the other environment's host.
+# OpenTofu reads --destroy and -destroy=true as -destroy, so every spelling is refused.
 has_vars=0
 for a in "$@"; do
-	case "$a" in
-	-target* | -destroy | -replace*) echo "not run: $a is not allowed here; the apply is limited to module.bot[\"$ENV\"]" >&2; exit 2 ;;
+	case "${a/#--/-}" in
+	-target* | -destroy* | -replace*) echo "not run: $a is not allowed here; the apply is limited to module.bot[\"$ENV\"]" >&2; exit 2 ;;
 	-var-file=adopted.tfvars | -var-file=*/adopted.tfvars) has_vars=1 ;;
 	esac
 done
