@@ -26,8 +26,8 @@ An admin then does two things the script leaves alone, because each changes who 
 In the calling repository the check is named `Code review / Code review`, the caller's job and then the
 called one. The caller passes `enforce: "true"`, so a blocking or unfinished review fails the check, and so
 does a missing key. A merge gate reads only the check's colour, and a caller has no merge queue to look
-closer. A pull request from a fork gets no secrets and no identity, so it gets a notice that it was not reviewed and a
-green check, as here.
+closer. A pull request from a fork gets no secrets and no identity, so it gets a notice that it was not
+reviewed and a green check, as here.
 
 ## Signing in to Claude
 
@@ -40,11 +40,11 @@ Two organization variables name the federation rule: `REVIEW_FEDERATION_RULE_ID`
 
 The rule accepts a run only when all of these claims match exactly:
 
-| Claim                 | Value                                                                       |
-| --------------------- | --------------------------------------------------------------------------- |
+| Claim                 | Value                                                                        |
+| --------------------- | ---------------------------------------------------------------------------- |
 | `job_workflow_ref`    | `currentai-org/alpha/.github/workflows/pr-review.yml@` and the pinned commit |
-| `repository_owner_id` | the organization's numeric id                                               |
-| `event_name`          | `pull_request`                                                              |
+| `repository_owner_id` | the organization's numeric id                                                |
+| `event_name`          | `pull_request`                                                               |
 
 `job_workflow_ref` is the file and commit GitHub ran the job from. A branch that edits its caller, or calls
 the review from another branch, carries a different value and gets no token. Leave `sub` out of the rule:
@@ -68,9 +68,8 @@ its text is held to the public rules from then on.
 ## Dependabot's pull requests
 
 A run Dependabot starts is not reviewed, and the check fails. To get the review, add the `review` label to
-the pull request: that run is yours, so it can sign in. When
-Dependabot pushes again, remove the label and add it back. Here, the merge queue also refuses a Dependabot
-head nobody reviewed or approved.
+the pull request: that run is yours, so it can sign in. When Dependabot pushes again, remove the label and
+add it back. Here, the merge queue also refuses a Dependabot head nobody reviewed or approved.
 
 The caller runs on pull requests only. A repository with a merge queue needs the `merge_group` step too,
 whose check (`.github/pr-review-queue-check.sh`) looks for checks named `Code review`; no caller uses a
