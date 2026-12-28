@@ -1,7 +1,7 @@
 # Currentbot's production release role
 
-**A draft: nobody has applied it.** It is the AWS half of releasing production from GitHub Actions. The other half is
-`release-prd.yml` in the bot's repository.
+The AWS half of releasing production from GitHub Actions. The other half is `release-prd.yml` in the bot's repository, and
+nothing is released while that repository's variable `PRD_RELEASES` is anything but `on`.
 
 | Question | Answer |
 | --- | --- |
