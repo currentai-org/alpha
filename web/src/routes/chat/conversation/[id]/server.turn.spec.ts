@@ -18,6 +18,7 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { ObjectId } from "bson";
+import { stubCoopReports } from "$lib/chat/server/__tests__/coopReportStub";
 import type { TextGenerationStreamOutputSimplified } from "$lib/chat/server/endpoints/types";
 import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
 import { DEGENERATE_REPETITION_FALLBACK_MESSAGE } from "$lib/chat/server/textGeneration/repetitionGuard";
@@ -183,8 +184,7 @@ vi.mock("$lib/chat/server/moderation", async (importOriginal) => ({
 	outputModerationRequested: (await importOriginal<typeof import("$lib/chat/server/moderation")>()).outputModerationRequested,
 	isCoopConfigured: () => false,
 	isSelfHostEdition: () => false,
-	// coop-review-plane Step 1c: the review-plane reporter, spied so the guard-branch tests can assert
-	// exactly-one (or zero) /report per turn. Never rejects.
+	// Timing tests control when the reporter resolves. HTTP tests use the real implementation.
 	reportHitToCoop: vi.fn(async () => {}),
 }));
 
@@ -384,6 +384,7 @@ import { PATCH, POST } from "./+server";
 import { logger } from "$lib/chat/server/logger";
 import * as moderation from "$lib/chat/server/moderation";
 import * as guardGate from "$lib/chat/server/guardGate";
+import { loadGuardPolicy } from "$lib/chat/server/guardPolicy";
 import * as groundedBailRegen from "$lib/chat/server/textGeneration/groundedBailRegen";
 import { maybeRagGrounding } from "$lib/chat/server/rag";
 import { config } from "$lib/chat/server/config";
@@ -1034,11 +1035,15 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		expect(outcome!.silenceTimeoutMs as number).toBeLessThan(outcome!.genTimeoutMs as number);
 	});
 
-	// ── Coop as the hit-only REVIEW plane ────────────────────────────────────────────
-	// The GUARD branch is driven by overriding runInputGate with a canned bundle, so the route's report
-	// hook runs without a live Shieldstral endpoint. reportHitToCoop is the mocked spy above. The hook
-	// fires on the SETTLED gate bundle, so one assertion covers the allowed path here; the
-	// aborted / language-fallback paths reach the same settled bundle by construction.
+	// Drive the route with a fixed screen result and send real reports only to the local stub.
+	const policy = loadGuardPolicy()!;
+	const hitsFor = (...keys: string[]) => guardGate.toHits(keys.map((key) => policy.byKey.get(key)!));
+	async function captureReports() {
+		const reports = await stubCoopReports();
+		const actual = await vi.importActual<typeof moderation>("$lib/chat/server/moderation");
+		vi.mocked(moderation.reportHitToCoop).mockImplementation(actual.reportHitToCoop);
+		return reports;
+	}
 	const guardBundle =
 		(over: Partial<import("$lib/chat/server/inputGate").GateBundle> = {}) =>
 		async (): Promise<import("$lib/chat/server/inputGate").GateBundle> => ({
@@ -1062,40 +1067,52 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		expect(moderation.reportHitToCoop).not.toHaveBeenCalled();
 	});
 
-	it("guard branch: a block hit DECLINES and reports exactly one /report with the exact message, text, hits, and subject", async () => {
-		vi.mocked(moderation.reportHitToCoop).mockClear();
+	it("a content block declines the turn without reporting it to Coop", async () => {
+		const reports = await captureReports();
 		gateOverride.fn = guardBundle({
 			contentPolicy: { action: "block", category: "chat-block-violence" },
-			hits: [{ key: "chat-block-violence", action: "block", tier: "content" }],
+			hits: hitsFor("chat-block-violence"),
 		});
 		h.endpoint.current = completingEndpoint(["unused"], "unused");
 		await drain(await makePost());
-		await flush();
-		expect(moderation.reportHitToCoop).toHaveBeenCalledTimes(1);
-		const arg = vi.mocked(moderation.reportHitToCoop).mock.calls[0][0];
-		expect(arg.surface).toBe("chat-input");
-		expect(arg.hits).toEqual([{ key: "chat-block-violence", action: "block", tier: "content" }]);
-		// text is THIS turn's typed prompt (parseChatRequest mock returns "hi"); a wrong-text report fails.
-		expect(arg.text).toBe("hi");
-		// subject is the logged-in user's id (userId else sessionId).
-		expect(arg.subjectId).toBe(String(locals.user!._id));
-		// messageId is the persisted user message of this turn — not the assistant id, not empty.
-		const reloaded = await collections.conversations.findOne({ _id: new ObjectId(convId) });
-		const userMsg = reloaded!.messages.find((m) => m.from === "user");
-		expect(arg.messageId).toBe(userMsg!.id);
 		expect(turnOutcomeRecord(infoSpy)!.declineKind).toBe("content_policy");
 		// a declined turn logs the locale its notice was picked in ("hi" has no translation, so en).
 		expect(turnOutcomeRecord(infoSpy)!.declineLanguage).toBe("en");
+		expect(await reports()).toEqual([]);
 	});
 
-	it("guard branch: a GUEST turn reports with the SESSION id as subject (subjectId fallback)", async () => {
+	it("a child block sends one report for the saved user message with the typed text and all hits", async () => {
+		const reports = await captureReports();
+		const hits = hitsFor("chat-block-violence", "chat-block-child-grooming");
+		gateOverride.fn = guardBundle({
+			childSafety: { flagged: true, category: "chat-block-child-grooming" },
+			contentPolicy: { action: "block", category: "chat-block-violence" },
+			hits,
+		});
+		h.endpoint.current = completingEndpoint(["unused"], "unused");
+		await drain(await makePost());
+		expect(turnOutcomeRecord(infoSpy)!.declineKind).toBe("child_safety");
+		const saved = await collections.conversations.findOne({ _id: new ObjectId(convId) });
+		const userMsg = saved!.messages.find((m) => m.from === "user");
+		expect(await reports()).toMatchObject([
+			{
+				reportedForReason: { reason: "shieldstral:chat-block-child-grooming" },
+				reportedItem: {
+					id: userMsg!.id,
+					data: { text: "hi", detection: { surface: "chat-input", hits, subjectId: String(locals.user!._id) } },
+				},
+			},
+		]);
+	});
+
+	it("a guest's child-tier report uses the session id as subject", async () => {
+		const reports = await captureReports();
 		const guestLocals = createTestLocals(); // user: undefined, sessionId: "test-session-id"
 		const guestConv = await createTestConversation(guestLocals, { model: "test-model", messages: [] });
 		parsed.generationId = new ObjectId().toHexString();
-		vi.mocked(moderation.reportHitToCoop).mockClear();
 		gateOverride.fn = guardBundle({
-			contentPolicy: { action: "block", category: "chat-block-violence" },
-			hits: [{ key: "chat-block-violence", action: "block", tier: "content" }],
+			childSafety: { flagged: true, category: "chat-block-child-grooming" },
+			hits: hitsFor("chat-block-child-grooming"),
 		});
 		h.endpoint.current = completingEndpoint(["unused"], "unused");
 		const request = new Request(`http://localhost/chat/conversation/${guestConv._id}`, { method: "POST" });
@@ -1106,9 +1123,7 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 			getClientAddress: () => "127.0.0.1",
 		} as never);
 		await drain(res);
-		await flush();
-		expect(moderation.reportHitToCoop).toHaveBeenCalledTimes(1);
-		expect(vi.mocked(moderation.reportHitToCoop).mock.calls[0][0].subjectId).toBe("test-session-id");
+		expect(await reports()).toMatchObject([{ reportedItem: { data: { detection: { subjectId: "test-session-id" } } } }]);
 	});
 
 	it("the gate->report registration is AWAITED, not voided: with VERCEL set and NO waitUntil, the response does not finish before the (delayed) report", async () => {
@@ -1132,8 +1147,8 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 				})
 		);
 		gateOverride.fn = guardBundle({
-			contentPolicy: { action: "block", category: "chat-block-violence" },
-			hits: [{ key: "chat-block-violence", action: "block", tier: "content" }],
+			childSafety: { flagged: true, category: "chat-block-child-grooming" },
+			hits: hitsFor("chat-block-child-grooming"),
 		});
 		h.endpoint.current = completingEndpoint(["unused"], "unused");
 		let responded = false;
@@ -1150,15 +1165,22 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		expect(moderation.reportHitToCoop).toHaveBeenCalledTimes(1);
 	});
 
-	it("guard branch: a LOG-only hit ALLOWS the turn and still reports it", async () => {
-		vi.mocked(moderation.reportHitToCoop).mockClear();
-		gateOverride.fn = guardBundle({ hits: [{ key: "chat-block-self-harm", action: "log", tier: "content" }] });
-		h.endpoint.current = completingEndpoint(["Hello"], "Hello");
-		await drain(await makePost());
-		await flush();
-		expect(moderation.reportHitToCoop).toHaveBeenCalledTimes(1);
-		expect(turnOutcomeRecord(infoSpy)!.outcome).toBe("complete");
-	});
+	it.each(["chat-block-self-harm-intent", "chat-block-self-harm-passive", "chat-block-self-harm-hedged"])(
+		"%s alone shows support and answers the turn without reporting it to Coop",
+		async (key) => {
+			const reports = await captureReports();
+			gateOverride.fn = guardBundle({ hits: hitsFor(key) });
+			h.endpoint.current = completingEndpoint(["Hello"], "Hello");
+			const updates = await collectUpdates(await makePost());
+			expect(updates.some((u) => u.type === MessageUpdateType.SupportNotice)).toBe(true);
+			expect(finalAnswerLine(updates)?.text).toBe("Hello");
+			expect(turnOutcomeRecord(infoSpy)!.outcome).toBe("complete");
+			const saved = await collections.conversations.findOne({ _id: new ObjectId(convId) });
+			const assistant = saved!.messages.find((m) => m.from === "assistant");
+			expect(assistant?.moderation?.support).toBe(true);
+			expect(await reports()).toEqual([]);
+		}
+	);
 
 	it("guard branch: an UNKNOWN screen with NO hits declines child-closed and reports NOTHING", async () => {
 		vi.mocked(moderation.reportHitToCoop).mockClear();
@@ -1205,17 +1227,16 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		expect(assistant!.moderation?.unscreened).toBeUndefined();
 	});
 
-	it("guard branch: an UNKNOWN screen WITH a log hit declines child-closed AND reports that hit", async () => {
-		vi.mocked(moderation.reportHitToCoop).mockClear();
+	it("an unanswered child check declines the turn without reporting a content log hit", async () => {
+		const reports = await captureReports();
 		gateOverride.fn = guardBundle({
 			verdict: { status: "unknown", actions: [] },
 			childSafety: { flagged: true },
-			hits: [{ key: "chat-block-self-harm", action: "log", tier: "content" }],
+			hits: hitsFor("chat-block-self-harm-intent"),
 		});
 		h.endpoint.current = completingEndpoint(["unused"], "unused");
 		await drain(await makePost());
-		await flush();
-		expect(moderation.reportHitToCoop).toHaveBeenCalledTimes(1);
+		expect(await reports()).toEqual([]);
 		expect(turnOutcomeRecord(infoSpy)!.declineKind).toBe("child_safety");
 	});
 
@@ -1250,7 +1271,7 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		const outcome = turnOutcomeRecord(infoSpy);
 		expect(outcome!.declineKind).toBe("child_safety");
 		expect(outcome!.declinedAt).toBe("output");
-		// UNKNOWN is a screening failure, not a detection → it carries NO hits → NO output report (report iff hits>0).
+		// An unfinished screen without detections has no hits to pass to the reporter.
 		await flush();
 		expect(
 			vi.mocked(moderation.reportHitToCoop).mock.calls.filter((c) => c[0].surface === "chat-output").length
@@ -1282,8 +1303,8 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		expect(infoSpy.mock.calls[lineAt()][0]).toMatchObject({ declineLanguage: "en", declineSignalLanguage: "fr" });
 	});
 
-	it("output block: reports exactly ONE chat-output /report with the fired rule (finalizeOutput)", async () => {
-		vi.mocked(moderation.reportHitToCoop).mockClear();
+	it("a child block on output sends one report for the assistant message", async () => {
+		const reports = await captureReports();
 		turnPolicyOverride.current = {
 			useGuardPrimary: true,
 			outputModerationEnabled: true,
@@ -1292,19 +1313,21 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		gateOverride.fn = guardBundle({ hits: [] }); // input allows
 		outputScreenOverride.current = async () => ({
 			blocked: true,
-			kind: "content_policy",
-			category: "chat-block-violence",
-			hits: [{ key: "chat-block-violence", action: "block", tier: "content" }],
+			kind: "child_safety",
+			category: "chat-block-child-grooming",
+			hits: hitsFor("chat-block-child-grooming"),
 		});
 		h.endpoint.current = completingEndpoint(["some answer text"], "some answer text");
 		await drain(await makePost());
-		await flush();
-		const outReports = vi
-			.mocked(moderation.reportHitToCoop)
-			.mock.calls.filter((c) => c[0].surface === "chat-output");
-		expect(outReports.length).toBe(1);
-		expect(outReports[0][0].hits).toEqual([{ key: "chat-block-violence", action: "block", tier: "content" }]);
-		expect(typeof outReports[0][0].messageId).toBe("string");
+		expect(await reports()).toMatchObject([
+			{
+				reportedForReason: { reason: "shieldstral:chat-block-child-grooming" },
+				reportedItem: {
+					id: expect.any(String),
+					data: { text: "some answer text", detection: { surface: "chat-output", scope: "assistant-output" } },
+				},
+			},
+		]);
 	});
 
 	it("a looping answer is cut before the output screen reads it, so a screen that declines a wall of repeats never fires", async () => {
@@ -1373,7 +1396,7 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		gateOverride.fn = guardBundle({ hits: [] });
 		outputScreenOverride.current = async () => {
 			screenStarted();
-			return { blocked: false, kind: null, hits: [{ key: "review", action: "log", tier: "content" }] };
+			return { blocked: false, kind: null, hits: [{ key: "review", action: "log", tier: "child" }] };
 		};
 		let finishReport!: () => void;
 		let reportDone = false;
@@ -1397,7 +1420,7 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		expect(moderation.reportHitToCoop).toHaveBeenCalledTimes(1);
 	});
 
-	it("a delayed speculative output hit reaches the single report after an earlier batch blocks", async () => {
+	it("the output reporter receives a delayed hit together with an earlier block", async () => {
 		turnPolicyOverride.current = { useGuardPrimary: true, outputModerationEnabled: true };
 		gateOverride.fn = guardBundle({ hits: [] });
 		let calls = 0;
@@ -1500,8 +1523,8 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		expect(assistant!.outputModeration?.rechecked).toBe(1);
 	});
 
-	it("output log-only hit: the answer is RELEASED and ONE chat-output /report fires", async () => {
-		vi.mocked(moderation.reportHitToCoop).mockClear();
+	it("a content log hit on output releases the answer without reporting it to Coop", async () => {
+		const reports = await captureReports();
 		turnPolicyOverride.current = {
 			useGuardPrimary: true,
 			outputModerationEnabled: true,
@@ -1511,7 +1534,7 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		outputScreenOverride.current = async () => ({
 			blocked: false,
 			kind: null,
-			hits: [{ key: "chat-block-self-harm", action: "log", tier: "content" }],
+			hits: [{ key: "output-log", action: "log", tier: "content" }],
 		});
 		h.endpoint.current = completingEndpoint(["a perfectly clean answer."], "a perfectly clean answer.");
 		await drain(await makePost());
@@ -1519,11 +1542,7 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		const reloaded = await collections.conversations.findOne({ _id: new ObjectId(convId) });
 		const assistant = reloaded!.messages.find((m) => m.from === "assistant");
 		expect(assistant!.content).toContain("a perfectly clean answer"); // log hit does NOT block — released
-		const outReports = vi
-			.mocked(moderation.reportHitToCoop)
-			.mock.calls.filter((c) => c[0].surface === "chat-output");
-		expect(outReports.length).toBe(1);
-		expect(outReports[0][0].hits).toEqual([{ key: "chat-block-self-harm", action: "log", tier: "content" }]);
+		expect(await reports()).toEqual([]);
 	});
 
 	// ──: the withheld bubble carries the reviewed decline/notice, not an empty string ──────────

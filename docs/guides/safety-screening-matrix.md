@@ -16,9 +16,12 @@ named here. A self-hoster's version of the safety screen is in `selfhost/README.
   policies in `rules-s1.json` instead, at the endpoint named in `web/config/safetyScreen.ts`
   (`ZENTROPI_S1_ENDPOINT_URL` and `HF_TOKEN` supply the address and key off Current AI's own deployments).
   Pictures are always Shieldstral's.
-- **The review queue** is Coop, an external moderation service. It receives only turns where a rule
-  fired, as a report (`reportHitToCoop` in `moderation.ts`). It does not decide whether a turn is
-  answered. Unset `COOP_URL` and `COOP_API_KEY` together and no reports are sent.
+- **The review queue** is Coop, an external moderation service. The input and output screens each
+  trigger a report only when a child-tier rule fires (`reportHitToCoop` in `moderation.ts`). The first
+  child-tier block names the reason, or the first child-tier hit if none blocked. The report includes
+  all rules that fired on that screen for context. Content blocks and distress logs alone send nothing.
+  Reporting does not decide whether a turn is answered. Unset `COOP_URL` and `COOP_API_KEY` together
+  and no reports are sent.
 - The guard screens every chat turn. The `guard-primary` flag is still defined, but no current code reads
   it (`guardGate.ts`, `resolveTurnPolicy`).
 
@@ -47,6 +50,8 @@ The rule names are the keys of `rules.json`, and the person sees only the curate
 - Which rules apply to the person's message, to the model's answer, or to both is set per rule in
   `rules.json` (`screens`).
 - **Child-safety checks fail closed.** If the screen cannot give a verdict for them, the turn is declined.
+- On text, S1 maps only `chat-block-child-grooming` to the child tier. A `chat-block-sexual` hit
+  alone is a content block and makes no Coop report.
 
 ## Surfaces
 
@@ -77,6 +82,9 @@ What the output screen does in detail:
 
 ## Known pictures and explicit pictures
 
+- A child-tier block on a picture saved to My files quarantines the upload and triggers a Coop report.
+  A known-CSAM hash match triggers a separate report (`reportCsamMatchToCoop`) without a rule tier.
+  Neither report includes file bytes.
 - Every picture, and every picture inside a PDF or Word file, goes through an optional scanner
   (`storage/csamScan.ts`). `CSAM_SCAN_PROVIDER` names it: `hma` (a hash-matching service you run, at
   `CSAM_SCAN_BASE_URL`) or `nsfwjs` (a local explicit-picture classifier that sends nothing outside the

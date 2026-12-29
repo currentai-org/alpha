@@ -13,8 +13,8 @@
 //
 // The re-check can only lift a block, never add one, and it fails closed: a "yes", an UNKNOWN, an error
 // or a timeout leaves the block standing. It never looks at a child-safety hit, a check that could not
-// finish, or a self-harm hit (whose decline is crisis support). The rules that fired stay in `hits`, so
-// the review plane still sees what the first screen said.
+// finish, or a self-harm hit (whose decline is crisis support). The original hits stay in the ledger
+// for context if a child-tier hit elsewhere in the answer triggers a report.
 //
 // It runs wherever the output screen runs, so OUTPUT_MODERATION governs both.
 //

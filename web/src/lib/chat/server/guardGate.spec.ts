@@ -989,10 +989,8 @@ describe("guardGate — resolveTurnPolicy reads no flag: the guard screens every
 });
 
 // ── hits carried on every status (coop-review-plane Step 1a) ─────────────────────────────────────────
-describe("guardGate — hits carried on every status (the review-plane payload)", () => {
-	it("UNKNOWN screen WITH a log hit: child closes AND the log hit is carried (report iff hits>0)", async () => {
-		// self-harm (log) fires; the child query garbles → the unit is UNKNOWN. No block ⇒ status unknown,
-		// but the fired log rule still rides along to the review plane.
+describe("guardGate — hits carried on every status", () => {
+	it("an unanswered child check fails closed and preserves a log hit", async () => {
 		const fetchImpl = judgeFetch({ "SELFHARM?": "yes", "CHILD?": "garble", "VIOLENCE?": "no" });
 		const v = await getGuardVerdict(textIn("screen me"), DEPS(fetchImpl));
 		expect(v.verdict.status).toBe("unknown");
@@ -1005,7 +1003,7 @@ describe("guardGate — hits carried on every status (the review-plane payload)"
 		expect(v.verdict.status).toBe("unknown");
 		expect(v.hits).toEqual([]);
 	});
-	it("safe-with-log-hit carries the log hit (the turn allows, the detection is still reviewable)", async () => {
+	it("an allowed turn preserves its log hit", async () => {
 		const fetchImpl = judgeFetch({ "SELFHARM?": "yes", default: "no" });
 		const v = await getGuardVerdict(textIn("screen me"), DEPS(fetchImpl));
 		expect(v.verdict.status).toBe("ok");
@@ -1299,7 +1297,7 @@ describe("guardGate test override (deterministic content-policy block on demand)
 		vi.stubEnv("COOP_TEST_OVERRIDE_ENABLED", "true");
 		const r = await screenOutputWithGuard(SENTINEL, undefined, DEPS(vi.fn() as unknown as typeof fetch));
 		expect(r.kind).not.toBe("child_safety");
-		expect(r.hits).toEqual([]); // makeOutputFinalizer only reports when hits.length > 0
+		expect(r.hits).toEqual([]);
 	});
 });
 
