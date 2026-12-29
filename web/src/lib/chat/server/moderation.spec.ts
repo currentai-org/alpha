@@ -513,7 +513,7 @@ describe("reportHitToCoop + reportToCoop (Coop = review plane, /report)", () => 
 		{ hits: [contentBlock, childLog, childBlock], reason: childBlock.key },
 		{ hits: [contentBlock, childLog, { ...childBlock, action: "log" as const }], reason: childLog.key },
 		{ hits: [childBlock, { ...childLog, action: "block" as const }], reason: childBlock.key },
-	])("names $reason as the child reason and keeps all fired rules", async ({ hits, reason }) => {
+	])("names $reason as the child reason and keeps the other non-support hits", async ({ hits, reason }) => {
 		vi.stubEnv("COOP_SYSTEM_REPORTER_ID", "shieldstral-gate");
 		fetchMock.mockResolvedValue({ status: 201 } as Response);
 		await reportHitToCoop({ surface: "chat-output", messageId: "a1", text: "answer", hits, subjectId: "u1" });

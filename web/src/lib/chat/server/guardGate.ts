@@ -756,8 +756,7 @@ export type GuardGateVerdict = {
 	contentPolicy: ContentPolicyResult;
 	guardChunks: number;
 	guardTruncated: boolean;
-	/** Every fired rule on any status. The route uses log hits for support and the reporter
-	 *  sends the full list only when it includes a child-tier hit. */
+	/** Every fired rule on any status. The route uses log hits for support even when a report omits them. */
 	hits: GuardHit[];
 	/** Where the screen ran, from its first answering call's response (GuardScreen.served). */
 	served?: ServedCall;
@@ -840,7 +839,7 @@ export async function getGuardVerdict(
 			childSafety: childHit ? { flagged: true, category: childHit.key } : { flagged: false },
 			contentPolicy: contentHit ? { action: "block", category: contentHit.key } : { action: "allow" },
 			...screened,
-			// Every fired rule — block AND log — so a reviewer sees the whole detection, not just the shown one.
+			// Keep all hits for the route, including support rules alongside a block.
 			hits: toHits([...screen.blockHits, ...screen.logHits]),
 			imageCleared: screen.imageCleared,
 			...(screen.childUnknown && !childHit ? { childUnknown: true } : {}),
@@ -995,8 +994,8 @@ function mergeGuardVerdicts([a, b]: GuardGateVerdict[]): GuardGateVerdict {
  *  guard verdict to the route's OutputScreenResult. Reuses getGuardVerdict's deriver, so the output
  *  inherits the input gate's fail modes exactly — a child hit OR a fail-closed UNKNOWN withholds as
  *  child_safety (no category on UNKNOWN), a content hit as content_policy, else it releases. `hits`
- *  carries every fired rule (block ∪ log) for the output review report — SERVER-ONLY, never on the
- *  client marker. `userId` is unused (the guard has no author attribution). */
+ *  carries every fired rule for the server to merge across batches. The client marker never includes
+ *  those hits. `userId` is unused (the guard has no author attribution). */
 export async function screenOutputWithGuard(
 	text: string,
 	_userId?: string,

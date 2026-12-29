@@ -370,7 +370,7 @@ describe("guardGate — compose (every category query runs unconditionally on ev
 		}) as unknown as typeof fetch;
 		const v = await getGuardVerdict(textIn("screen me"), DEPS(fetchImpl, { policy: testPolicy({ entries }) }));
 		expect(v.contentPolicy).toEqual({ action: "block", category: "chat-block-self-harm" });
-		// Both keys still recorded — the review report carries every fired rule, not just the shown one.
+		// The verdict keeps both keys even when the decline shows only one.
 		expect(v.verdict.actions.sort()).toEqual(["chat-block-self-harm", "chat-block-violence"]);
 	});
 

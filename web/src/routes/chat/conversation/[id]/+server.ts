@@ -998,7 +998,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		)
 	);
 
-	// Pass all hits to the reporter so a child-tier report includes the other rules as context.
+	// Pass all hits to the reporter. It omits support rules from child-tier reports.
 	// Without a child-tier hit the reporter sends nothing. ONE hook on the settled gate
 	// bundle covers every path identically (allowed, declined, aborted, language fallback) —
 	// declineTurn/recordAllowed do NOT report, because an aborted or fallback turn skips them. The WHOLE chain (gate -> report) is handed to

@@ -6,9 +6,17 @@ import { expect, onTestFinished, vi } from "vitest";
 export async function stubCoopReports() {
 	const { drainBackground } = await import("../vercelBackground");
 	const requests: { request: IncomingMessage; body: unknown }[] = [];
-	const server = createServer(async (request, response) => {
-		requests.push({ request, body: await json(request) });
-		response.writeHead(201).end();
+	let readError: unknown;
+	const server = createServer((request, response) => {
+		json(request)
+			.then((body) => {
+				requests.push({ request, body });
+				response.writeHead(201).end();
+			})
+			.catch((error: unknown) => {
+				readError = error;
+				response.writeHead(400).end();
+			});
 	});
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	onTestFinished(() => {
@@ -26,6 +34,7 @@ export async function stubCoopReports() {
 
 	return async () => {
 		expect(await drainBackground(2000)).toEqual({ left: 0 });
+		if (readError !== undefined) throw readError;
 		for (const { request } of requests) {
 			expect(request.method).toBe("POST");
 			expect(request.url).toBe("/api/v1/report");

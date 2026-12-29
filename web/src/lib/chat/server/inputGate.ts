@@ -46,8 +46,7 @@ export type GateBundle = {
 	contentPolicy: ContentPolicyResult;
 	gateMs: number;
 	gateSource: GateSource;
-	/** Fired guard rules for the review plane (coop-review-plane Step 1). Set only on the guard branch;
-	 *  the Coop branch leaves it undefined (Coop already holds the turn — it ran sync). */
+	/** All fired guard rules for the route, including support hits. Set only on the guard branch. */
 	hits?: GuardHit[];
 	/** Text chunks the guard screen read. Set only on the guard branch; the route charges
 	 *  the chunks past the first against the per-minute rate limit. */

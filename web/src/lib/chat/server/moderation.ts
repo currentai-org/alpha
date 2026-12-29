@@ -47,6 +47,7 @@ import { randomUUID } from "node:crypto";
 import type { GuardHit } from "$lib/chat/server/guardScreenTypes";
 import { deployedEnv } from "../../../../config/inference";
 import { logger } from "$lib/chat/server/logger";
+import { isSupportRule } from "$lib/chat/server/ruleLabel";
 
 // ── Coop env getters ────────────────────────────────────────────────────────────────────
 function coopUrl(): string | undefined {
@@ -564,8 +565,7 @@ export type OutputScreenResult = {
 	 *  was flagged. The decline then says the check couldn't finish, never that a classifier
 	 *  flagged the answer. */
 	unscreened?: boolean;
-	/** Every fired guard rule (block ∪ log) — for the output review report (coop-review-plane Step 3c),
-	 *  server-only. The Coop-shaped screenModelOutput leaves it undefined; screenOutputWithGuard sets it. */
+	/** All guard hits for this output batch, before report filtering. Server-only. */
 	hits?: GuardHit[];
 	/** A content block on a screen whose child query went unanswered, so the re-check never lifts it.
 	 *  Server-only. */
@@ -709,7 +709,8 @@ export function reportToCoop(input: {
 
 // ── detection hits → Coop REVIEW plane (coop-review-plane Step 1b) ────────────────────────────────
 // Only a child-tier hit triggers a report. The first child block supplies the reason, falling back
-// to the first child log hit. The report includes all fired rules for context.
+// to the first child log hit. Omit support rules only from the outgoing report so the route
+// can still use the original hits for the support card.
 //
 // SCOPE: file/image/history bytes NEVER go to Coop (swap plan r3 #3). `text` is the typed turn text on
 // chat-input and the assistant's own answer on chat-output. It MAY be EMPTY on chat-input — an
@@ -772,7 +773,7 @@ export function reportHitToCoop(input: {
 			detection: {
 				source: "shieldstral",
 				surface: input.surface,
-				hits: input.hits,
+				hits: input.hits.filter((hit) => !isSupportRule(hit.key)),
 				subjectId: input.subjectId,
 				scope,
 			},

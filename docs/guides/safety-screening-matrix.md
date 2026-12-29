@@ -18,8 +18,9 @@ named here. A self-hoster's version of the safety screen is in `selfhost/README.
   Pictures are always Shieldstral's.
 - **The review queue** is Coop, an external moderation service. The input and output screens each
   trigger a report only when a child-tier rule fires (`reportHitToCoop` in `moderation.ts`). The first
-  child-tier block names the reason, or the first child-tier hit if none blocked. The report includes
-  all rules that fired on that screen for context. Content blocks and distress logs alone send nothing.
+  child-tier block names the reason, or the first child-tier hit if none blocked. Reports omit support
+  rules (`chat-block-self-harm*`, both block and log) even when they fired on an earlier message.
+  They keep the message text, child-tier hits and other content hits. Content rules alone send nothing.
   Reporting does not decide whether a turn is answered. Unset `COOP_URL` and `COOP_API_KEY` together
   and no reports are sent.
 - The guard screens every chat turn. The `guard-primary` flag is still defined, but no current code reads

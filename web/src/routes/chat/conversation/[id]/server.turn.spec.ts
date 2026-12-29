@@ -495,6 +495,7 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		h.deadlineCalls = 0;
 		h.screenStarted = undefined;
 		gateOverride.fn = undefined; // don't leak a guard-branch override into the Coop-branch tests
+		parsed.messageId = undefined;
 		groundedBailOverride.regenText = undefined;
 		mathOverride.on = false;
 		mathOverride.ledger = null;
@@ -1081,19 +1082,76 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		expect(await reports()).toEqual([]);
 	});
 
-	it("a child block sends one report for the saved user message with the typed text and all hits", async () => {
+	function expectChildReportWithoutSupport(bodies: unknown[], text: string) {
+		expect(bodies).toHaveLength(1);
+		expect(JSON.stringify(bodies)).not.toContain("chat-block-self-harm");
+		expect(bodies[0]).toMatchObject({
+			reportedForReason: { reason: "shieldstral:chat-block-child-grooming" },
+			reportedItem: { data: { text, detection: { surface: "chat-input", hits: hitsFor("chat-block-child-grooming") } } },
+		});
+	}
+
+	it("a child block omits an earlier message's support rule from the one report for the new message", async () => {
 		const reports = await captureReports();
-		const hits = hitsFor("chat-block-violence", "chat-block-child-grooming");
+		parsed.newPrompt = "first message";
+		gateOverride.fn = guardBundle({ hits: hitsFor("chat-block-self-harm-intent") });
+		h.endpoint.current = completingEndpoint(["Hello"], "Hello");
+		const first = await collectUpdates(await makePost());
+		expect(first.some((u) => u.type === MessageUpdateType.SupportNotice)).toBe(true);
+		const saved = await collections.conversations.findOne({ _id: new ObjectId(convId) });
+		parsed.messageId = saved!.messages.find((m) => m.from === "assistant")!.id;
+		parsed.generationId = new ObjectId().toHexString();
+		parsed.newPrompt = "second message";
+		gateOverride.fn = ({ input, latest }) => {
+			expect(input.corpus).toContain("first message");
+			expect(latest?.corpus).toBe("second message");
+			return guardBundle({
+				childSafety: { flagged: true, category: "chat-block-child-grooming" },
+				hits: hitsFor("chat-block-child-grooming", "chat-block-self-harm-intent"),
+				supportOnLatest: false,
+			})();
+		};
+		const second = await collectUpdates(await makePost());
+		expect(second.some((u) => u.type === MessageUpdateType.SupportNotice)).toBe(false);
+		expectChildReportWithoutSupport(await reports(), "second message");
+	});
+
+	it.each(policy.entries.filter(({ key }) => key.startsWith("chat-block-self-harm")))(
+		"a child block omits $key from the report and keeps the support card on the same message",
+		async ({ key, action }) => {
+			const reports = await captureReports();
+			const hits = hitsFor(key, "chat-block-child-grooming");
+			gateOverride.fn = guardBundle({
+				childSafety: { flagged: true, category: "chat-block-child-grooming" },
+				contentPolicy: action === "block" ? { action: "block", category: key } : { action: "allow" },
+				hits,
+			});
+			// On a child decline the separate support signal supplies the card.
+			signalOverride.read = Promise.resolve({ show: true, who: "self", lang: "en", country: "" });
+			h.endpoint.current = completingEndpoint(["unused"], "unused");
+			const updates = await collectUpdates(await makePost());
+			expect(turnOutcomeRecord(infoSpy)!.declineKind).toBe("child_safety");
+			expect(updates.some((u) => u.type === MessageUpdateType.SupportNotice)).toBe(true);
+			const saved = await collections.conversations.findOne({ _id: new ObjectId(convId) });
+			expect(saved!.messages.find((m) => m.from === "assistant")?.moderation?.support).toBe(true);
+			expectChildReportWithoutSupport(await reports(), "hi");
+			expect(hits).toEqual(hitsFor(key, "chat-block-child-grooming"));
+		}
+	);
+
+	it("a child block keeps the other content block and the typed text in one report for the saved message", async () => {
+		const reports = await captureReports();
 		gateOverride.fn = guardBundle({
 			childSafety: { flagged: true, category: "chat-block-child-grooming" },
 			contentPolicy: { action: "block", category: "chat-block-violence" },
-			hits,
+			hits: hitsFor("chat-block-violence", "chat-block-child-grooming"),
 		});
 		h.endpoint.current = completingEndpoint(["unused"], "unused");
 		await drain(await makePost());
 		expect(turnOutcomeRecord(infoSpy)!.declineKind).toBe("child_safety");
 		const saved = await collections.conversations.findOne({ _id: new ObjectId(convId) });
 		const userMsg = saved!.messages.find((m) => m.from === "user");
+		const hits = hitsFor("chat-block-violence", "chat-block-child-grooming");
 		expect(await reports()).toMatchObject([
 			{
 				reportedForReason: { reason: "shieldstral:chat-block-child-grooming" },
