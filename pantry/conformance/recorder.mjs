@@ -6,7 +6,7 @@
 //   node pantry/conformance/recorder.mjs --listen 8080 --upstream http://llama:8080
 //
 // Everything lives in memory and is gone when the process ends. It keeps message text, so use it on a
-// test stack only. Headers, where keys travel, are never kept.
+// test stack only. Headers, where keys travel, are never kept, except Host, the name Alpha called it by.
 
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
@@ -59,6 +59,7 @@ export function createRecorder(upstream) {
 			seq: ++total,
 			at: new Date().toISOString(),
 			method: req.method,
+			host: req.headers.host,
 			path: req.url,
 			status: null,
 			done: false,

@@ -1,7 +1,7 @@
 // The Off and On conformance scripts in pantry/conformance/, against a small fake Alpha and fake services.
 // The recorder between them is the real one. No Docker and no network.
 
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -72,7 +72,12 @@ const fakeAlpha = () =>
 
 const chat = (service: string, content: string) =>
 	fetch(`${service}/v1/chat/completions`, { method: 'POST', body: content }).then((r) => r.text());
-const provenance = { type: 'routerMetadata', model: 'tiny', lane: 'llama:8080' };
+/** What Alpha records about an answer it got from `service`. */
+const from = (service: string, model = 'tiny') => ({
+	type: 'routerMetadata',
+	model,
+	lane: new URL(service).host
+});
 const answered = (text: string) => ({ type: 'finalAnswer', text });
 
 let dir: string;
@@ -103,7 +108,7 @@ const result = (block: string, test: string) =>
 
 const usesLlama = async ({ inputs }: Turn) => {
 	await chat(recorder, inputs);
-	return [provenance, answered('Paris.')];
+	return [from(recorder), answered('Paris.')];
 };
 const usesNothing = async () => [answered('Paris, says another model.')];
 
@@ -118,7 +123,7 @@ describe('On', () => {
 	});
 
 	it('fails when the answer came from anywhere else', async () => {
-		alpha.answer = async () => [provenance, answered('Paris.')];
+		alpha.answer = async () => [from(recorder), answered('Paris.')];
 		expect(await run('on', LLAMA)).toBe(1);
 		expect(result(LLAMA, 'on').reason).toContain('no chat request for this turn');
 	});
@@ -126,21 +131,34 @@ describe('On', () => {
 	it('fails when the service only did a side job, such as the title, for the turn', async () => {
 		alpha.answer = async ({ inputs }) => {
 			await chat(recorder, inputs);
-			return [provenance, answered('It is Paris, according to another model.')];
+			return [from(recorder), answered('It is Paris, according to another model.')];
 		};
 		expect(await run('on', LLAMA)).toBe(1);
 		expect(result(LLAMA, 'on').reason).toContain('not one it gave');
 	});
 
-	it.each([
-		['no provenance', []],
-		['another model', [{ ...provenance, model: 'someone-else' }]]
-	])('fails when Alpha records %s', async (_, events) => {
+	it('fails when another server with the same model name answered, and the service wrote a title with the answer in it', async () => {
+		const elsewhere = await listen(fakeService());
 		alpha.answer = async ({ inputs }) => {
+			await chat(elsewhere, inputs);
 			await chat(recorder, inputs);
-			return [...events, answered('Paris.')];
+			return [from(elsewhere), answered('Paris.')];
 		};
 		expect(await run('on', LLAMA)).toBe(1);
+		expect(result(LLAMA, 'on').reason).toContain(`coming from ${new URL(elsewhere).host}`);
+	});
+
+	it.each([
+		['no provenance', () => [], 'no provenance'],
+		['another model', () => [from(recorder, 'someone-else')], 'someone-else'],
+		['no address', () => [{ type: 'routerMetadata', model: 'tiny' }], 'nowhere']
+	])('fails when Alpha records %s', async (_, events, reason) => {
+		alpha.answer = async ({ inputs }) => {
+			await chat(recorder, inputs);
+			return [...events(), answered('Paris.')];
+		};
+		expect(await run('on', LLAMA)).toBe(1);
+		expect(result(LLAMA, 'on').reason).toContain(reason);
 	});
 
 	it('needs every model it was given to use the service', async () => {
@@ -258,6 +276,37 @@ it('search Off is not run when Alpha never tried to search', async () => {
 	expect(await run('off', SEARXNG)).toBe(0);
 });
 
+describe('search Off, with nothing at the recorder', () => {
+	const cites = (engine: string) => async () => [
+		{ type: 'webSearch', sources: [{ engine, url: PAGE.url }] },
+		answered('It is 6.12 [1].')
+	];
+
+	beforeEach(async () => {
+		alpha.answer = async () => {
+			await fetch(`${recorder}/search?q=kernel`).then((r) => r.text());
+			return cites('SearXNG')();
+		};
+		expect(await run('on', SEARXNG)).toBe(0);
+	});
+
+	it.each([
+		['the new chat', 0],
+		['the chat carried on from On', 1]
+	])('fails when an answer in %s cites a SearXNG source', async (_, citing) => {
+		let turn = 0;
+		alpha.answer = async () => cites(turn++ === citing ? 'SearXNG' : 'Wikipedia')();
+		expect(await run('off', SEARXNG)).toBe(1);
+		expect(result(SEARXNG, 'off')).toMatchObject({ outcome: 'fail', evidence: { requests: 0 } });
+		expect(result(SEARXNG, 'off').reason).toContain(PAGE.url);
+	});
+
+	it('passes when the answers cite only other engines', async () => {
+		alpha.answer = cites('Wikipedia');
+		expect(await run('off', SEARXNG)).toBe(0);
+	});
+});
+
 describe('the result file', () => {
 	it('starts with every test not run, and lists every other block in the profile as not covered', async () => {
 		alpha.answer = usesLlama;
@@ -280,6 +329,28 @@ describe('the result file', () => {
 		}
 	);
 
+	it.each([
+		['not JSON', '{"tests": ['],
+		['empty of results', 'null'],
+		['without this test', '{"profile":"local-inference-demo","notes":[],"tests":[]}']
+	])('is left alone, and the exit code is 2, when it is %s', async (_, text) => {
+		mkdirSync(join(dir, 'results'));
+		writeFileSync(out, text);
+		alpha.answer = usesLlama;
+		expect(await run('on', LLAMA)).toBe(2);
+		expect(readFileSync(out, 'utf8')).toBe(text);
+		expect(alpha.turns).toBe(0);
+	});
+
+	it('never holds a password from the recorder address, and neither does what is printed', async () => {
+		said.length = 0;
+		const address = recorder.replace('//', '//someone:do-not-keep@');
+		expect(await run('on', LLAMA, '--recorder', address)).toBe(2);
+		expect(said.join()).toContain('no user name or password');
+		expect(said.join()).not.toContain('do-not-keep');
+		expect(existsSync(out)).toBe(false);
+	});
+
 	it('has no entry for a block without a test', async () => {
 		expect(await run('on', 'speech.tts')).toBe(2);
 	});
@@ -297,7 +368,7 @@ describe('the recorder', () => {
 			requests: Record<string, unknown>[];
 		};
 
-	it('passes a request on unchanged and keeps both bodies, but no headers', async () => {
+	it('passes a request on unchanged and keeps both bodies, but no header except Host', async () => {
 		const reply = await fetch(`${recorder}/v1/chat/completions`, {
 			method: 'POST',
 			headers: { authorization: 'Bearer do-not-keep' },
@@ -305,7 +376,12 @@ describe('the recorder', () => {
 		}).then((r) => r.text());
 		const { total, requests } = await record();
 		expect(total).toBe(1);
-		expect(requests[0]).toMatchObject({ requestBody: 'hello', responseBody: reply, status: 200 });
+		expect(requests[0]).toMatchObject({
+			host: new URL(recorder).host,
+			requestBody: 'hello',
+			responseBody: reply,
+			status: 200
+		});
 		expect(JSON.stringify(requests)).not.toContain('do-not-keep');
 	});
 
