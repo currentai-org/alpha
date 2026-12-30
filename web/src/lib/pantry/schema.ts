@@ -46,7 +46,12 @@ export const Block = z.strictObject({
 		env: z.strictObject({
 			/** Must be set for the block to run, dark or served. */
 			required: z.array(EnvName),
-			optional: z.array(EnvName)
+			optional: z.array(EnvName),
+			/**
+			 * Variables that can make Alpha use the block whatever its flags say, because they hold or lead to
+			 * an address that may be the block's. Off and dark need them checked by hand.
+			 */
+			bypass: z.array(EnvName).optional()
 		}),
 		/** Model ids the block adds, for model blocks. */
 		models: z.array(z.string()).optional(),

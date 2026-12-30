@@ -13,6 +13,8 @@ alpha:
   env:
     required: []
     optional: [LOCAL_MODEL_ALIAS, LOCAL_INFERENCE_INTERNAL_ADDRESSES, LOCAL_GENERATION_TIMEOUT_MS]
+    # local-inference covers only the servers people add. The main model comes from these.
+    bypass: [OPENAI_BASE_URL, OPENAI_API_BASE_URLS, ALPHA_MODELS_FILE]
   selfhost_profile: local
 requires: []
 ttl_days: 30
