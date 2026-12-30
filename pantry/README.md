@@ -26,7 +26,7 @@ another frontend: only the `alpha:` section of its manifest is specific to this 
 | `blocks/`                            | One manifest per block. Ten seed blocks                         |
 | `queue/requests.yaml`                | Cache misses: blocks partners asked for that are not built yet  |
 | `profiles/local-inference-demo.yaml` | The reference profile behind the local inference demo           |
-| `web/src/lib/pantry/`                | The schema (zod), the loader and the resolver, with tests       |
+| `web/src/lib/pantry/`                | The schema, loader, resolver and commands, with tests           |
 
 ## How a block reaches Alpha
 
@@ -40,6 +40,46 @@ cd web && CI_HERMETIC=true npx vitest run --project=server-fast src/lib/pantry
 
 The tests fail if a block names a flag or env var Alpha does not have, so a renamed flag cannot leave a
 block pointing at nothing.
+
+### Change a running stack
+
+`change.ts` shows what a profile would change in a self-hosted Alpha's env file, and `--apply` writes it. For
+example, a stack runs the demo profile and you turn one line of the profile to `search.searxng: off`:
+
+```sh
+cd web
+npx vite-node --script src/lib/pantry/change.ts local-inference-demo ../selfhost/.env
+```
+
+```text
+  search.searxng: Compose profile searxng: removed (stop searxng)
+kept: 1 ALPHA_FLAGS entry that no block names
+kept: 1 COMPOSE_PROFILES entry that no block names
+nothing written; add --apply to write it
+```
+
+It also warns, on stderr, that Alpha has no flag for search, so `SEARXNG_URL` has to be unset by hand. The same
+command with `--apply`:
+
+```text
+  search.searxng: Compose profile searxng: removed (stop searxng)
+kept: 1 ALPHA_FLAGS entry that no block names
+kept: 1 COMPOSE_PROFILES entry that no block names
+written; the old file is ../selfhost/.env.before-20261230T003344.408Z
+nothing has restarted yet. Run, with any -f options you start the stack with:
+  cd ../selfhost
+  docker compose up -d
+  docker compose stop searxng
+```
+
+- It writes only the `ALPHA_FLAGS` and `COMPOSE_PROFILES` lines. Your own entries in them stay, and are
+  counted, not shown. A flag or Compose profile that a block names follows the profile.
+- It refuses a file it could misread, such as one that sets either name twice, and says which line.
+- `docker compose up` leaves a service running after its profile is gone, so the last command stops it by name.
+- To go back, move the old file over `.env` and run `docker compose up -d`. Stop by name any service the change
+  had started.
+- It reads the env file only. `--profile` options, or `COMPOSE_PROFILES` set in your shell, are not in it.
+- `--json | tail -n 1` gives the changes as a list of `{path, from, to, needs}`.
 
 ## How a block gets in
 

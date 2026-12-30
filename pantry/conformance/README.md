@@ -117,7 +117,7 @@ that public search engines answer it.
 
 **The flag alone does not switch llama.cpp off.** `ALPHA_FLAGS=-local-inference` stops only the servers people add.
 With `OPENAI_BASE_URL` still naming llama.cpp, Off failed: requests kept reaching it. A profile that turns
-`inference.llama-cpp` off has to change that variable too, and the resolver does not say so.
+`inference.llama-cpp` off has to change that variable too, and the resolver warns about it.
 
 ## Its own tests
 
