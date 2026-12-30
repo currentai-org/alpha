@@ -24,13 +24,8 @@ name: Code review
 # in, touching none of the PR's files, costs no model call. A draft is reviewed when it is marked ready.
 
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
-  # A required check must also report in the merge queue. The queue's run reads nothing again: it checks
-  # that Code review finished green on the current head of every pull request in the batch.
-  merge_group:
-  # Another repository gets the same check from a caller of about twenty lines (docs/guides/code-review-check.md). The
+  # A repository gets this check from a caller of about twenty lines (docs/guides/code-review-check.md; here,
+  # code-review.yml), on pull requests and, where it has one, in the merge queue. The
   # check is then named `<caller job name> / Code review`. The reviewer runs from this file's own commit,
   # whichever repository calls it, so a caller pinned to a commit runs exactly that reviewer.
   workflow_call:

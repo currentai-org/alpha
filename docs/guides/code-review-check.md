@@ -76,16 +76,15 @@ A run Dependabot starts is not reviewed, and the check fails. To get the review,
 the pull request: that run is yours, so it can sign in. When Dependabot pushes again, remove the label and
 add it back. Here, the merge queue also refuses a Dependabot head nobody reviewed or approved.
 
-The caller runs on pull requests only. A repository with a merge queue needs the `merge_group` step too,
-whose check (`.github/pr-review-queue-check.sh`) looks for checks named `Code review`; no caller uses a
-queue yet.
+The caller the script writes runs on pull requests only. A repository with a merge queue adds the
+`merge_group` event to it, as `.github/workflows/code-review.yml` does here, and the review then checks that
+every pull request in the batch was reviewed (`.github/pr-review-queue-check.sh`).
 
 ## How it works
 
 The reviewer runs from the commit that defines the job (`job.workflow_repository` at `job.workflow_sha`),
-checked out sparsely into `.reviewer/`. Here that is this repository's own commit. From a caller it is
-the pinned commit, so a caller runs exactly the reviewer it pinned, whatever `main` holds now. The change
-under review is the caller's own checkout.
+checked out sparsely into `.reviewer/`. That is the commit the caller pinned, whatever `main` holds now, and
+this repository pins one too. The change under review is the caller's own checkout.
 
 ## Why a called workflow
 
