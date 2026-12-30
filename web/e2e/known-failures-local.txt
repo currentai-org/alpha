@@ -1,0 +1,13 @@
+# Scenarios that fail in "Scenario suite, local", where the model is a mock and there is no hosted service.
+# The nightly run goes red when a scenario off this list fails or one on it passes. Shorten it; never add
+# a line to get a green run without knowing why the scenario fails here.
+# A scenario the local run can never pass is not listed: it carries a tag that says what is missing
+# (the @needs-… tags in playwright.config.ts).
+
+# After a reload before the question is saved, the answer reads "Stopped before any answer arrived".
+# Task: alpha-selfhost-reload-loses-a-starting-answer
+e2e/scenarios/reload-before-save.spec.ts › reloading before the question is saved still shows the question and its answer, with no second reload @C3 @preview-only
+
+# The welcome card paints before its fonts when the line is slow.
+# Task: alpha-selfhost-welcome-card-before-its-fonts
+e2e/scenarios/first-paint-fonts.spec.ts › the Welcome to Alpha card's first frame is already in its own fonts, even on a slow connection

@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 import postgres from 'postgres';
 import { accountButton, accountMenuItem } from './helpers/accountMenu';
 import { chatEntry } from './helpers/chatEntry';
+import { composerHydrated } from './helpers/composer';
 import { turnDone } from './helpers/turn';
 import { setFlagOverrides } from './helpers/flagOverride';
 import { freshTestEmail, signInWithEmailOtp } from './helpers/signIn';
@@ -80,6 +81,40 @@ test(
 			return (await res.json()) as { user?: { email?: string } } | null;
 		});
 		expect(session?.user?.email).toBe(MOCK_IDENTITY_EMAIL);
+	}
+);
+
+test(
+	'a guest who types a question and signs in through a provider that redirects finds the question in the composer',
+	{ tag: '@local-mock' },
+	async ({ page, context, baseURL }) => {
+		await setFlagOverrides(context, baseURL!, { accounts: true });
+		await deleteTestUsers([MOCK_IDENTITY_EMAIL]);
+		await page.goto(chatEntry(), { waitUntil: 'load' });
+		await composerHydrated(page);
+		const composer = page.getByLabel('Message AI Potluck');
+		await composer.fill('Which bread keeps longest?');
+		await (await accountMenuItem(page, 'Log in', { timeout: 20_000 })).click();
+		await expect(page).toHaveURL(/\/login\?next=/, { timeout: 15_000 });
+
+		// The call the page's own provider buttons make, aimed at the mock provider, with the page's
+		// `next` as where to come back to.
+		const url = await page.evaluate(async () => {
+			const callbackURL = new URL(location.href).searchParams.get('next');
+			const res = await fetch('/chat/api/auth/sign-in/social', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ provider: 'mock-oidc', callbackURL })
+			});
+			return ((await res.json()) as { url?: string }).url;
+		});
+		expect(url?.startsWith(`${MOCK_ORIGIN}/authorize?`), url).toBe(true);
+		await page.goto(url!, { waitUntil: 'load' });
+		await expect(accountButton(page)).toHaveAccessibleName(/signed in as /i, { timeout: 30_000 });
+		await expect(
+			composer,
+			'the question typed before signing in through a provider is gone'
+		).toHaveValue('Which bread keeps longest?', { timeout: 15_000 });
 	}
 );
 

@@ -97,10 +97,12 @@ export function burnVerdicts(
 	return { fast, slow };
 }
 
-/** A probe's reading of a set of rule verdicts: unhealthy when any is over, nothing to record when every
- *  one is no-verdict or hold and none is over, healthy otherwise. */
+/** A probe's reading of a set of rule verdicts: unhealthy when any is over, nothing to record when one
+ *  holds (its short window saw no turn, so the other rule's "ok" is no sign of recovery) or none has a
+ *  verdict, healthy otherwise. */
 export function probeHealth(verdicts: readonly RuleVerdict[]): boolean | null {
 	if (verdicts.some((v) => v.kind === "over")) return false;
+	if (verdicts.some((v) => v.kind === "hold")) return null;
 	if (verdicts.some((v) => v.kind === "ok")) return true;
 	return null;
 }

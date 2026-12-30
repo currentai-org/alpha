@@ -323,9 +323,8 @@ export const account = pgTable(
 		accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
 		refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
 		scope: text("scope"),
-		// Unused: the email/password plugin (the only thing that ever populates this) is not enabled,
-		// because sign-in is passkey and email-OTP only, with no password. Kept because
-		// it's part of Better Auth's core account schema regardless of which plugins are active.
+		// The password hash, on the "credential" row only, written by Better Auth's email-and-password
+		// sign-in. Every write to the row moves updatedAt, which the signed-in-here cookie keys on.
 		password: text("password"),
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -454,6 +453,8 @@ export const member = pgTable(
 	(t) => [
 		index("member_organization_idx").on(t.organizationId),
 		index("member_user_idx").on(t.userId),
+		// Remove deletes one row by its id, so a second row for the same person would keep their access.
+		uniqueIndex("member_org_user_unique").on(t.organizationId, t.userId),
 	]
 );
 
@@ -953,9 +954,6 @@ export const contributions = pgTable(
 		detail: text("detail"),
 		/** Routing language tag (ISO 639-3, optional variety) of a `data_interest` row. */
 		language: text("language"),
-		// Not written: a row carries no session or account id. Migration 0061 cleared the values
-		// rows held; the column stays so the release before can still insert, and goes in a later migration.
-		userId: text("user_id"),
 		// Keyed HMAC of the client IP, never the raw IP (see db/ipHash.ts) — privacy-first per-IP
 		// daily-cap key. Honest column name so nothing downstream mistakes it for a raw address.
 		ipHash: text("ip_hash"),
@@ -1687,6 +1685,23 @@ export const openWebUiImportIds = pgTable(
 );
 
 export type OpenWebUiImportIdRow = typeof openWebUiImportIds.$inferSelect;
+
+// ── owner_public_keys (which public key each person's files and chats are sealed to) ──────────
+// A copy of the public halves of the keys in the file store, compared with it before anything is
+// sealed (storage/publicKeyRecords.ts). Public keys only: nothing here opens a file or a chat.
+export const ownerPublicKeys = pgTable(
+	"owner_public_keys",
+	{
+		// `users:<id>` or `guests:<session id>`, as the file store's folders. No foreign key: a guest has no
+		// users row, and a wipe deletes the row together with the key.
+		owner: text("owner").notNull(),
+		// `file` for the key the server makes, `history` for the one a person's browser makes.
+		purpose: text("purpose").$type<"file" | "history">().notNull(),
+		publicKey: text("public_key").notNull(),
+		recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [primaryKey({ columns: [t.owner, t.purpose] })]
+);
 
 // ── skills, skill_files (a person's skills, Settings → Skills) ───────────────────────────────
 // A skill in the Agent Skills format (shared/skillBundle.ts): SKILL.md kept as uploaded in `source`,

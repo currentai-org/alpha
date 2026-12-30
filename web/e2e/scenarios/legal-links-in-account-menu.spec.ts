@@ -16,7 +16,7 @@ const LEGAL = [
 
 test(
 	'a guest finds the privacy notice, trust and safety, and terms of use in the account menu, and each page opens',
-	{ tag: '@live' },
+	{ tag: ['@live', '@needs-site'] },
 	async ({ page }) => {
 		await page.goto(chatEntry(), { waitUntil: 'load' });
 

@@ -45,6 +45,22 @@ variable "fixed_address" {
   default     = false
 }
 
+variable "private_link_to" {
+  description = "The public IPv4 address of one server this host may dial over WireGuard (UDP 51820). Null: HTTPS is the only way out."
+  type        = string
+  default     = null
+}
+
+variable "host_parameters" {
+  description = "Names under /currentbot-<env>/ that only the host's root reads, such as a registry token for docker login. The host's policy allows them; the bot never gets them and release.sh does not write them."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for k in var.host_parameters : can(regex("^[A-Z][A-Z0-9_]*$", k))])
+    error_message = "host_parameters holds parameter names such as GHCR_PULL_TOKEN: no path and no wildcard."
+  }
+}
+
 variable "ami" {
   description = "Empty: the newest Amazon Linux 2023 for x86_64 at the first apply, then kept (a new one is a -replace)."
   type        = string

@@ -204,11 +204,6 @@
       "count": 1
     }
   },
-  "e2e/scenarios/replay-miss-detector.spec.ts": {
-    "e2e/no-model-wording-assertion": {
-      "count": 1
-    }
-  },
   "e2e/scenarios/report-a-problem.spec.ts": {
     "e2e/no-model-wording-assertion": {
       "count": 4

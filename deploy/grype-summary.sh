@@ -15,6 +15,8 @@
 # publishes for a flaw already in the pinned base would otherwise turn every image-touching PR red, and
 # no such PR can fix it. The base image moves by Dependabot's digest PRs, and a release publish gates on
 # everything with --gate.
+#
+# GATE_SKIP_PATH=<regular expression> keeps a finding from failing the gate when every path it was found at matches: a library bundled in a package whose newest version still carries it. The summary lists it all the same.
 set -euo pipefail
 
 usage="usage: grype-summary.sh <report.json> <label> [--gate | --gate-ours]"
@@ -51,9 +53,10 @@ jq -r '
 	  row("With a fix available"; [$all[] | select(.vulnerability.fix.state == "fixed")]),
 	  row("No fix upstream yet"; [$all[] | select(.vulnerability.fix.state != "fixed")])' "$report"
 echo
-# $1: "ours" (not a Debian base package) or "base" (artifact.type deb).
+# $1: "ours" (not a Debian base package) or "base" (artifact.type deb). $2: leave out what sits only at such a path.
 fixable_in() {
-	jq -r --arg where "$1" '[.matches[]
+	jq -r --arg where "$1" --arg skip "${2:-}" '[.matches[]
+		| select($skip == "" or ([.artifact.locations[]?.path | test($skip)] | (length > 0 and all) | not))
 		| select(.vulnerability.severity == "Critical" or .vulnerability.severity == "High")
 		| select(.vulnerability.fix.state == "fixed")
 		| select((.artifact.type == "deb") == ($where == "base"))
@@ -89,6 +92,12 @@ jq -r '[.matches[]
 	| if length == 0 then ["none"] else .[:80] end | .[]' "$report"
 echo '```'
 
+if [ -n "${GATE_SKIP_PATH:-}" ]; then
+	fixable_ours=$(fixable_in ours "$GATE_SKIP_PATH")
+	fixable_base=$(fixable_in base "$GATE_SKIP_PATH")
+	echo
+	echo "Not failing on findings found only at paths matching $GATE_SKIP_PATH."
+fi
 if $ours_only; then
 	fixable=$fixable_ours
 	if [ -n "$fixable_base" ]; then

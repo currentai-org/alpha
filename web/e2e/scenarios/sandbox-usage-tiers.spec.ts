@@ -46,7 +46,7 @@ async function ask(page: Page, prompt: string): Promise<{ answer: string; trace:
 
 test(
 	'a new account gets two live sandboxes: code runs in two conversations, and a run in a third is refused with when one frees up',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(360_000);
 		await setFlagOverrides(context, baseURL!, { 'one-chat-sandbox': true });

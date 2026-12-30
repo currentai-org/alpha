@@ -47,9 +47,11 @@ export function conversationExpiresAt(createdAt: Date | null | undefined, launch
 	return new Date(start + RETENTION_DAYS * DAY_MS);
 }
 
-/** Whole days until `expiresAt`, rounded up and never below 0: the number the badge shows. */
+/** Whole days until `expiresAt`, rounded up, never below 0 and never above the window: the number the badge
+ *  shows. A page opened before its chat was made has a clock a moment behind it, which would round to a day more. */
 export function daysUntil(expiresAt: Date, now: Date): number {
-	return Math.max(0, Math.ceil((new Date(expiresAt).getTime() - now.getTime()) / DAY_MS));
+	const days = Math.ceil((new Date(expiresAt).getTime() - now.getTime()) / DAY_MS);
+	return Math.min(RETENTION_DAYS, Math.max(0, days));
 }
 
 /**

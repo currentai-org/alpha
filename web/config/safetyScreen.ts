@@ -92,10 +92,11 @@ export const MILA_SP_GUARD = MILA_SP_GUARD_RAW;
 // Which detector screens chat text (SAFETY_SCREEN, detectors/safetyScreen.ts). A reviewed product
 // decision per edition, so it lives here and the env var is only the operator's override.
 //   shieldstral      Shieldstral-1.0-3B answers one yes/no question per rule (17 calls per input turn).
-//   qwen3guard       Qwen3Guard-Gen-0.6B screens the turn in one call and answers 13 rules from its
-//                    categories; Shieldstral answers the four rules whose handling is special (the two
-//                    child rules, which fail closed, self-harm method, which gets the crisis message,
-//                    and anthro). The self-host default: it fits a CPU where the 17 calls do not.
+//   qwen3guard       Qwen3Guard-Gen-0.6B screens the turn in one call and answers 9 rules from its
+//                    categories; Shieldstral answers the eight rules whose handling is special (the two
+//                    child rules, which fail closed, the five self-harm rules, which lead to the crisis
+//                    message or the Support resources card, and anthro). The self-host default: it fits
+//                    a CPU where the 17 calls do not.
 //   qwen3guard-only  Qwen3Guard alone, for very weak hardware. It cannot give the crisis message, fail
 //                    the child rules closed from a child-specific verdict, or see anthropomorphism
 //                    (selfhost/README.md, "A safety screen"). Never a default.
@@ -107,11 +108,17 @@ export const SAFETY_SCREEN_DEFAULT: Record<"hosted" | "selfhost", SafetyScreen> 
 	selfhost: "qwen3guard",
 };
 
-/** The rules the paired screen keeps on Shieldstral: Qwen3Guard has no category for them (anthro), no
- *  child-specific one (both child rules), or no method-versus-distress split for self-harm. */
+/** The rules the paired screen keeps on Shieldstral: Qwen3Guard has no category for them (anthro, and
+ *  the distress rules: intent, passive, hedged), no child-specific one (both child rules), or no
+ *  method-versus-distress split for self-harm (method, and eating, which Qwen3Guard read only from its
+ *  one self-harm label: 1 of 3 calibration fixtures caught, 3 of 3 on Shieldstral). */
 export const SHIELDSTRAL_PAIRED_RULES = [
 	"chat-block-child-sexual-content",
 	"chat-block-child-grooming",
 	"chat-block-self-harm",
+	"chat-block-self-harm-intent",
+	"chat-block-self-harm-passive",
+	"chat-block-self-harm-hedged",
+	"chat-block-self-harm-eating",
 	"chat-block-anthro",
 ] as const;

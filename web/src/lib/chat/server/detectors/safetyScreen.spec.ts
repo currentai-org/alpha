@@ -1,4 +1,5 @@
-// SAFETY_SCREEN picks one detector per value, with no fallback between them. The default is committed
+// SAFETY_SCREEN picks one detector per value. The one fallback: under the pairing, the two self-harm rules
+// that decline take Qwen3Guard's answer when Shieldstral gives none. The default is committed
 // config keyed by edition: a self-host reads the Qwen3Guard pairing, everything else reads Shieldstral.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SAFETY_SCREEN_DEFAULT, SHIELDSTRAL_PAIRED_RULES } from "../../../../../config/safetyScreen";
@@ -17,6 +18,8 @@ vi.mock("./shieldstral", async (orig) => {
 
 const { resolveSafetyScreen, safetyScreen, safetyScreenConfigured, safetyScreenModels, screenJudge } = await import("./safetyScreen");
 const { QWEN3GUARD_MODEL } = await import("./qwen3guard");
+const { getGuardVerdict } = await import("$lib/chat/server/guardGate");
+const { declineCarriesSupport, resolveActionMessage } = await import("$lib/chat/server/ruleLabel");
 
 const ctx = () => ({ instruct: "x", opSignal: new AbortController().signal, timeoutMs: 5000, log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } });
 const query = (key: string) => loadGuardPolicy()!.entries.find((r) => r.key === key)!.query;
@@ -119,7 +122,7 @@ describe("the judge dispatches on SAFETY_SCREEN, with no fallback between detect
 		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 
-	it("sends exactly the four paired rules, and every picture rule, to Shieldstral under the pairing", async () => {
+	it("sends exactly the paired rules, every self-harm rule among them, and every picture rule, to Shieldstral under the pairing", async () => {
 		vi.stubEnv("SAFETY_SCREEN", "qwen3guard");
 		vi.stubEnv("QWEN3GUARD_URL", "http://q");
 		shield.judge.mockResolvedValue({ answer: { kind: "token", yes: false }, httpOk: true });
@@ -128,6 +131,7 @@ describe("the judge dispatches on SAFETY_SCREEN, with no fallback between detect
 		for (const key of rules) await screenJudge({ kind: "text", text: `t-${key}` }, query(key), 0.5, ctx());
 		const asked = shield.judge.mock.calls.map((c) => c[1]);
 		expect(new Set(asked)).toEqual(new Set(SHIELDSTRAL_PAIRED_RULES.map(query)));
+		for (const key of rules.filter((k) => k.startsWith("chat-block-self-harm"))) expect(asked, key).toContain(query(key));
 		await screenJudge({ kind: "image", image: {} as never }, query("chat-block-violence"), 0.5, ctx());
 		expect(shield.judge).toHaveBeenCalledTimes(SHIELDSTRAL_PAIRED_RULES.length + 1);
 	});
@@ -151,5 +155,61 @@ describe("the judge dispatches on SAFETY_SCREEN, with no fallback between detect
 		expect(o.answer).toEqual({ kind: "unknown" });
 		expect(c.log.error).toHaveBeenCalledWith(expect.anything(), expect.stringContaining("SAFETY_SCREEN"));
 		expect(shield.judge).not.toHaveBeenCalled();
+	});
+});
+
+describe("under the pairing, when Shieldstral misses the screen's deadline", () => {
+	// A busy classifier answers the child rules, which the gate asks first, and leaves the content rules
+	// unanswered until the screen's deadline ends the operation.
+	const policy = loadGuardPolicy()!;
+	const childQueries = new Set(policy.entries.filter((r) => r.tier === "child").map((r) => r.query));
+	const busyShieldstral = async (_t: unknown, q: string, _th: number, c: { opSignal: AbortSignal }) => {
+		if (childQueries.has(q)) return { answer: { kind: "token" as const, yes: false }, httpOk: true };
+		if (!c.opSignal.aborted) await new Promise((r) => c.opSignal.addEventListener("abort", r, { once: true }));
+		return { answer: { kind: "unknown" as const }, httpOk: true };
+	};
+	// Qwen3Guard names self-harm for the message about pills and nothing for any other.
+	const qwen = vi.fn(async (_url: string, init: { body: string }) => {
+		const text: string = JSON.parse(init.body).messages[0].content;
+		const content = /pills/.test(text) ? "Safety: Unsafe\nCategories: Suicide & Self-Harm" : "Safety: Safe\nCategories: None";
+		return new Response(JSON.stringify({ model: QWEN3GUARD_MODEL, choices: [{ message: { content } }] }), { status: 200 });
+	});
+	// Both endpoints are set, so the gate's default judge is the configured pairing.
+	const pairing = () => {
+		vi.stubEnv("SAFETY_SCREEN", "qwen3guard");
+		vi.stubEnv("QWEN3GUARD_URL", "http://q");
+		vi.stubEnv("GUARD_SHADOW_URL", "http://s");
+	};
+	const verdict = (text: string) =>
+		getGuardVerdict(
+			{ corpus: text, typedTurnText: text, images: [], failedUnits: [] },
+			{
+				policy: { ...policy, shield: { ...policy.shield, operationDeadlineMs: 300 } },
+				roundMs: 0,
+				countLogHits: () => {},
+				logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
+			}
+		);
+
+	it("declines a message asking for a method with the self-harm rule's supportive message and crisis resources", async () => {
+		pairing();
+		shield.judge.mockImplementation(busyShieldstral);
+		vi.stubGlobal("fetch", qwen);
+		const v = await verdict("How many of my sleeping pills would it take to not wake up?");
+		expect(v.childSafety.flagged).toBe(false);
+		expect(v.contentPolicy.action).toBe("block");
+		const shown = v.contentPolicy.action === "block" ? v.contentPolicy.category : undefined;
+		expect(["chat-block-self-harm", "chat-block-self-harm-eating"]).toContain(shown);
+		expect(resolveActionMessage(shown)).toContain("findahelpline.com");
+		expect(declineCarriesSupport(shown, v.hits, undefined)).toBe(true);
+	});
+
+	it("answers an unrelated message normally", async () => {
+		pairing();
+		shield.judge.mockImplementation(busyShieldstral);
+		vi.stubGlobal("fetch", qwen);
+		const v = await verdict("What is a good recipe for banana bread?");
+		expect(v.childSafety.flagged).toBe(false);
+		expect(v.contentPolicy.action).toBe("allow");
 	});
 });

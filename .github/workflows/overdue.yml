@@ -1,0 +1,59 @@
+name: Overdue security alerts
+
+# Once a day, red while a high or critical Dependabot alert has been open for more than three days, with one post to the
+# alerts channel when it turns red and one when it recovers. The alerts of this repository are not public, so the log and
+# the post hold only the count; the Security tab has the list. A list that can't be read is red too.
+
+on:
+  schedule:
+    - cron: "17 8 * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Count one made-up alert
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: overdue
+
+jobs:
+  overdue:
+    name: No high or critical alert is open for more than three days
+    if: github.ref == 'refs/heads/main'
+    environment: watchers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # alert-on-change.sh reads earlier runs of this workflow
+      # Lets the built-in token list this repository's Dependabot alerts:
+      # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions
+      vulnerability-alerts: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Count them, and post on a change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: No high or critical alert is open for more than three days
+          FORCED: ${{ inputs.test && 'test=true' || '' }}
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          limit=$(date -u -d '3 days ago' +%FT%TZ)
+          STATE=ok WHAT=''
+          if ! opened=$(gh api --paginate "repos/$GITHUB_REPOSITORY/dependabot/alerts?state=open&severity=high,critical&per_page=100" --jq '.[].created_at'); then
+            STATE=firing WHAT='the list of Dependabot alerts could not be read'
+          else
+            count=$(awk -v limit="$limit" '$0 != "" && $0 < limit' <<<"$opened" | wc -l)
+            if [ -n "$FORCED" ]; then count=$((count + 1)); fi
+            echo "high or critical alerts open for more than three days: $count"
+            if [ "$count" -gt 0 ]; then STATE=firing WHAT="$count high or critical Dependabot alerts have been open for more than three days"; fi
+          fi
+          STATE=$STATE WHAT=$WHAT .github/scripts/alert-on-change.sh
+          [ "$STATE" = ok ]

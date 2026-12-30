@@ -155,8 +155,11 @@ test(
 	{ tag: ['@preview-only'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(180_000);
-		// The recovery step is not what this tests, and the key route does not depend on the flag.
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': false });
+		// The recovery step is not what this tests, but a key is made only where chats are sealed.
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': false,
+			'history-seal-writes': true
+		});
 		await signInAsFreshUser(page);
 		await composerHydrated(page);
 
@@ -231,7 +234,7 @@ async function bucketObject(path: string, accessToken: string): Promise<string |
 // seal to the old recipient. Two key reads per run, to stay clear of the shared token's cap.
 test(
 	'after account deletion, the stored history recipient and wrap are both the tombstone, so nothing can seal to the old key',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@needs-hosted'] },
 	async ({ page, context, baseURL }) => {
 		const token = process.env.HF_BUCKETS_TOKEN;
 		expect(token, 'HF_BUCKETS_TOKEN is unset, so the key bucket cannot be read').toBeTruthy();

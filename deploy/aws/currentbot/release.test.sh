@@ -149,6 +149,27 @@ secrets LIVE="$LIVE_MORE" CONFIG_DROP_OK="OLD_SETTING OTHER_SETTING"
 check "with all of them named, it writes the config" "$rc $(grep -c '/config$' "$work/put")" "0 1"
 secrets LIVE="$LIVE_OK"
 check "a changed value alone is written" "$rc $(grep -c '/config$' "$work/put")" "0 1"
+# The bot posts its capability offers only when CURRENTBOT_OFFERS=post reaches it, through this config parameter.
+secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_OFFERS"
+check "a store holding CURRENTBOT_OFFERS writes it to the config" "$rc $(grep -cx 'CURRENTBOT_OFFERS=v' "$work/config")" "0 1"
+# The alert pass reads its channels, its post switch and its deployment sources through the same parameter.
+secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_ALERT_CHANNELS CURRENTBOT_ALERT_EXPLAIN CURRENTBOT_ALERT_DEPLOYS"
+check "a store holding the alert settings writes all three to the config" "$rc $(grep -cxE 'CURRENTBOT_ALERT_(CHANNELS|EXPLAIN|DEPLOYS)=v' "$work/config")" "0 3"
+# The bot reads the coding agent's list of stuck work from the repository this setting names.
+secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_BRIEF_SWEEP_REPO"
+check "a store holding CURRENTBOT_BRIEF_SWEEP_REPO writes it to the config" "$rc $(grep -cx 'CURRENTBOT_BRIEF_SWEEP_REPO=v' "$work/config")" "0 1"
+# Who gets the weekday brief, the table of who works on what, and the team map.
+secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_BRIEF_RECIPIENT CURRENTBOT_LANES_DB CURRENTBOT_TEAM_MAP"
+check "a store holding the brief's recipient, the lanes table and the team map writes all three to the config" "$rc $(grep -cxE 'CURRENTBOT_(BRIEF_RECIPIENT|LANES_DB|TEAM_MAP)=v' "$work/config")" "0 3"
+# Who may ask the bot from another app, and the sign-in server that vouches for them.
+secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_DOOR_ISSUER CURRENTBOT_DOOR_PEOPLE CURRENTBOT_DOOR_KEYS_URL"
+check "a store holding the settings for asking from another app writes all three to the config" "$rc $(grep -cxE 'CURRENTBOT_DOOR_(ISSUER|PEOPLE|KEYS_URL)=v' "$work/config")" "0 3"
+# Who each person is on GitHub: without it, the bot answers nobody about a private repository.
+secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_GITHUB_LOGINS"
+check "a store holding people's GitHub logins writes them to the config" "$rc $(grep -cx 'CURRENTBOT_GITHUB_LOGINS=v' "$work/config")" "0 1"
+# The backup model, and the two names the replay needs for another model provider.
+secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_BACKUP_MODEL REPLAY_JUDGE_MODEL REPLAY_SEED_FIELD"
+check "a store holding the backup model and the replay's two model settings writes all three to the config" "$rc $(grep -cxE '(CURRENTBOT_BACKUP_MODEL|REPLAY_JUDGE_MODEL|REPLAY_SEED_FIELD)=v' "$work/config")" "0 3"
 secrets CONFIG_ERR="An error occurred (AccessDeniedException)"
 check "a config it cannot read writes nothing" "$rc $wrote" "1 "
 
@@ -157,4 +178,33 @@ out=$(env PATH="$work/bin:$PATH" WORK="$work" STORE="SLACK_BOT_TOKEN" LIVE="$LIV
 	bash ./release.sh --env dev compare 2>&1) || rc=$?
 check "compare says the store holds a secret it cannot read" "$(grep -c '/SLACK_BOT_TOKEN unreadable here, in p/c$' <<<"$out")" 1
 check "and says when the store lacks one" "$rc $(grep -c '/SLACK_APP_TOKEN unreadable here, NOT in p/c$' <<<"$out")" "1 1"
+
+# status: the script it sends, run here against a stub docker that holds CONTAINER or none, or does not answer.
+mkdir -p "$work/host"
+cat > "$work/host/docker" <<'S'
+#!/bin/bash
+[ "${CONTAINER:-}" != down ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+case "$1" in
+ps) [ -z "${CONTAINER:-}" ] || echo 0123456789ab ;;
+inspect) [ -n "${CONTAINER:-}" ] || { echo "Error: No such object" >&2; exit 1; }
+	case "$*" in *json*) echo '[{"End":"T1","Output":"healthy\n"}]' ;; *) echo "state running since T0, health healthy" ;; esac ;;
+esac
+S
+chmod +x "$work/host/docker"
+status() {
+	rm -f "$work/sent" "$work/polls"
+	env PATH="$work/bin:$PATH" WORK="$work" HOST_OUT="" bash ./release.sh --env dev status > /dev/null 2>&1
+	hrc=0
+	hout=$(sed -nE 's/.*echo ([A-Za-z0-9+\/=]+) \| base64 -d \| bash.*/\1/p' "$work/sent" | base64 -d |
+		env PATH="$work/host:$PATH" CONTAINER="$1" bash 2>&1) || hrc=$?
+}
+status ""
+check "status on a host never released says no container is running, and nothing else" \
+	"$hrc:$hout" "0:no container is running: currentbot-dev was never released here"
+status up
+check "status on a running container prints its state and newest check" \
+	"$hrc:$hout" "0:state running since T0, health healthy${nl}newest check: T1 healthy"
+status down
+check "status fails when docker does not answer" "$hrc:$(grep -c 'no container is running' <<<"$hout" || true)" "1:0"
+
 exit $fail

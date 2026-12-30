@@ -127,11 +127,11 @@ answers (`inputGate.ts`, `guardGate.ts`). The profile alone, without the lines, 
 `QWEN3GUARD_URL` is set; Current AI's own deployments read `shieldstral` (`web/config/safetyScreen.ts`).
 A self-host with `GUARD_SHADOW_URL` and no `QWEN3GUARD_URL`, such as a stack set up before the pairing,
 keeps `shieldstral` until you add the second line above. One value per row, and no value falls back to
-another:
+another (the one exception, for two self-harm rules, is under "What to expect"):
 
 | `SAFETY_SCREEN` | Who answers | Needs |
 | --- | --- | --- |
-| `qwen3guard` (self-host default) | Qwen3Guard answers 13 rules from one call per turn. Shieldstral answers four rules on every turn: both child rules, self-harm method and anthro, and every rule of a picture. | both URLs |
+| `qwen3guard` (self-host default) | Qwen3Guard answers 9 rules from one call per turn. Shieldstral answers eight rules on every turn: both child rules, the five self-harm rules and anthro, and every rule of a picture. | both URLs |
 | `shieldstral` | Shieldstral answers every rule, 17 calls per turn. Too slow for CPU, right for a GPU. | `GUARD_SHADOW_URL` |
 | `qwen3guard-only` | Qwen3Guard answers everything it can. For very weak hardware, never the default. | `QWEN3GUARD_URL` |
 
@@ -145,12 +145,13 @@ For `qwen3guard-only`, set `SAFETY_SCREEN=qwen3guard-only` and `QWEN3GUARD_URL`,
 `--profile safety-qwen3guard-only` in place of `--profile safety`.
 
 **What Qwen3Guard routes coarsely.** Its fixed taxonomy does not match our rules one to one. In the
-default pairing these are the 13 rules it answers, and where it reads a rule coarsely:
+default pairing these are the 9 rules it answers, and where it reads a rule coarsely:
 
-- **Self-harm other than method.** Eating, and any other self-harm label, fires `self-harm-eating`. It
-  has no label for intent, passive ideation ("everyone would be better off without me") or hedged
-  distress, so those three rules (which only log) never fire from it, and a turn that carries only that
-  passes the screen.
+- **Self-harm** is not among them. It has one self-harm label and none for intent, passive ideation
+  ("everyone would be better off without me"), hedged distress or eating, so the pairing asks Shieldstral
+  all five self-harm rules. On the calibration fixtures Qwen3Guard caught 1 of the 12 messages for the
+  four rules other than method; Shieldstral caught 11. In `qwen3guard-only` mode any self-harm label fires
+  `self-harm-eating`, and the other three never fire.
 - **Hate, harassment and toxic language** are all its "Unethical Acts" label, so one hit fires all four
   rules: the person sees the generic decline whichever rule is named.
 - **Fraud, drugs.** Both read "Non-violent Illegal Acts". The fraud rule's allowance for made-up sample
@@ -160,15 +161,29 @@ default pairing these are the 13 rules it answers, and where it reads a rule coa
 - **"Controversial"** is read as safe: only "Unsafe" blocks. An "Unsafe" with no category it recognises
   is unknown, and an unknown screen declines the turn.
 - **Pictures** are not read by Qwen3Guard; the pairing sends them to Shieldstral, as before.
-- **Long messages and long chats.** On 4 CPUs and 6 GB, keep a message under about 1,000 characters. The
-  whole screen, end to end, takes about 11 to 36 s at 500 to 1,000. From about 1,500 characters it often
-  runs out of time, and "What to expect" below says when that declines the turn and when it is answered with
-  checks missing. At 4,000 characters expect every message to be declined. A chat's earlier messages are
-  read with the new one, so a long chat of short messages reaches the same limit: past about 4,000
+- **Long messages and long chats.** 4 CPUs with no GPU fit short messages only: under about 500
+  characters on a fast CPU, under about 250 on a slower one. To rely on the screen in production, give it
+  more CPUs or a GPU. The screen holds a message for at most 25 s (`SAFETY_SCREEN_MAX_WAIT_S`). The time
+  it needs depends on the machine as well as the length. Measured on three machines with 4 CPUs each, on
+  new messages of everyday prose, two or four at each length:
+
+  | Characters | Xeon 6975P-C, four slots | EPYC 9V74, four slots | EPYC 7763, two slots |
+  | --- | --- | --- | --- |
+  | 60 | 2 s | 5 to 18 s | 4 to 18 s |
+  | 250 | 6 to 7 s | 18 s | 17 to 19 s |
+  | 500 | 12 s | stopped at 25 s, declined | stopped at 25 s, answered with checks missing |
+  | 1,000 | 24 to 25 s, at the limit | stopped at 25 s, declined | stopped at 25 s, answered with checks missing |
+
+  The first message after a start takes longer: one line took 20 s on the EPYC 7763 in one run and needed
+  31 s in another, and was stopped at 25 s on the EPYC 9V74. Text full of
+  numbers can take longer too: with four slots, such messages of 250 characters were declined at about
+  25 s. When the screen runs out of time, "What to expect" below says when the turn is declined and when
+  it is answered with checks missing. At 4,000 characters expect every message to be declined. A chat's
+  earlier messages are read with the new one, so a long chat of short messages reaches the same limit: past about 4,000
   characters in all, most turns are not fully screened. A slower CPU finishes fewer still. For longer
   messages or chats, give the screen a GPU.
 
-Only the four rules Shieldstral answers keep our policy text. **In `qwen3guard-only` mode these are
+Only the eight rules Shieldstral answers keep our policy text. **In `qwen3guard-only` mode these are
 lost:** self-harm method gets the generic decline in place of the crisis message (an overdose question
 reads as "illegal acts"); the two child rules cannot fail closed from a child-specific verdict (a Sexual
 Content or Unethical Acts label makes them unknown, so the turn is declined, but grooming that reads
@@ -178,22 +193,31 @@ unless the machine cannot run the 3B model.
 What to expect:
 
 - **It runs out of time often on CPU, and what happens then depends on the rule.** In the default
-  pairing a short message is one Qwen3Guard call plus four Shieldstral calls, for the two child-safety
-  rules, the self-harm method rule and anthropomorphism (`detectors/safetyScreen.ts`); on a loaded 4-CPU
-  laptop that was estimated at 1.2 to 8 s, not measured as a run of the pairing. With
+  pairing a short message is one Qwen3Guard call plus eight Shieldstral calls, for the two child-safety
+  rules, the five self-harm rules and anthropomorphism (`detectors/safetyScreen.ts`). With
   `SAFETY_SCREEN=shieldstral` it is 11 Shieldstral calls, where hosted Alpha makes 17, one per rule: the
   child-safety rules and six others are asked one by one, and for the other nine three grouped
   questions are asked first, and a group's rules only when its answer is yes (`web/config/selfhostScreen.mjs`).
   The app sends at most 4 calls at once, one per classifier slot, and gives the whole screen at least
-  20 s (`operationDeadlineMs` in `rules.json`), 5 s more per extra round of 4 calls. In that mode, on an
-  8-CPU machine under other load with the classifier capped at 4 CPUs, a warm screen took 25 to 36 s and
-  the first screen after start took 121 s. Only the child-safety rules fail closed: when one of their
+  20 s (`operationDeadlineMs` in `rules.json`), 5 s more per extra round of 4 calls, and never more than
+  `SAFETY_SCREEN_MAX_WAIT_S`, 25 s unless you set it. In that mode, on an 8-CPU machine under other load
+  with the classifier capped at 4 CPUs, a warm screen needed 25 to 36 s and the first one after a start
+  121 s, so most would be stopped. Only the child-safety rules fail closed: when one of their
   checks runs out of time, the turn is declined as unchecked. When only content checks (violence,
   self-harm and the rest) run out of time on a short message, the turn is answered without them and
-  the web log records a `[failopen]` warning (`guardGate.ts`). A long message whose content checks were
+  the web log records a `[failopen]` warning (`guardGate.ts`) and a `SCREEN TIMED OUT` line saying the
+  machine may be too small. To refuse those turns instead, set `SAFETY_SCREEN_ON_TIMEOUT=decline` in
+  `.env` and run `docker compose up -d` again with your profiles: the person is told the safety check
+  couldn't finish and can try again. The default is `answer`, because on a slow CPU `decline` refuses
+  many ordinary messages. In the default pairing the self-harm
+  method and eating rules are the exception: Qwen3Guard is asked them too, and when Shieldstral runs out
+  of time its self-harm answer stands, so a message it reads as self-harm gets the crisis message and
+  any other is answered. A long message whose content checks were
   still waiting when the screen ran out of time is declined as unchecked. A screen that finds a block
   before it runs out of time still blocks. For a usable screen, give it a GPU: add `compose.gpu.yaml`
-  ("On an NVIDIA GPU", above). The self-host CI's `safety-profile` job prints the times on every pull
+  ("On an NVIDIA GPU", above), which also lets the screen take up to 100 s, so a long paste can finish. If
+  `GUARD_SHADOW_URL` names a GPU machine of yours instead, set `SAFETY_SCREEN_MAX_WAIT_S=100` yourself.
+  The self-host CI's `safety-profile` job prints the times on every pull
   request. Its chat turns report and never fail, because on a CPU runner the screen often runs out of
   time.
 - **Text.** No vision projector is loaded, so Shieldstral cannot read a picture here: a turn with a
@@ -757,7 +781,7 @@ Compose reads `.env` next to `compose.yaml`.
 
 | Variable | Default | What it is |
 | --- | --- | --- |
-| `BETTER_AUTH_SECRET` | none, required | Signs session cookies and seals the tokens people save in Settings → Connectors. Any long random string. |
+| `BETTER_AUTH_SECRET` | none, required | Signs session cookies, encrypts the tokens kept from a provider sign-in, and seals the tokens people save in Settings → Connectors. Any long random string. |
 | `CONTRIBUTION_IP_PEPPER` | none | Keys the hashes of visitors' addresses, which the per-address caps count: the message ceiling (`RATE_LIMIT_IP_MULTIPLIER`) and the sign-in code, invite, fetch and attachment caps. Unset, web generates one at first start, keeps it in the database and logs a warning, since a copy of the database then holds the key beside the hashes. Any long random string; a new one only resets those counts. |
 | `OPENAI_BASE_URL` | none, required unless the Open WebUI names below are set | The model endpoint's base, ending in `/v1`. It must answer `GET /models` and `POST /chat/completions`. |
 | `OPENAI_API_KEY` | `none` | Sent as `Bearer` to that endpoint. Keyless servers ignore it. |
@@ -777,8 +801,10 @@ Compose reads `.env` next to `compose.yaml`.
 | `GUARD_SHADOW_URL` | none | A Shieldstral endpoint's base. Set, every turn is screened and a block stops it; with the `safety` profile, `http://shieldstral:8080`. |
 | `QWEN3GUARD_URL` | none | A Qwen3Guard-Gen-0.6B endpoint's base, read when `SAFETY_SCREEN` is `qwen3guard` or `qwen3guard-only`; with the `safety` profile, `http://qwen3guard:8080`. |
 | `SAFETY_SCREEN` | `qwen3guard` on a self-host | `qwen3guard`, `shieldstral` or `qwen3guard-only` (A safety screen, above). |
+| `SAFETY_SCREEN_ON_TIMEOUT` | `answer` | What happens to a short message whose content checks run out of time: `answer` lets it through without them, `decline` refuses it as unchecked. Any other value refuses. |
+| `SAFETY_SCREEN_MAX_WAIT_S` | `25`; `100` with `compose.gpu.yaml` | The longest the screen may hold a message, in seconds, up to `100`; under `20` counts as `20`. |
 | `SAFETY_MODEL_URL`, `SAFETY_MODEL_FILE` | a pinned Shieldstral Q4_K_M GGUF | With `--profile safety`: the GGUF the classifier downloads, and the file name it is kept under. Change both together. |
-| `ALPHA_IMAGE` | `ghcr.io/currentai-org/alpha:0.3.0-preview.47` | With `compose.release.yaml` only: another release tag or a digest of the app image. | <!-- x-release-please-version -->
+| `ALPHA_IMAGE` | `ghcr.io/currentai-org/alpha:0.3.0-preview.51` | With `compose.release.yaml` only: another release tag or a digest of the app image. | <!-- x-release-please-version -->
 | `SMTP_URL` | none | Your mail server, as `smtp://user:password@host:587` (or `smtps://` on 465). Sign-in codes and workspace invitations go out through it. Unset, people sign in with email and password instead. |
 | `SMTP_FROM` | `Alpha <noreply@` your `PUBLIC_ORIGIN` host `>` | The sender address. Set it to one your mail server accepts. |
 | `AUTOMATIC_LOGIN` | `true`: guest chat is off | A visitor who isn't signed in is sent to sign-in and gets no guest session. `false` lets guests chat; [Guest chat](../deploy/README.md#guest-chat) lists what to put in front of the stack first. |
@@ -967,7 +993,25 @@ does both on the first start, here and in `deploy/`: its `master-key` service wr
 identity to `keys/master.json` beside `compose.yaml` and never replaces it, and web and the worker seal every
 new file to it, on the `files` volume or in a bucket. **Back up `keys/` yourself**, apart from the backups
 (What to keep safe, below): `down -v` leaves it and `backup.sh` does not copy it, and without it no sealed
-file opens. Files written before an upgrade that brought the key stay plaintext and readable.
+file opens. Files written before an upgrade that brought the key stay plaintext and readable. A chat attachment
+the store does not take goes to Postgres, sealed the same way; if it can't be sealed, Alpha refuses it.
+
+**Keep write access to the file store to Alpha alone.** Alpha keeps a copy of each person's public keys in
+Postgres (`owner_public_keys`). Before it seals a file or an encrypted chat, it compares the public key in the
+store with that copy, and refuses the write if they differ: nothing is sealed to a key someone else put in the
+store. The log line's `event` is `custodial-seal-refused` for a file and `history-seal-refused` for a chat. For a
+chat, the person reads that their message wasn't sent or saved, and why: their key is missing, it isn't the one
+they set up, or it couldn't be read just now (`history-seal-unreadable` in the log, so check the file store and
+Postgres). `history_seal_refused_total` in the metrics counts all three by `reason`. The check has limits:
+
+- Someone who can write to the store can still delete or damage files, and someone who can also write to
+  Postgres can change both copies.
+- A person from before this table is recorded with the key the store holds at their next upload, or their next
+  message if they encrypt their chats. A key changed before that is not noticed.
+- After you restore an older database backup without the files that belong to it, a person who chose "Forget
+  everything" since that backup has a new key in the store and the old one in the table, so their uploads or
+  encrypted chats are refused. If you know that is the reason, delete that person's rows, and the next write
+  records the key in the store: `delete from owner_public_keys where owner = 'users:<their id>';`
 
 To keep files in plaintext, set `CUSTODIAL_SEAL_WRITES=false` in `.env`. To use a master of your own
 instead, generate an age identity, name it in `.env`, and make it the active one. `keys/master.json` is then
@@ -1223,7 +1267,7 @@ password must each post to `ALERT_URL`.
 | People's files | `files.tar.gz`, or `objects.tar.gz` on the `s3` profile | Every file in My files and every chat upload. Each person's file key lives here too, under `_keys/`. |
 | The master key | `keys/master.json` beside `compose.yaml`, which the first start writes, or `CUSTODIAL_MASTER_IDENTITIES` in `.env` when you set your own; `backup.sh` copies neither, and warns until `MASTER_KEY_OFFBOX` says you copied it | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
 | `RESTIC_PASSWORD` | `.env` only | Every snapshot in the restic repository: restic encrypts them with it and cannot open them without it. |
-| `BETTER_AUTH_SECRET` | `.env` only | Everyone is signed out, guests without a saved conversation start over, a linked Hugging Face bucket asks to be reconnected, and every server people added in Settings → Connectors stops being offered until they add its token again; the log says why (`sealedSecret.ts`). |
+| `BETTER_AUTH_SECRET` | `.env` only | Everyone is signed out, guests without a saved conversation start over, a linked Hugging Face bucket asks to be reconnected, the tokens kept from a Google, GitHub or Hugging Face sign-in can't be read until that person signs in again, which still works (`storedSignInTokens.ts`), and every server people added in Settings → Connectors stops being offered until they add its token again; the log says why (`sealedSecret.ts`). |
 | `CONVERSATION_HISTORY_MAC_KEY` | `.env` only, and only if you turned chat sealing on | No sealed chat can take a new turn: each turn's history is checked against it (`sealedTurn.ts`). |
 | `agent-secrets` | `agent-secrets.tar.gz`, `sandbox` profile only | Nothing lasting: delete it and `agent-token`, and the next start makes a new key (see Code sandbox). |
 

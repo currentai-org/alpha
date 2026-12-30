@@ -41,7 +41,7 @@ async function openFeedbackForm(page: Page): Promise<void> {
 test(
 	'a guest opens the Tally feedback form from "Give feedback" beside "Report a problem"',
 	{
-		tag: '@A5'
+		tag: ['@A5', '@needs-site']
 	},
 	async ({ page }) => {
 		test.setTimeout(60_000);
@@ -52,7 +52,7 @@ test(
 test(
 	'a signed-in visitor opens the same feedback form from the account menu',
 	{
-		tag: ['@A5', '@preview-only']
+		tag: ['@A5', '@preview-only', '@needs-site']
 	},
 	async ({ page }) => {
 		test.setTimeout(120_000);

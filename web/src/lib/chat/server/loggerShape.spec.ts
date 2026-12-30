@@ -6,9 +6,9 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
-// Pins the JSON shape of a production log line against the queries that read it — scripts/
-// axiom-alert.mjs:52 (the http-5xx alert, which parses `message` and reads a flat `status_code`),
-// the observability notes, and the saved Axiom queries behind it.
+// Pins the JSON shape of a production log line against the queries that read it: the hosted site's
+// http-5xx alert, which runs outside this repository and reads a flat `status_code`, and the
+// observability notes.
 //
 // This is a DEPENDENCY tripwire, not a test of our own logic — the logic here is four `if`s. It earns
 // its place because a pino major can change the emitted shape without changing a line of our code,

@@ -1,5 +1,5 @@
 // Turns one model request's chunk stream, as today's send layer yields it (endpointOai's `send`, with its
-// lanes, failover, replay and fault injection), into the event stream Pi's agent loop reads. Pi then owns
+// lanes, failover and fault injection), into the event stream Pi's agent loop reads. Pi then owns
 // the turn: when to call tools, how their results go back, and when the turn ends.
 //
 // What Pi's events have no room for (a failover notice, a sandbox wait, search progress, the calculations

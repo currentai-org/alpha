@@ -41,6 +41,8 @@ export function createImageProcessorOptionsValidator<TMimeType extends string = 
 		.default(defaults);
 }
 
+const HEIF_FAMILY = /^image\/(avif|heic|heif)(-sequence)?$/;
+
 export function makeImageProcessor<TMimeType extends string = string>(
 	options: ImageProcessorOptions<TMimeType>
 ): ImageProcessor<TMimeType> {
@@ -52,10 +54,12 @@ export function makeImageProcessor<TMimeType extends string = string>(
 		// The declared mime is the client's word and sharp decodes by content, so SVG sent as image/png
 		// would reach librsvg. Blocking the SVG loader for the whole process would
 		// also break embeddedImageScan, which rasterises SVG inside Office files on purpose, so this call
-		// refuses anything whose bytes aren't a raster image instead.
+		// refuses anything whose bytes aren't a raster image instead. HEIC and AVIF are refused here too, so a
+		// file sent as image/png never reaches the HEIF decoder; the upload screens still decode an AVIF kept
+		// in My files. The composer sends both as JPEG.
 		const { fileTypeFromBuffer } = await import("file-type");
 		const sniffed = (await fileTypeFromBuffer(buffer))?.mime;
-		if (!sniffed?.startsWith("image/") || sniffed === "image/svg+xml") {
+		if (!sniffed?.startsWith("image/") || sniffed === "image/svg+xml" || HEIF_FAMILY.test(sniffed)) {
 			throw Error(`unsupported image format: ${sniffed ?? "not a recognised image"}`);
 		}
 		let sharpInst = sharp(buffer);

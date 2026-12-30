@@ -93,7 +93,7 @@ export const ENV_MANIFEST = {
 		desc: "Base URL of the sandbox service (sandbox/). An address, not a switch: the one-chat-sandbox flag decides whether chat gets the sandbox, and with this unset chat has no sandbox tools.",
 	},
 	AXIOM_DATASET: {
-		desc: "Axiom dataset the app sends its logs to, alongside stdout. Set together with AXIOM_TOKEN; one without the other is reported on stderr and nothing is shipped. scripts/axiom-alert.mjs queries the same dataset.",
+		desc: "Axiom dataset the app sends its logs to, alongside stdout. Set together with AXIOM_TOKEN; one without the other is reported on stderr and nothing is shipped.",
 	},
 	AXIOM_INGEST_URL: {
 		desc: "Axiom ingest edge URL, when the datasets live on an edge other than Axiom's default. Unset, ingest goes to api.axiom.co.",
@@ -111,7 +111,7 @@ export const ENV_MANIFEST = {
 	},
 	AXIOM_ALERT_QUERY_TOKEN: {
 		secret: true,
-		desc: "Query-only Axiom token for scripts/axiom-alert.mjs and the release-soak scripts. The app does not read it.",
+		desc: "Query-only Axiom token for the checks that watch the hosted site, which run outside this repository. Nothing here reads it.",
 	},
 	AGGREGATOR_MODEL: {
 		desc: "Model that writes the second-opinion verdict. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
@@ -429,7 +429,7 @@ export const ENV_MANIFEST = {
 	// through src/lib/server/runtimeEnv.js, which falls back to the Vercel variable named in its desc, so
 	// all five stay unset on Vercel and no env store changes until the host move sets them.
 	GIT_REF: {
-		desc: "The git branch this deployment was built from (runtimeEnv.js gitRef()). Unset on Vercel, which supplies VERCEL_GIT_COMMIT_REF instead and that is the fallback. Decides the Mistral key lane, the passkey RP ID on develop, the per-PR preview checks and the replay scope, so a host that serves previews must set it.",
+		desc: "The git branch this deployment was built from (runtimeEnv.js gitRef()). Unset on Vercel, which supplies VERCEL_GIT_COMMIT_REF instead and that is the fallback. Decides the Mistral key lane, the passkey RP ID on develop, and the per-PR preview checks, so a host that serves previews must set it.",
 	},
 	GIT_SHA: {
 		desc: "The commit this deployment was built from (runtimeEnv.js gitSha()). Unset on Vercel, which supplies VERCEL_GIT_COMMIT_SHA instead and that is the fallback. Read at build time for PUBLIC_COMMIT_SHA (sveltekit.config.js, which then asks git) and the PostHog source-map release, and at runtime for log lines and the journeys page.",
@@ -503,10 +503,6 @@ export const ENV_MANIFEST = {
 	E2E_OTP_BYPASS_TOKEN: {
 		secret: true,
 		desc: "Test only: shared secret that lets end-to-end tests skip the sign-in code send limit for @example.org addresses on preview and development, and authorizes flag-override cookies on hosted previews. Never set in production.",
-	},
-	REPLAY_DATABASE_URL: {
-		secret: true,
-		desc: "Test only: Postgres URL of the database of recorded model replies that preview scenario runs replay. Read only for requests carrying the fault-inject token. Never set in production. Unset on preview, a replayed turn logs the misconfiguration and runs live.",
 	},
 	ENABLE_CONFIG_MANAGER: {
 		desc: "\"true\" lets admins override configuration at run time.",
@@ -1157,7 +1153,13 @@ export const ENV_MANIFEST = {
 		desc: "CI only: Axiom token for the dataset where failing scenario tests are recorded and read back. The app does not read it.",
 	},
 	SAFETY_SCREEN: {
-		desc: "Which detector screens chat text: \"shieldstral\" (one yes/no call per rule), \"qwen3guard\" (Qwen3Guard-Gen-0.6B in one call for 13 rules, Shieldstral for the child rules, self-harm method and anthro), or \"qwen3guard-only\" (Qwen3Guard alone; no crisis message, no child fail-closed, no anthro). Unset: web/config/safetyScreen.ts decides by edition, qwen3guard for ALPHA_EDITION=selfhost and shieldstral otherwise. An unrecognised value is an error and every screen answers unknown. The operator's override, never needed on our hosted deployments (detectors/safetyScreen.ts).",
+		desc: "Which detector screens chat text: \"shieldstral\" (one yes/no call per rule), \"qwen3guard\" (Qwen3Guard-Gen-0.6B in one call for 9 rules, Shieldstral for the child rules, the self-harm rules and anthro), or \"qwen3guard-only\" (Qwen3Guard alone; no crisis message, no child fail-closed, no anthro). Unset: web/config/safetyScreen.ts decides by edition, qwen3guard for ALPHA_EDITION=selfhost and shieldstral otherwise. An unrecognised value is an error and every screen answers unknown. The operator's override, never needed on our hosted deployments (detectors/safetyScreen.ts).",
+	},
+	SAFETY_SCREEN_MAX_WAIT_S: {
+		desc: "Self-host only: the longest the safety screen may hold a message before the turn goes on or is refused, in seconds. Default 25, for a classifier on CPU. At most 100, and under 20 counts as 20. Raise it when the classifier runs on a GPU, where a long paste finishes but takes longer; compose.gpu.yaml sets 100. Hosted Alpha does not read it.",
+	},
+	SAFETY_SCREEN_ON_TIMEOUT: {
+		desc: "Self-host only: what happens to a short message when the safety screen's content checks run out of time. Unset or \"answer\" (the default) answers it without them; \"decline\", or any other value, refuses it as unchecked. Either way the web log writes a SCREEN TIMED OUT line. Hosted Alpha does not read it.",
 	},
 	QWEN3GUARD_URL: {
 		desc: "OpenAI-compatible base URL of the Qwen3Guard-Gen-0.6B endpoint (the self-host compose safety profile's http://qwen3guard:8080). Read when SAFETY_SCREEN resolves to qwen3guard or qwen3guard-only; unset there, every screen answers unknown and a turn fails closed. Privacy note: this endpoint receives the full text of every message.",

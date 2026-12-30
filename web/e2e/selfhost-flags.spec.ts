@@ -4,7 +4,7 @@
 // Settings → Connectors is there for a signed-in person.
 //
 //   cd web && pnpm exec playwright test --config=e2e/selfhost-flags.config.ts
-// Run by the source repository's self-host CI before the steps that recreate the web service.
+// Run by .github/workflows/selfhost.yml, on a stack with a mailer to sign in through.
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { compose, signInByEmailCode } from './selfhost-stack';

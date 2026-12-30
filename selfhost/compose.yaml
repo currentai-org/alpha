@@ -148,8 +148,8 @@ services:
     restart: unless-stopped
 
   # Only with --profile safety: Mistral's Shieldstral-1.0-3B safety classifier (Apache-2.0), served on CPU
-  # by the llama.cpp image the local profile pins. In the default pairing it answers four rules per turn
-  # (the two child rules, self-harm method, anthro); with SAFETY_SCREEN=shieldstral it answers all 17. It
+  # by the llama.cpp image the local profile pins. In the default pairing it answers eight rules per turn
+  # (the two child rules, the five self-harm rules, anthro); with SAFETY_SCREEN=shieldstral it answers all 17. It
   # does nothing until .env sets GUARD_SHADOW_URL=http://shieldstral:8080, which turns the screen on for
   # every turn (guardGate.ts) and it then blocks, it does not just log. With the URL set and this service
   # down or too slow, a turn fails closed: README.md, "A safety screen", has the latency this costs.
@@ -401,7 +401,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [sandbox]
-    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d}
+    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.5.17@sha256:4fc25559f3047093f6c323550d398e64a108217df7923a79f95a341186478e41}
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     read_only: true
     cap_drop: [ALL]
@@ -731,6 +731,8 @@ services:
       RAG_RERANK_RELATIVE_RATIO: ${RAG_RERANK_RELATIVE_RATIO:-0.05}
       QWEN3GUARD_URL: ${QWEN3GUARD_URL:-}
       SAFETY_SCREEN: ${SAFETY_SCREEN:-}
+      SAFETY_SCREEN_ON_TIMEOUT: ${SAFETY_SCREEN_ON_TIMEOUT:-}
+      SAFETY_SCREEN_MAX_WAIT_S: ${SAFETY_SCREEN_MAX_WAIT_S:-}
       CSAM_SCAN_PROVIDER: ${CSAM_SCAN_PROVIDER:-}
       CSAM_SCAN_BASE_URL: ${CSAM_SCAN_BASE_URL:-}
       CSAM_SCAN_TOKEN: ${CSAM_SCAN_TOKEN:-}
@@ -792,7 +794,7 @@ services:
   # root with every capability dropped so it can open the socket whatever group owns it on this host.
   heal-proxy:
     logging: *logging
-    image: docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d
+    image: docker.io/codeswhat/sockguard:3.5.17@sha256:4fc25559f3047093f6c323550d398e64a108217df7923a79f95a341186478e41
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     user: "0:0"
     read_only: true

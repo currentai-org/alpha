@@ -180,6 +180,8 @@ export async function signInWithEmailOtp(
 		viaNavLink?: boolean;
 		landsOn?: RegExp;
 		skipPendingLabelCheck?: boolean;
+		/** The page is already on sign-in, reached the way the caller is testing. */
+		fromHere?: boolean;
 	} = {}
 ): Promise<void> {
 	await installOtpBypassHeader(page);
@@ -192,7 +194,7 @@ export async function signInWithEmailOtp(
 			accountMenuItem(page, 'Log in', { timeout: 20_000 })
 		);
 		await logIn.click();
-	} else {
+	} else if (!options.fromHere) {
 		await page.goto('/login');
 	}
 	// Rows 5 and 6 of a1-sign-in.md, marked so the A1 tour can cut them out of any sign-in.

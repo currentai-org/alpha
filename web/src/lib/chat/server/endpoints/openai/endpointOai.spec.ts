@@ -344,56 +344,6 @@ describe("the retry fires on a MODEL SUBSTITUTION, not on backend location", () 
 		expect(shed?.[0]).toMatchObject({ served: "aisingapore/Qwen-SEA-LION-v4-32B-IT", substituted: true });
 	});
 
-	// A PR run's replay answers a request it has no recording for with a mock (modelReplay.ts), which
-	// carries none of the gateway headers above. Under the fault that mock is the swap the fault stands
-	// for, so it sheds like a gateway substitution instead of answering under the substitute's id.
-	describe("a mock answer under the wrong_model_served fault", () => {
-		function stubMockAnswers() {
-			const seen: RequestInit[] = [];
-			vi.stubGlobal(
-				"fetch",
-				vi.fn(async (_url: unknown, init?: RequestInit) => {
-					seen.push(init ?? {});
-					return new Response(sseBody(), {
-						status: 200,
-						headers: { "content-type": "text/event-stream", "x-model-mock": "1" },
-					});
-				})
-			);
-			return seen;
-		}
-		const endpointFor = () =>
-			endpointOai({
-				type: "openai",
-				baseURL: GATEWAY,
-				apiKey: "sk-test",
-				model: { id: "swiss-ai/apertus-v1.5-70b-thinking", name: "apertus", parameters: {} },
-			});
-
-		it("sheds the mock with the substitution 503 on both shapes, so the turn ends on the error notice", async () => {
-			const seen = stubMockAnswers();
-			const endpoint = await endpointFor();
-			await expect(
-				endpoint({
-					messages: [{ from: "user", content: "hi" }],
-					locals: undefined,
-					servesUserAnswer: true,
-					substituteServedModel: "aisingapore/Qwen-SEA-LION-v4-32B-IT",
-				} as Parameters<typeof endpoint>[0])
-			).rejects.toMatchObject({ status: 503 });
-			expect(seen.length).toBeGreaterThanOrEqual(2); // native, then the flattened resend
-			const shed = errorLog.mock.calls.find(([, msg]) => String(msg).includes("fault on a mock answer"));
-			expect(shed?.[0]).toMatchObject({ served: "aisingapore/Qwen-SEA-LION-v4-32B-IT", mock: true });
-		});
-
-		it("answers with the mock as before when no fault is armed", async () => {
-			stubMockAnswers();
-			const { routerMetadata } = await runTurnAgainst([], { servesUserAnswer: true });
-			expect(routerMetadata?.model).not.toBe("aisingapore/Qwen-SEA-LION-v4-32B-IT");
-			expect(errorLog.mock.calls.some(([, msg]) => String(msg).includes("fault on a mock answer"))).toBe(false);
-		});
-	});
-
 	it("retries and sheds a substitution on a SIDE-CALL too — served-vs-requested applies regardless of servesUserAnswer", async () => {
 		const { seen } = await runTurnSequenceExpectingShed(
 			[

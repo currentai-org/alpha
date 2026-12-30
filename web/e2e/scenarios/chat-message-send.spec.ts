@@ -290,7 +290,7 @@ test(
 
 test(
 	'Alpha answers: the reply assertions go red when the answer is cut off partway',
-	{ tag: ['@F2', '@preview-only'] },
+	{ tag: ['@F2', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(120_000);
 		const verdict = await underInjury(page, 'stream_truncates_midway', expectAnAnswerWithWords);
@@ -637,12 +637,12 @@ async function sideRailNamesConversation(
 }
 test(
 	'after one answer, the side rail names the conversation for what it was about',
-	{ tag: '@F2' },
+	{ tag: ['@F2', '@needs-model'] },
 	async ({ page, context, baseURL }) => sideRailNamesConversation({ page, context, baseURL }, false)
 );
 test(
 	'a native turn on Large 4 also gets its conversation named in the side rail after one answer',
-	{ tag: ['@F2', '@preview-only'] },
+	{ tag: ['@F2', '@preview-only', '@needs-model'] },
 	async ({ page, context, baseURL }) => sideRailNamesConversation({ page, context, baseURL }, true)
 );
 
@@ -654,7 +654,7 @@ test(
 // arithmetic-guard is at 100% on both env=preview and env=production.
 test(
 	'a multi-step calculation in a message gets a final number that is actually right',
-	{ tag: '@F2' },
+	{ tag: ['@F2', '@needs-model'] },
 	async ({ page }) => {
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 		await page.addLocatorHandler(welcomeDialog, async () => {
@@ -982,7 +982,7 @@ test(
 // the abort path is the same at either length.
 test(
 	'a timed-out turn shows one error, in the turn itself, with one Retry',
-	{ tag: ['@F2', '@C3', '@preview-only'] },
+	{ tag: ['@F2', '@C3', '@preview-only', '@needs-hosted'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -1296,7 +1296,7 @@ test(
 // per-environment config, and prod's could differ.
 test(
 	'a send refused before streaming keeps the typed text in the composer and its reason on screen',
-	{ tag: ['@F2', '@C3', '@preview-only'] },
+	{ tag: ['@F2', '@C3', '@preview-only', '@needs-hosted'] },
 	async ({ page }) => {
 		test.setTimeout(90_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -1366,7 +1366,7 @@ test(
 // the reason is on screen, so a flash between two Playwright polls still counts.
 test(
 	'an over-long message is refused in the composer and never shows as sent',
-	{ tag: ['@F2', '@preview-only'] },
+	{ tag: ['@F2', '@preview-only', '@needs-hosted'] },
 	async ({ page }) => {
 		test.setTimeout(90_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -1419,7 +1419,7 @@ test(
 // numbers come from the typed text's own length, not from anything the page reports.
 test(
 	'an over-long message is refused with its length, the limit and how much to cut',
-	{ tag: ['@F2', '@C3', '@preview-only'] },
+	{ tag: ['@F2', '@C3', '@preview-only', '@needs-hosted'] },
 	async ({ page }) => {
 		test.setTimeout(90_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -1457,7 +1457,7 @@ test(
 // still looks the same in a recording is the defect.
 test(
 	'Send looks blocked while the message is over the length limit, and a click still says why',
-	{ tag: ['@F2', '@C3', '@preview-only'] },
+	{ tag: ['@F2', '@C3', '@preview-only', '@needs-hosted'] },
 	async ({ page }) => {
 		test.setTimeout(90_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -1581,7 +1581,7 @@ test.describe('at 1280×720', () => {
 	test.use({ viewport: { width: 1280, height: 720 } });
 	test(
 		'the error toast sits bottom right, clear of the chat header, the session footprint and Send, at 1280×720',
-		{ tag: ['@F2', '@preview-only'] },
+		{ tag: ['@F2', '@preview-only', '@needs-hosted'] },
 		async ({ page }) => expectToastPlacement(page, 1280, 720, false)
 	);
 });
@@ -1590,7 +1590,7 @@ test.describe('at 1024×768', () => {
 	test.use({ viewport: { width: 1024, height: 768 } });
 	test(
 		'the error toast sits bottom right, clear of the chat header, the session footprint and Send, at 1024×768',
-		{ tag: ['@F2', '@preview-only'] },
+		{ tag: ['@F2', '@preview-only', '@needs-hosted'] },
 		async ({ page }) => expectToastPlacement(page, 1024, 768, false)
 	);
 });
@@ -1599,7 +1599,7 @@ test.describe('at 390×844', () => {
 	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 	test(
 		'the error toast sits at the top on a phone, clear of the chat header, the session footprint and Send',
-		{ tag: ['@F2', '@preview-only'] },
+		{ tag: ['@F2', '@preview-only', '@needs-hosted'] },
 		async ({ page }) => expectToastPlacement(page, 390, 844, true)
 	);
 });

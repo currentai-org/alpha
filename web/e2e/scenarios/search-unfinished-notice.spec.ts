@@ -3,7 +3,7 @@
 import { test, expect, type Page } from './helpers/test';
 import { chatEntry } from './helpers/chatEntry';
 import { turnDone } from './helpers/turn';
-import { installFaultInjectionHeader, installModelReplay } from './helpers/faultInjection';
+import { installFaultInjectionHeader } from './helpers/faultInjection';
 import { openComposerTool, toolGroup } from './helpers/composerMenu';
 import { startChattingPastWelcome } from './helpers/welcome';
 
@@ -66,7 +66,6 @@ test(
 	{ tag: ['@preview-only', '@A5'] },
 	async ({ page }) => {
 		test.setTimeout(180_000);
-		await installModelReplay(page);
 		const composer = await chatWithSearchAlways(page);
 
 		await composer.fill('What were the main news headlines about the European Union this week?');

@@ -34,13 +34,17 @@ test.describe('accessibility', () => {
 		['product', '/product/helixdb'],
 		['updates', '/updates']
 	] as const) {
-		test(`${name} page has no serious/critical violations`, async ({ page }) => {
-			// The dataset page is ~8.8 MB of HTML and ~30,000 elements, and axe's scan of it alone ran past
-			// the default 90 s on loaded CI runners. The verdict is unchanged; only the wait is.
-			if (name === 'dataset') test.setTimeout(240_000);
-			await page.goto(path, { waitUntil: 'load' });
-			await assertNoSeriousA11yViolations(page, name);
-		});
+		test(
+			`${name} page has no serious/critical violations`,
+			{ tag: '@needs-site' },
+			async ({ page }) => {
+				// The dataset page is ~8.8 MB of HTML and ~30,000 elements, and axe's scan of it alone ran past
+				// the default 90 s on loaded CI runners. The verdict is unchanged; only the wait is.
+				if (name === 'dataset') test.setTimeout(240_000);
+				await page.goto(path, { waitUntil: 'load' });
+				await assertNoSeriousA11yViolations(page, name);
+			}
+		);
 	}
 
 	// Proves the gate can actually go red: inject a real,
@@ -67,15 +71,19 @@ test.describe('accessibility', () => {
 // nothing can focus can't be scrolled from the keyboard (axe's scrollable-region-focusable).
 test.describe('accessibility at phone width', () => {
 	test.use({ viewport: { width: 390, height: 844 } });
-	test('privacy notice page has no serious/critical violations', async ({ page }) => {
-		await page.goto('/privacy-notice', { waitUntil: 'load' });
-		const scrolling = page.locator('table[tabindex="0"]');
-		await expect(
-			scrolling.first(),
-			'no table on the page scrolls sideways at 390px'
-		).toBeAttached();
-		await assertNoSeriousA11yViolations(page, 'privacy-notice-phone');
-	});
+	test(
+		'privacy notice page has no serious/critical violations',
+		{ tag: '@needs-site' },
+		async ({ page }) => {
+			await page.goto('/privacy-notice', { waitUntil: 'load' });
+			const scrolling = page.locator('table[tabindex="0"]');
+			await expect(
+				scrolling.first(),
+				'no table on the page scrolls sideways at 390px'
+			).toBeAttached();
+			await assertNoSeriousA11yViolations(page, 'privacy-notice-phone');
+		}
+	);
 });
 
 // The sidebar's per-conversation actions button (the only way to Delete one conversation) was
@@ -146,10 +154,20 @@ test.describe('keyboard reach at desktop width', () => {
 
 			await page.goto(chatEntry(), { waitUntil: 'load' });
 			const welcome = page.getByRole('dialog', { name: 'Welcome to Alpha' });
-			await welcome
+			const dismissed = await welcome
 				.getByRole('button', { name: /start chatting/i })
 				.click({ timeout: 8_000 })
-				.catch(() => {});
+				.then(
+					() => true,
+					() => false
+				);
+			// Once the welcome has finished closing, the app puts the cursor in the message box. That would
+			// take focus from a link focused before it.
+			if (dismissed)
+				await expect(
+					page.getByLabel('Message AI Potluck'),
+					'after Start chatting, focus is not in the message box'
+				).toBeFocused();
 			const open = page.getByRole('button', { name: 'Open sidebar' });
 			if (await open.isVisible()) await open.click();
 
@@ -157,8 +175,7 @@ test.describe('keyboard reach at desktop width', () => {
 			const link = page.locator(`a[href$="/conversation/${conversationId}"]:visible`);
 			await expect(link).toBeVisible({ timeout: 20_000 });
 			await link.focus();
-			// This fails intermittently and no run uploads a trace, so each
-			// way it can fail says where focus was: lost before the Tab, or moved somewhere else by it.
+			// Each way this can fail says where focus was: lost before the Tab, or moved somewhere else by it.
 			await expect(link, 'the conversation link lost focus before Tab was pressed').toBeFocused();
 			await page.keyboard.press('Tab');
 			const actions = link

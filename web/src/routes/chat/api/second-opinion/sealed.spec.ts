@@ -33,6 +33,7 @@ vi.mock("$lib/chat/server/storage/custodialStorage", () => ({
 }));
 vi.mock("$lib/chat/server/storage/historyKey", () => ({
 	readHistoryRecipient: async (grant: { root: string; id: string }) => H.recipients.get(`${grant.root}:${grant.id}`) ?? null,
+	historyRecipientToSealTo: async (grant: { root: string; id: string }) => H.recipients.get(`${grant.root}:${grant.id}`) ?? null,
 }));
 vi.mock("$lib/chat/server/database", () => ({
 	collections: {

@@ -176,6 +176,11 @@ describe("makeImageProcessor", () => {
 		);
 	}, 30_000);
 
+	it("refuses AVIF content declared as image/png, so an upload never reaches the HEIF decoder", async () => {
+		const avif = await sharp(small).avif().toBuffer();
+		await expect(makeImageProcessor(opts)(asFile(avif, PNG))).rejects.toThrow(/unsupported image format/i);
+	}, 30_000);
+
 	it("resizes an oversized image into the box", async () => {
 		const { image } = await makeImageProcessor(opts)(asFile(wide, PNG));
 		const meta = await sharp(image).metadata();

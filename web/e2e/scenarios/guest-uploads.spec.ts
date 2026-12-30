@@ -34,7 +34,7 @@ async function openAsGuest(page: Page) {
 
 test(
 	"a guest's Attach files asks them to sign in and leads to sign-in, with no file picker behind it",
-	{ tag: ['@preview-only', '@A6'] },
+	{ tag: ['@preview-only', '@A6', '@needs-site'] },
 	async ({ page }) => {
 		test.setTimeout(60_000);
 		await openAsGuest(page);

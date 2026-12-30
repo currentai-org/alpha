@@ -129,7 +129,7 @@ describe("rolesNeedFlattening", () => {
 		expect(rolesNeedFlattening("zai-org/GLM-5.2:scaleway")).toBe(false);
 	});
 
-	it("stops flattening Mistral Large 3, develop's default, whose probe row follows the system role 3/3", () => {
+	it("stops flattening Mistral Large 3, whose probe row follows the system role 3/3", () => {
 		expect(rolesNeedFlattening("mistral-large-2512")).toBe(false);
 	});
 

@@ -1,4 +1,4 @@
-"""The E2B template lock: which build inputs the E2B sandbox template was last rebuilt from.
+"""The E2B template lock: which build inputs the E2B hosts' sandbox template must be rebuilt from.
 
 A PR that bumps a library in requirements.txt and guest-libraries.txt together passes every PR gate,
 test_e2b_template.py included, because the two files agree with each other. Nothing else compares them
@@ -6,10 +6,16 @@ with the template actually running on the E2B hosts (agent-service-deploy.yml's 
 while its variables are unset), so the service would run one set of libraries and the guest another.
 
 deploy/e2b-template.lock records a digest of what the template image is built from. A PR that changes those
-inputs without moving the lock fails `scripts/tests/test_e2b_template_lock.py` in the sandbox CI. The lock
-moves after the template has been rebuilt from the new inputs: build-on-host.sh on each host, then
+inputs without moving the lock fails `scripts/tests/test_e2b_template_lock.py` in the sandbox CI, so whoever
+changes them learns that a rebuild has to follow. The lock moves in the same PR:
 
     python scripts/e2b_template_lock.py --write     # in sandbox/
+
+A host builds only from the image main has signed, so the rebuild comes after the merge: run
+agent-service-deploy.yml with `build_template`, for preview from main, then for production on the first release tag
+that has the change. That job only warns when it rebuilds nothing, and nothing compares the lock with a host, so read
+its log for both: "ready in" and "smoke: ok" say the template was rebuilt. A host whose stack sets `sandbox_image`
+goes back to that image within 30 minutes, so apply the new one there too (deploy/aws/e2b/README.md).
 
 The lock sits outside deploy/e2b-template/, so editing it neither enters the build context nor sets off the
 deploy's rebuild by itself. A dependency change reaches this lock only through the pins the guest image
@@ -39,9 +45,9 @@ HASH_COMMENTS = ("e2b-template/Dockerfile", "e2b-template/guest-libraries.txt")
 
 _LOCK_LINE = re.compile(r"^inputs\s*=\s*([0-9a-f]{64})\s*$", re.M)
 _HEADER = """\
-# Digest of the E2B template's build inputs, as last rebuilt on the hosts (scripts/e2b_template_lock.py).
-# Move it only after the E2B template has been rebuilt from these inputs: build-on-host.sh on the develop
-# host, and on production's before the change is promoted. Then `python scripts/e2b_template_lock.py --write`.
+# Digest of the build inputs the E2B hosts' template must be rebuilt from (scripts/e2b_template_lock.py).
+# It moves in the PR that changes those inputs: `python scripts/e2b_template_lock.py --write`. It does not say that a
+# host was rebuilt. After the merge, rebuild both: deploy/aws/e2b/README.md, "Template builds from CI".
 """
 
 
@@ -145,12 +151,12 @@ def drift(deploy: Path = DEPLOY) -> str | None:
         return None
     was = f"deploy/{LOCK} says {locked}" if locked else f"deploy/{LOCK} is missing or names no digest"
     return (
-        f"The E2B template's build inputs changed (now {now}; {was}), but the template was not recorded as "
-        "rebuilt. Nothing rebuilds it on merge yet: agent-service-deploy.yml's template job only warns while "
-        "the CUR-4573 variables are unset, which is how #4555 shipped drift and #4556 reverted it. Rebuild "
-        "the template with deploy/e2b-template/build-on-host.sh on the develop host (and production's before "
-        "promoting), then run `python scripts/e2b_template_lock.py --write` in sandbox/ and commit the "
-        "lock, citing the build's log in the PR. The digest covers: " + ", ".join(input_files(deploy))
+        f"The E2B template's build inputs changed (now {now}; {was}). Run `python scripts/e2b_template_lock.py "
+        "--write` in sandbox/ and commit the lock in the same PR. Then the hosts need a rebuild, which can only follow "
+        "the merge: run agent-service-deploy.yml with build_template, for preview from main, then for production on the "
+        "first release tag that has the change, and read each log, because a failed build only warns "
+        '(deploy/aws/e2b/README.md, "Template builds from CI"). '
+        "The digest covers: " + ", ".join(input_files(deploy))
     )
 
 

@@ -41,7 +41,7 @@ The model is trunk-based:
 - **Checks.** CI runs on every pull request. For a pull request from someone outside the repository's
   collaborators, GitHub holds the workflows until a maintainer approves running them.
 - **Code review.** A model reviews the pull request when it opens, reopens or leaves draft, and when the
-  `review` label is added; while the label is on, every push is reviewed again (`pr-review.yml`). Its
+  `review` label is added; while the label is on, every push is reviewed again (`code-review.yml`). Its
   findings arrive as one comment, and its verdict is a check on the head it read. A pull request from a
   fork gets no model review, because the review key is a repository secret, so a maintainer reads it and
   approves the head instead.

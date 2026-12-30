@@ -8,6 +8,7 @@ import {
 	chatHome,
 	chatSurfaceRedirect,
 	chatSurfaceSiteRedirect,
+	hasSitePages,
 	sitePageHref
 } from './paths';
 
@@ -178,6 +179,16 @@ describe('chatSurfaceSiteRedirect (a site page on the chat surface goes to the s
 		};
 		expect(chatSurfaceSiteRedirect(req, 'site')).toBeNull();
 		expect(chatSurfaceSiteRedirect(req)).toBeNull();
+	});
+});
+
+describe("hasSitePages (links to the site's legal pages show only where those pages open)", () => {
+	it('is true on the site, and on a chat host with a site beside it', () => {
+		expect(hasSitePages('site', [null, null])).toBe(true);
+		expect(hasSitePages('chat', ['www.example.test', null])).toBe(true);
+	});
+	it('is false on a chat host with no site, where each of them would answer 404', () => {
+		expect(hasSitePages('chat', [null, null])).toBe(false);
 	});
 });
 

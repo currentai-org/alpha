@@ -354,9 +354,6 @@ type ExtraConfigKeys =
 	// env — NEVER production. Unset → the switch can never fire regardless of environment or header, which
 	// is the safe default.
 	| "E2E_FAULT_INJECT_TOKEN"
-	// The dedicated model replay database every preview's scenario run shares
-	// (endpoints/openai/replayStore.ts). Preview only, NEVER prd.
-	| "REPLAY_DATABASE_URL"
 	// Human-facing Coop trust & safety dashboard URL, surfaced as a deep-link from /admin/safety.
 	// Distinct from COOP_URL (the moderation API base). Unset → the Safety panel shows a note instead.
 	| "COOP_DASHBOARD_URL"

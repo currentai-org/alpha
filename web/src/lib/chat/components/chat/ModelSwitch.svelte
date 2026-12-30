@@ -33,7 +33,7 @@ Modified by Current AI from huggingface/chat-ui.
 		if (!page.params.id) return;
 
 		try {
-			const response = await fetch(`${base}/conversation/${page.params.id}`, {
+			const response = await fetch(`${base}/conversation/${encodeURIComponent(page.params.id ?? "")}`, {
 				method: "PATCH",
 				headers: {
 					"Content-Type": "application/json",

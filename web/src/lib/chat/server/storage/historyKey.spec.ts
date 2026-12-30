@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { generateHybridIdentity, identityToRecipient } from "age-encryption";
 import { ownerGrant, type KeyBucket } from "./custodialCrypto";
 import { historyRecipientOwners, readHistoryHolder, storeHistoryKey } from "./historyKey";
+import { mapPublicKeys } from "./testPublicKeys";
 
 /** An in-memory bucket that lists like a CustodialBackend: every path under a prefix, at any depth. */
 function memoryBucket() {
@@ -27,8 +28,8 @@ describe("historyRecipientOwners", () => {
 	it("names every user and guest storeHistoryKey enrolled, as users:<id> and guests:<id>, and nobody without a recipient", async () => {
 		const { objects, bucket, list } = memoryBucket();
 		const recipient = await identityToRecipient(await generateHybridIdentity());
-		await storeHistoryKey(ownerGrant("users", "u-enrolled"), bucket, noLock, { wrapped: wrap, recipient });
-		await storeHistoryKey(ownerGrant("guests", "g-enrolled"), bucket, noLock, { wrapped: wrap, recipient });
+		await storeHistoryKey(ownerGrant("users", "u-enrolled"), bucket, noLock, mapPublicKeys(), { wrapped: wrap, recipient });
+		await storeHistoryKey(ownerGrant("guests", "g-enrolled"), bucket, noLock, mapPublicKeys(), { wrapped: wrap, recipient });
 		// Other key objects that share the prefix but are not a recipient.
 		objects.set("_keys/user/u-files-only.age", wrap);
 		objects.set("_keys/guest/g-halfway.history.age", wrap);
@@ -54,7 +55,7 @@ describe("readHistoryHolder", () => {
 		const { objects, bucket } = memoryBucket();
 		const recipient = await identityToRecipient(await generateHybridIdentity());
 		const grant = ownerGrant("users", "u-holder");
-		await storeHistoryKey(grant, bucket, noLock, { wrapped: wrap, recipient });
+		await storeHistoryKey(grant, bucket, noLock, mapPublicKeys(), { wrapped: wrap, recipient });
 		const keys = { read: bucket.read };
 		expect(await readHistoryHolder(grant, keys)).toBe("person");
 		objects.set("_keys/user/u-holder.history.holder", new TextEncoder().encode("server\n"));

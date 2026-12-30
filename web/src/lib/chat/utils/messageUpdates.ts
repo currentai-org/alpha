@@ -509,7 +509,7 @@ export async function fetchMessageUpdates(
 				// through the same backoff. Mid-stream abort still flows through `attemptController` →
 				// reader.cancel() in endpointStreamToIterator; this only governs establishing the response.
 				const response = await connectWithRetry(
-					`${opts.base}/conversation/${conversationId}`,
+					`${opts.base}/conversation/${encodeURIComponent(conversationId)}`,
 					buildInit,
 					attemptController.signal,
 					{
@@ -626,9 +626,10 @@ export async function fetchGenerationFollow(
 	const onCallerAbort = () => attemptController.abort();
 	abortSignal.addEventListener("abort", onCallerAbort);
 	try {
-		const response = await fetch(`${base}/conversation/${conversationId}/generation/${generationId}`, {
-			signal: attemptController.signal,
-		});
+		const response = await fetch(
+			`${base}/conversation/${encodeURIComponent(conversationId)}/generation/${encodeURIComponent(generationId)}`,
+			{ signal: attemptController.signal }
+		);
 		if (!response.ok || !response.body) {
 			abortSignal.removeEventListener("abort", onCallerAbort);
 			attemptController.abort();

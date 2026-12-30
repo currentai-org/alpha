@@ -18,6 +18,28 @@ export interface WarmupResult {
 	error?: string;
 }
 
+/** Why this turn's stream (one JSON update per line) holds no complete answer, or null when it does. */
+function turnFailure(stream: string): string | null {
+	let answered = false;
+	for (const line of stream.split('\n')) {
+		if (!line.trim()) continue;
+		const update = JSON.parse(line) as {
+			type?: string;
+			status?: string;
+			message?: string;
+			text?: string;
+			interrupted?: boolean;
+		};
+		if (update.type === 'status' && update.status === 'error') {
+			return `the turn ended in an error: ${update.message ?? 'no message'}`;
+		}
+		if (update.type === 'finalAnswer') {
+			answered = !update.interrupted && Boolean(update.text?.trim());
+		}
+	}
+	return answered ? null : 'the turn ended without a complete answer';
+}
+
 /**
  * Sends one throwaway turn through the real chat API and waits for it to finish streaming.
  * 60s budget — generous relative to the 45s ceiling this exists to protect, since a cold path's
@@ -86,15 +108,10 @@ export async function warmUpChatPath(baseURL: string): Promise<WarmupResult> {
 			signal: AbortSignal.timeout(60_000)
 		});
 		if (!turn.ok) throw new Error(`POST turn -> HTTP ${turn.status}`);
-		if (!turn.body) throw new Error('turn response had no body');
-
-		// Drain to completion. Content is never read — this exists to pay the cold-start cost, not to
-		// verify the answer, which is exactly what the specs that follow already do.
-		const reader = turn.body.getReader();
-		for (;;) {
-			const { done } = await reader.read();
-			if (done) break;
-		}
+		// A turn that fails still answers HTTP 200 and says so inside the stream, so read to the end and
+		// look. The answer's own text is left to the specs that follow.
+		const failure = turnFailure(await turn.text());
+		if (failure) throw new Error(failure);
 
 		return { ok: true, ms: Date.now() - started };
 	} catch (err) {

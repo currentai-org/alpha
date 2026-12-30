@@ -34,7 +34,7 @@ test(
 		await page.addLocatorHandler(welcome, async () => {
 			await welcome.getByRole('button', { name: /start chatting/i }).click();
 		});
-		// A PR run's replayed reply arrives whole at once, so Stop was gone before the click;
+		// A PR run's reply can arrive whole at once, so Stop was gone before the click;
 		// the first reply is held after one sentence there, and Retry's reply is a fresh one.
 		const held = await holdAnswerForStop(page);
 		await page.goto(answerShapeEntry(), { waitUntil: 'commit' });

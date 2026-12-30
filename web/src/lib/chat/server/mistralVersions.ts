@@ -100,8 +100,8 @@ async function refresh(): Promise<boolean> {
 	// The last table read stays in use; with none, no version is claimed. Either way the next read
 	// waits RETRY_AFTER_FAILURE_MS rather than delaying the next answer too.
 	fetchedAt = Date.now() - TTL_MS + RETRY_AFTER_FAILURE_MS;
-	// Warn, not error: the warm leg's `mistral:versions` probe is what alerts on an unreadable list,
-	// and an error line here also counted toward axiom-alert's server-errors.
+	// Warn, not error: an unreadable list only degrades the version badge, so it posts no alert, and
+	// an error line here would count toward axiom-alert's server-errors.
 	logger.warn({ errors }, "[mistral] model list unreadable; answer versions unverified");
 	return false;
 }

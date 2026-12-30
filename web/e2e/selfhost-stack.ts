@@ -1,6 +1,6 @@
-// What the specs that run against the composed self-host stack share (owui-migrate.spec.ts,
-// selfhost-files.spec.ts): `docker compose` in selfhost/, a psql on the stack's database, and
-// sign-in by email code read from that database.
+// What the specs that run against the composed self-host stack share (owui-migrate.spec.ts, selfhost-files.spec.ts,
+// selfhost-imports.spec.ts, selfhost-flags.spec.ts, selfhost-signin.spec.ts): `docker compose` in
+// selfhost/, a psql on the stack's database, and sign-in by email code read from that database.
 //
 // Sign-in: the stack has no OIDC or dev login. Email-code sign-in is the real route, and a self-host with no
 // mailer refuses it, so a stack these specs sign in on boots with Mailpit as its mailer
@@ -42,6 +42,30 @@ export function setupCode(): string {
 export function setupCodeHeaders(): Record<string, string> {
 	const code = setupCode();
 	return code ? { 'x-alpha-setup-code': code } : {};
+}
+
+/**
+ * Signs a new person up with a password on the stack at `base`. Better Auth takes three sign-ups from one address
+ * before it asks for a pause, which specs that run side by side reach, so a 429 is waited out for as long as its
+ * answer says and tried again.
+ */
+export async function signUp(
+	request: APIRequestContext,
+	base: string,
+	person: { email: string; password: string }
+): Promise<void> {
+	const send = () =>
+		request.post('/chat/api/auth/sign-up/email', {
+			headers: { 'Content-Type': 'application/json', Origin: base, ...setupCodeHeaders() },
+			data: { ...person, name: '' }
+		});
+	let answer = await send();
+	for (let tries = 1; answer.status() === 429 && tries < 5; tries++) {
+		const seconds = Number(answer.headers()['x-retry-after']) || 10;
+		await new Promise((done) => setTimeout(done, (seconds + 1) * 1000));
+		answer = await send();
+	}
+	expect(answer.status(), `sign-up answers 200: ${await answer.text()}`).toBe(200);
 }
 
 /** `docker compose` in the stack's directory, with COMPOSE_FILE from the job's environment. */

@@ -3,7 +3,6 @@
 import { test, expect, type Page } from './helpers/test';
 import { chatEntry } from './helpers/chatEntry';
 import { warmupContext } from './helpers/warmup';
-import { installModelReplay } from './helpers/faultInjection';
 import { startChattingPastWelcome } from './helpers/welcome';
 
 // When a turn ends the page swaps its own copy of the conversation for the server's. The
@@ -18,8 +17,6 @@ async function openChat(page: Page): Promise<void> {
 		await startChattingPastWelcome(welcomeDialog);
 	});
 	await page.goto(chatEntry(), { waitUntil: 'commit' });
-	// The trace opens from the footer's model name, which a canned reply has none of.
-	await installModelReplay(page);
 	await page.getByLabel('Message AI Potluck').click({ timeout: 30_000 });
 }
 

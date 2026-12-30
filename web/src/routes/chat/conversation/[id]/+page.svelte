@@ -50,6 +50,8 @@ Modified by Current AI from huggingface/chat-ui.
 		isRateLimitMessage,
 		sendHeldUntil,
 	} from "$lib/chat/stores/errors";
+	import { attachmentRefusal } from "$lib/chat/utils/addAttachments";
+	import { ATTACHMENT_NOT_STORED_STATUS } from "$lib/chat/constants/uploadLimits";
 	import { findCurrentModel } from "$lib/chat/utils/models";
 	import type { Message } from "$lib/chat/types/Message";
 	import {
@@ -249,6 +251,7 @@ Modified by Current AI from huggingface/chat-ui.
 	// A temporary chat is deleted once, the moment its page goes: another route, another chat,
 	// a reload or a closed tab. The daily sweep catches one whose request never arrived.
 	let temporaryDeleted: string | null = null;
+	let chatWindow = $state<ReturnType<typeof ChatWindow>>();
 	function leaveTemporary(): void {
 		const id = page.params.id;
 		if (!id || !data.temporary || temporaryDeleted === id) return;
@@ -946,6 +949,7 @@ Modified by Current AI from huggingface/chat-ui.
 					// $effect) so a refusal never loses what they wrote. Rate-limit / cap 429s were the
 					// first case of this; found 400 "Message too long." and 413/415 doing the same.
 					const refused = err instanceof GenerationRequestError && err.status < 500;
+					const notStored = refused && err.status === ATTACHMENT_NOT_STORED_STATUS;
 					const restore = refused || (err instanceof Error && isRateLimitMessage(err.message));
 					// A refused EDIT goes back into its own edit box with the reason beside it.
 					// In the main composer, Send made a new message instead of a new version of this one.
@@ -956,7 +960,9 @@ Modified by Current AI from huggingface/chat-ui.
 					if (restore && edited && prompt) {
 						refusedEdit.set({ id: edited.id, text: prompt, reason });
 					} else {
-						error.set(reason);
+						// About the file, so it is said on the composer the file came off.
+						if (notStored) attachmentRefusal.set({ message: reason });
+						else error.set(reason);
 						if (restore) pendingChatInput.set(prompt);
 					}
 					// The server said how long our own limit's window has left, so Send is held and
@@ -966,10 +972,10 @@ Modified by Current AI from huggingface/chat-ui.
 						sendHeldUntil.set(Date.now() + err.retryAfterSeconds * 1000);
 					}
 					if (refused && !edited) {
-						errorHeld.set(true);
+						if (!notStored) errorHeld.set(true);
 						// The attachment IS the reason for these; leaving it on the composer makes a resend
 						// fail the same way. 422 is the abuse-match refusal.
-						if (err.status === 413 || err.status === 415 || err.status === 422) files = [];
+						if (err.status === 413 || err.status === 415 || err.status === 422 || notStored) files = [];
 					}
 				}
 				return undefined;
@@ -1264,6 +1270,8 @@ Modified by Current AI from huggingface/chat-ui.
 						// The stored OAuth token was revoked or no longer matches scopes.
 						// Restart the OAuth flow and return to this conversation afterwards.
 						const next = encodeURIComponent(`${base}/conversation/${convId}`);
+						// A full load, so the window's own beforeNavigate can't tell it goes to sign-in.
+						await chatWindow?.keepDraftForSignIn();
 						window.location.assign(`${base}/login?next=${next}`);
 					} else {
 						// No toast. The failed turn's bubble renders this same message with its
@@ -1839,7 +1847,7 @@ Modified by Current AI from huggingface/chat-ui.
 			lastAssistant.interrupted = true;
 		}
 
-		const stopUrl = `${base}/conversation/${page.params.id}/stop-generating`;
+		const stopUrl = `${base}/conversation/${encodeURIComponent(page.params.id ?? "")}/stop-generating`;
 		const postStop = (body: unknown) =>
 			fetch(stopUrl, {
 				method: "POST",
@@ -2033,7 +2041,7 @@ Modified by Current AI from huggingface/chat-ui.
 		const onNow = (switchedModel?.conv === convId ? switchedModel?.model : undefined) ?? data.model;
 		if (!convId || !modelId || modelId.toLowerCase() === onNow?.toLowerCase()) return;
 		try {
-			const res = await fetch(`${base}/conversation/${convId}`, {
+			const res = await fetch(`${base}/conversation/${encodeURIComponent(convId)}`, {
 				method: "PATCH",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ model: modelId }),
@@ -2398,6 +2406,7 @@ Modified by Current AI from huggingface/chat-ui.
 {#if currentModel}
 	{@const model = currentModel}
 	<ChatWindow
+		bind:this={chatWindow}
 		loading={$loading}
 		{pending}
 		messages={$wipeCommitted ? [] : (messagesPath as Message[])}

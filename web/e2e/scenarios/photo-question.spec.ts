@@ -173,7 +173,7 @@ test(
 
 test(
 	'a pasted photo reaches the model: asked the colour of the circle, the answer says blue, and a follow-up still sees it',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(240_000);
 		await openChat(page);
@@ -240,7 +240,7 @@ test(
 // again. The decline now carries a labelled Retry, and pressing it answers from the same photo.
 test(
 	'a photo turn the safety check could not finish offers a labelled Retry that answers from the same photo',
-	{ tag: ['@A6', '@preview-only', '@real-screen'] },
+	{ tag: ['@A6', '@preview-only', '@real-screen', '@needs-screen'] },
 	async ({ page }) => {
 		test.setTimeout(240_000);
 		await openChat(page);
@@ -302,7 +302,7 @@ test(
 
 test(
 	'the attach button takes a photo from the file picker, and the answer says what is in it',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		await openChat(page);
@@ -392,7 +392,7 @@ async function shapesBmp(circle: string): Promise<Buffer> {
 
 test(
 	'an avif and a bmp from the file picker are redrawn as photos the model reads, and the answer names both circles',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		await openChat(page);
@@ -594,7 +594,7 @@ test(
 
 test(
 	'a photo dropped onto the chat is attached through the dropzone, and the answer says what is in it',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		await openChat(page);
@@ -637,7 +637,8 @@ test(
 
 test(
 	"the sent photo stays on screen when the turn ends: drawn from the browser's own copy, never re-downloaded",
-	{ tag: ['@A6', '@preview-only'] },
+	// A mock's whole answer can land before this starts watching, and the reload it waits for with it.
+	{ tag: ['@A6', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		await openChat(page);
@@ -713,7 +714,7 @@ test(
 
 test(
 	'a 6 MB phone photo, over the 3 MB message limit, is shrunk in the browser, attached, and read',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		// The chat opens first: the recording starts with the page, so a photo built before it would
@@ -913,10 +914,10 @@ test(
 );
 
 test.describe('on a window with some centring room, less than the photo row needs', () => {
-	// The landing's free space is about the window height less 566 px (measured on preview),
-	// and the attachment row inside the composer adds 72 px, so the block pins only when that free space
-	// is under 72 px. 620 leaves about 54 px: some room, less than the row.
-	test.use({ viewport: { width: 1280, height: 620 } });
+	// The landing's free space is the window height less about 566 px on a preview and 616 px on a
+	// bare self-hosted install, and the attachment row inside the composer adds 72 px, so the block pins
+	// only when that free space is under 72 px. 630 leaves about 64 or 14 px: some room, less than the row.
+	test.use({ viewport: { width: 1280, height: 630 } });
 	test(
 		'attaching a photo on the empty chat leaves the message box where it was, with the block pinned and the column scrolled',
 		{ tag: ['@A6', '@preview-only'] },

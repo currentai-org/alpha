@@ -5,7 +5,7 @@ import { chatEntry } from './helpers/chatEntry';
 import { phrase } from './helpers/text';
 import { warmupContext } from './helpers/warmup';
 import { pinnedChatEntry } from './helpers/servedModel';
-import { installFaultInjectionHeader, installModelReplay } from './helpers/faultInjection';
+import { installFaultInjectionHeader } from './helpers/faultInjection';
 import { journeyStep } from './helpers/journeyStep';
 import { startChattingPastWelcome } from './helpers/welcome';
 import { backendHost, laneVendor } from '../../src/lib/chat/servingProvenance';
@@ -26,7 +26,7 @@ import { backendHost, laneVendor } from '../../src/lib/chat/servingProvenance';
 
 test(
 	'the status page is reachable from inside Alpha and named, so a user can tell our outage from their network',
-	{ tag: ['@F6', '@live'] },
+	{ tag: ['@F6', '@live', '@needs-hosted'] },
 	async ({ page }) => {
 		await journeyStep(page, 'F6', 5, async () => {
 			await page.goto('/settings/personalization', { waitUntil: 'commit' });
@@ -49,7 +49,7 @@ test(
 
 test(
 	'an answer accounts for where it came from, and any provenance it does show never dresses a guess as a reading, reading the same live as after a reload, with X-ray opening below the answer footer and no stack card cut by the top of the stack list',
-	{ tag: '@F6' },
+	{ tag: ['@F6', '@needs-hosted'] },
 	async ({ page }) => {
 		// The welcome dialog can mount at any point after first paint and makes the rest of the page
 		// inert while it is up — see chat-message-send.spec.ts for the full reasoning and the two
@@ -57,16 +57,6 @@ test(
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 		await page.addLocatorHandler(welcomeDialog, async () => {
 			await startChattingPastWelcome(welcomeDialog);
-		});
-
-		// The answer's model bytes come from a committed recording; the routing record, the
-		// badge and every check below run for real on them. With no recording for this request the turn
-		// is live and recorded for `pnpm replay:harvest`.
-		test.info().annotations.push({
-			type: 'SOL-92',
-			description: (await installModelReplay(page))
-				? 'model calls replayed'
-				: 'live (no fault token)'
 		});
 
 		await page.goto(chatEntry(), { waitUntil: 'commit' });

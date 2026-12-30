@@ -38,6 +38,10 @@ const { recordRateLimitTrip, clearRateLimitTrip, recordCsamMatch } = vi.hoisted(
 }));
 // The wipe destroys the owner's key under the Postgres advisory lock; this spec has no
 // database, and advisoryLock.spec.ts covers the lock itself.
+vi.mock("$lib/chat/server/storage/publicKeyRecords", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$lib/chat/server/storage/publicKeyRecords")>()),
+	databasePublicKeys: (await import("$lib/chat/server/storage/testPublicKeys")).mapPublicKeys(),
+}));
 vi.mock("$lib/chat/server/db/advisoryLock", () => ({ withAdvisoryLock: <T>(_name: string, fn: () => Promise<T>) => fn() }));
 vi.mock("$lib/chat/server/alerting", () => ({
 	recordRateLimitTrip,

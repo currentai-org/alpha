@@ -4,7 +4,7 @@
 	import RiHardDrive2Line from '~icons/ri/hard-drive-2-line';
 	import { m } from '$lib/paraglide/messages.js';
 	import { page } from "$app/state";
-	import { base } from "$lib/chat/paths";
+	import { base, hasSitePages } from "$lib/chat/paths";
 	import { DangerRow, Surface } from "@aipotluck/alpha-ds";
 	import { deleteAllAnchor, deleteAllMode, deleteAllOpen } from "$lib/chat/stores/deleteAll";
 	import { RETENTION_DAYS } from "$lib/chat/constants/retention";
@@ -109,10 +109,12 @@
 		</Surface>
 	</section>
 
-	<a
-		href="/privacy-notice"
-		class="inline-flex items-center gap-1.5 self-start type-caption text-fg-2 underline decoration-line-3 underline-offset-2 hover:text-fg-1"
-	>
-		<RiArrowRightUpLine aria-hidden="true" class="size-3.5" /> {m.data_readPrivacyNotice()}
-	</a>
+	{#if hasSitePages()}
+		<a
+			href="/privacy-notice"
+			class="inline-flex items-center gap-1.5 self-start type-caption text-fg-2 underline decoration-line-3 underline-offset-2 hover:text-fg-1"
+		>
+			<RiArrowRightUpLine aria-hidden="true" class="size-3.5" /> {m.data_readPrivacyNotice()}
+		</a>
+	{/if}
 </div>

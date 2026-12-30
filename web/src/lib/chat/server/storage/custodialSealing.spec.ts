@@ -32,6 +32,10 @@ vi.mock("$lib/chat/server/moderation", () => ({ reportCsamMatchToCoop: vi.fn(), 
 
 // The Postgres advisory lock, as an in-process mutex per name: advisoryLock.spec.ts covers the real
 // one. `useLock.on = false` takes it away, which is what the concurrent-first-write test is about.
+vi.mock("$lib/chat/server/storage/publicKeyRecords", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$lib/chat/server/storage/publicKeyRecords")>()),
+	databasePublicKeys: (await import("$lib/chat/server/storage/testPublicKeys")).mapPublicKeys(),
+}));
 vi.mock("$lib/chat/server/db/advisoryLock", () => ({
 	withAdvisoryLock: async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
 		if (!H.useLock.on) return fn();

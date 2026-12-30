@@ -1,6 +1,10 @@
 # actionlint 1.7.12 does not know the job context's documented workflow identity properties
 # (https://github.com/rhysd/actionlint/issues/705). Delete this once the pinned release knows them.
+# It does not know the documented `vulnerability-alerts` permission either; the same goes for that entry.
 paths:
   .github/workflows/pr-review.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined in object type'
+  .github/workflows/overdue.yml:
+    ignore:
+      - 'unknown permission scope "vulnerability-alerts"'

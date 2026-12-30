@@ -5,9 +5,9 @@ name: Storage, local leg
 # the store all on the runner: it uploads a file through My files, reads the store directly to check
 # it holds only an age file, and reads the file back through the app.
 #
-# Both legs are capture-and-warn for their first runs, so a wiring mistake shows as
-# a warning annotation; a follow-up PR lets the exit codes through once a run shows they mean what
-# their step names say.
+# It also runs the @recorded-key scenario: an encrypted chat whose owner's key the database has no record of.
+#
+# The job fails when either leg does; the local-disk leg runs even after the S3 one failed.
 on:
   pull_request:
     paths:
@@ -19,6 +19,7 @@ on:
       - "web/e2e/local/**"
       - "web/e2e/playwright.config.ts"
       - "web/e2e/scenarios/custodial-backend-local.spec.ts"
+      - "web/e2e/scenarios/recorded-history-key.spec.ts"
       - "web/package.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/storage-local.yml"
@@ -103,20 +104,21 @@ jobs:
           code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
           if [ "$code" != 0 ]; then
-            echo "::warning title=storage-local s3::the S3-compatible leg exited $code. Read this step's log and test-results/storage-local-s3/."
+            echo "::error title=storage-local s3::the S3-compatible leg exited $code. Read this step's log and test-results/storage-local-s3/."
           fi
-          exit 0
+          exit "$code"
       - name: Local-disk store
         id: local
+        if: ${{ !cancelled() }}
         run: |
           set +e
           ./scripts/storage-local.sh local --output=test-results/local-leg-local
           code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
           if [ "$code" != 0 ]; then
-            echo "::warning title=storage-local local::the local-disk leg exited $code. Read this step's log and test-results/storage-local-local/."
+            echo "::error title=storage-local local::the local-disk leg exited $code. Read this step's log and test-results/storage-local-local/."
           fi
-          exit 0
+          exit "$code"
       - name: Report both legs
         if: always()
         env:

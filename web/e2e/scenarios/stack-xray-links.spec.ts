@@ -48,6 +48,13 @@ async function answeredModelRow(page: Page, modelId: string, answerWait: { timeo
 	return card;
 }
 
+// The gap map is the website's, which a build without it (the public chat repository's own, such as
+// the hosted develop deployment or the mock-model run) does not carry: its /product pages redirect to
+// the site's host, and a row has no gap-map link to show (stackXRayLayers.ts's `entityBases`).
+async function websiteHere(page: Page) {
+	return (await page.request.get('/product/apertus', { maxRedirects: 0 })).ok();
+}
+
 // The X-Ray describes the model that served, so a turn that failed over to a backup shows the backup's
 // row and every Large 3 assertion below reads as an X-Ray bug. Read the stored failover record first and
 // name it, so a red here says the lane went silent rather than that the card is wrong.
@@ -98,11 +105,7 @@ test.describe('x-ray card links', () => {
 			test.setTimeout(180_000);
 			const card = await answeredModelRow(page, APERTUS, { timeout: 90_000 });
 			const mapLink = card.getByRole('link', { name: /see on the gap map/i });
-			// The gap map is the website's, which a build without it (the public chat repository's own,
-			// such as the hosted develop deployment) does not carry: its /product pages redirect to the
-			// site's host, and the row has no gap-map link to show (stackXRayLayers.ts's `entityBases`).
-			const websiteHere = (await page.request.get('/product/apertus', { maxRedirects: 0 })).ok();
-			if (websiteHere) {
+			if (await websiteHere(page)) {
 				await expect(mapLink, 'the model row shows no gap-map link once opened').toBeVisible({
 					timeout: 15_000
 				});
@@ -237,9 +240,17 @@ test.describe('x-ray card links', () => {
 			test.setTimeout(180_000);
 			const card = await answeredModelRow(page, LARGE_4, { timeout: 90_000 });
 			const mapLink = card.getByRole('link', { name: /see on the gap map/i });
-			await expect(mapLink, 'the model row shows no gap-map link once opened').toBeVisible({
-				timeout: 15_000
-			});
+			const mapHere = await websiteHere(page);
+			if (mapHere) {
+				await expect(mapLink, 'the model row shows no gap-map link once opened').toBeVisible({
+					timeout: 15_000
+				});
+			} else {
+				await expect(
+					mapLink,
+					'the model row links a gap map this deployment does not serve'
+				).toHaveCount(0);
+			}
 			await expect(card).toContainText('Mistral Large 4');
 			await expect(card).toContainText('Mistral AI');
 			await expect(card, 'the model row still describes Apertus').not.toContainText(
@@ -250,13 +261,15 @@ test.describe('x-ray card links', () => {
 				card.getByRole('link', { name: 'HuggingFace' }),
 				'the model row links a Hugging Face card Large 4 does not have'
 			).toHaveCount(0);
-			const mapHref = await mapLink.getAttribute('href');
-			const landing = await page.request.get(mapHref ?? '', { maxRedirects: 0 });
-			expect(landing.status(), `${mapHref} did not redirect`).toBe(307);
-			expect(
-				landing.headers()['location'],
-				"the model row's gap-map link lands on another model's page"
-			).not.toBe('/product/apertus');
+			if (mapHere) {
+				const mapHref = await mapLink.getAttribute('href');
+				const landing = await page.request.get(mapHref ?? '', { maxRedirects: 0 });
+				expect(landing.status(), `${mapHref} did not redirect`).toBe(307);
+				expect(
+					landing.headers()['location'],
+					"the model row's gap-map link lands on another model's page"
+				).not.toBe('/product/apertus');
+			}
 
 			// Which host the turn was SENT to decides whether anything stood between the app and Mistral.
 			// A preview's Mistral lane may be the staging router, which forwards to La
@@ -319,6 +332,77 @@ test.describe('x-ray card links', () => {
 	);
 });
 
+// Opens X-ray from the composer chip on the latest answer and checks the answer's start and its footer
+// both sit above the panel. A failure prints the boxes it measured.
+async function expectAnswerAndFooterAbovePanel(page: Page, opts: { banner?: boolean } = {}) {
+	const welcome = page.getByRole('dialog', { name: 'Welcome to Alpha' });
+	await page.addLocatorHandler(welcome, async () => {
+		await welcome.getByRole('button', { name: /start chatting/i }).click();
+	});
+	await installFaultInjectionHeader(page, 'caret_cited_reply');
+	await page.goto(CHAT_ENTRY, { waitUntil: 'commit' });
+	const composer = page.getByLabel('Message AI Potluck');
+	await composer.click({ timeout: 30_000 });
+	await composer.fill(`What are the capitals of Japan and Australia? ${Date.now()}`);
+	await composer.press('Enter');
+	const reply = page.locator('[data-message-role="assistant"]').last();
+	const footer = reply.getByRole('button', { name: 'Retry' });
+	await expect(footer, 'the turn never finished').toBeVisible({ timeout: 60_000 });
+
+	if (opts.banner)
+		await expect(
+			page.locator('[data-status-banner="degraded"]'),
+			'the incident banner never showed'
+		).toBeVisible({ timeout: 30_000 });
+
+	await page
+		.getByRole('button', { name: 'X-ray — see what happened behind the answer' })
+		.click({ timeout: 15_000 });
+	const panel = page.locator('[data-accessory-panel="xray"]');
+	await expect(panel, 'X-ray did not open').toBeVisible({ timeout: 15_000 });
+	const boxes = async () => ({
+		thread: await page.getByTestId('chat-scroll').boundingBox(),
+		text: await reply.locator('.prose').boundingBox(),
+		row: await footer.boundingBox(),
+		panel: await panel.boundingBox(),
+		bodies: await panel
+			.locator('.xray-body')
+			.evaluateAll((els) => els.map((el) => (el as HTMLElement).offsetHeight)),
+		banner: await page.locator('[data-status-banner]').boundingBox()
+	});
+	try {
+		await expectAboveTheFold();
+	} catch (err) {
+		console.log(`x-ray footer boxes: ${JSON.stringify(await boxes())}`);
+		throw err;
+	}
+
+	async function expectAboveTheFold() {
+		// Polled, since the panel eases open. Both gaps are px: the answer's start below the thread's
+		// top edge, and the footer's bottom above the panel's top edge.
+		await expect
+			.poll(
+				async () => {
+					const thread = await page.getByTestId('chat-scroll').boundingBox();
+					const text = await reply.locator('.prose').boundingBox();
+					const row = await footer.boundingBox();
+					const top = await panel.boundingBox();
+					if (!thread || !text || !row || !top) return null;
+					return {
+						start: Math.round(text.y - thread.y) >= 0,
+						footer: Math.round(top.y - (row.y + row.height)) >= 0
+					};
+				},
+				{
+					message:
+						"the open X-ray panel hides the answer's start or its footer on a 690px window, so the answer can't be read beside X-ray",
+					timeout: 5_000
+				}
+			)
+			.toEqual({ start: true, footer: true });
+	}
+}
+
 // A laptop on a projector is about 690px tall. X-ray's tab bodies were a fixed 384px and the
 // panel sits above the composer, so opening it there left no room for the answer it describes. The
 // caret_cited_reply fault answers with no model call, so the answer's height is the same every run.
@@ -372,47 +456,24 @@ test.describe('x-ray on a short window', () => {
 		{ tag: ['@preview-only', '@F6'] },
 		async ({ page }) => {
 			test.setTimeout(120_000);
-			const welcome = page.getByRole('dialog', { name: 'Welcome to Alpha' });
-			await page.addLocatorHandler(welcome, async () => {
-				await welcome.getByRole('button', { name: /start chatting/i }).click();
-			});
-			await installFaultInjectionHeader(page, 'caret_cited_reply');
-			await page.goto(CHAT_ENTRY, { waitUntil: 'commit' });
-			const composer = page.getByLabel('Message AI Potluck');
-			await composer.click({ timeout: 30_000 });
-			await composer.fill(`What are the capitals of Japan and Australia? ${Date.now()}`);
-			await composer.press('Enter');
-			const reply = page.locator('[data-message-role="assistant"]').last();
-			const footer = reply.getByRole('button', { name: 'Retry' });
-			await expect(footer, 'the turn never finished').toBeVisible({ timeout: 60_000 });
+			await expectAnswerAndFooterAbovePanel(page);
+		}
+	);
 
-			await page
-				.getByRole('button', { name: 'X-ray — see what happened behind the answer' })
-				.click({ timeout: 15_000 });
-			const panel = page.locator('[data-accessory-panel="xray"]');
-			await expect(panel, 'X-ray did not open').toBeVisible({ timeout: 15_000 });
-			// Polled, since the panel eases open. Both gaps are px: the answer's start below the thread's
-			// top edge, and the footer's bottom above the panel's top edge.
-			await expect
-				.poll(
-					async () => {
-						const thread = await page.getByTestId('chat-scroll').boundingBox();
-						const text = await reply.locator('.prose').boundingBox();
-						const row = await footer.boundingBox();
-						const top = await panel.boundingBox();
-						if (!thread || !text || !row || !top) return null;
-						return {
-							start: Math.round(text.y - thread.y) >= 0,
-							footer: Math.round(top.y - (row.y + row.height)) >= 0
-						};
-					},
-					{
-						message:
-							"the open X-ray panel hides the answer's start or its footer on a 690px window, so the answer can't be read beside X-ray",
-						timeout: 5_000
-					}
-				)
-				.toEqual({ start: true, footer: true });
+	// The incident banner sits above the thread and takes its height, so the same answer has less room
+	// above the panel while the status page reports a problem.
+	test(
+		'with the incident banner showing, X-ray opened on a 690px window keeps the whole answer and its footer above the panel',
+		{ tag: ['@preview-only', '@F6'] },
+		async ({ page }) => {
+			test.setTimeout(120_000);
+			await installFaultInjectionHeader(
+				page,
+				'status_page_degraded',
+				/(?:\/chat)?\/api\/status$/,
+				'GET'
+			);
+			await expectAnswerAndFooterAbovePanel(page, { banner: true });
 		}
 	);
 });

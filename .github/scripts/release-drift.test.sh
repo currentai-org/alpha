@@ -66,5 +66,8 @@ check "a release sorts after its own pre-releases" 'grep -q "release=v1.2.0$" "$
 check "another commit inside the grace of a fresh annotated tag is drifting" '[ "$rc" = 0 ] && [ "$state" = drifting ]'
 drift "$new"
 check "an annotated tag compares by the commit it points at" '[ "$rc" = 0 ] && [ "$state" = in-sync ]'
+echo "{\"build\":\"$new\"}" > "$dir/body"; : > "$dir/out"
+(cd "$dir/clone" && "$here/release-drift.sh" > "$dir/log" 2>&1); rc=$?
+check "the sandbox service's build is read as the commit" '[ "$rc" = 0 ] && grep -q "^state=in-sync" "$dir/out"'
 [ "$failures" = 0 ] || { echo "$failures case(s) failed"; cat "$dir/log"; exit 1; }
 echo "all cases pass"

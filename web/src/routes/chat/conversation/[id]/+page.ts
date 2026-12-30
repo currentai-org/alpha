@@ -3,7 +3,7 @@
 // Modified by Current AI from huggingface/chat-ui.
 import { useAPIClient, handleResponse, ApiError } from "$lib/chat/APIClient";
 import { UrlDependency } from "$lib/chat/types/UrlDependency";
-import { error as kitError, redirect } from "@sveltejs/kit";
+import { error as kitError, isHttpError, redirect } from "@sveltejs/kit";
 import { browser } from "$app/env";
 import { base } from "$lib/chat/paths";
 import { ERROR_MESSAGES, error } from "$lib/chat/stores/errors";
@@ -77,7 +77,11 @@ export const load: PageLoad = async ({ params, depends, fetch, url }) => {
 		// browser. Distinct from any other failure (network blip, 500), which claims nothing about
 		// ownership and is handled below.
 		// A 400 is a malformed id, most often a link that lost its tail, so it gets the same note.
-		if (err instanceof ApiError && (err.status === 400 || err.status === 404 || err.status === 403)) {
+		// The client answers 404 itself for an id no URL can carry, and sends no request.
+		if (
+			isHttpError(err, 404) ||
+			(err instanceof ApiError && (err.status === 400 || err.status === 404 || err.status === 403))
+		) {
 			// On a direct load this runs on the server, where the store is not the visitor's,
 			// so the message goes over the redirect as a param ChatShell reads on mount.
 			if (!browser) redirect(302, `${base}/?unavailable=1`);

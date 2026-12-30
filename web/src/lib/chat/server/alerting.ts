@@ -5,7 +5,15 @@
 // (SLACK_ALERT_WEBHOOK); the app posts to it directly. EVERYTHING here is BEST-EFFORT — a warm/health leg must never break because
 // alerting hiccuped, so nothing in this module throws.
 
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
+import {
+	ANSWERS_INCIDENT,
+	ANSWER_PROBES,
+	FIRE_THRESHOLD,
+	decideIncident,
+	type AlertVals,
+} from "$lib/chat/server/alertIncident";
+import { withAdvisoryLock } from "$lib/chat/server/db/advisoryLock";
 import { getDb } from "$lib/chat/server/db/client";
 import { alertState } from "$lib/chat/server/db/schema";
 import { firstKey } from "$lib/chat/server/env/firstKey";
@@ -15,11 +23,10 @@ import { logger, securityLogger } from "$lib/chat/server/logger";
 import { deploymentUrl } from "$lib/server/runtimeEnv";
 import { postSlackWebhook } from "../../../../scripts/lib/slackWebhook.mjs";
 
-// Consecutive UNHEALTHY probes before firing — a single blip / cold-start never reaches it; sustained
-// failure does. With the ~3-min Coop probe throttle (warm.ts), 3 ⇒ ~6–9 min to fire.
-export const FIRE_THRESHOLD = 3;
 // Don't re-notify an ONGOING outage more often than this.
 const REALERT_MS = 30 * 60_000;
+// A degraded dependency (turns still answer) is re-notified at most this often while it stays degraded.
+const DEGRADED_REALERT_MS = 6 * 60 * 60_000;
 // Consecutive rate-limit TRIPS (not probes) before firing. Higher than FIRE_THRESHOLD —
 // these are discrete per-request events, not spaced-out health checks, so a legitimate retry burst
 // (a flaky connection, a person mashing send) shouldn't page anyone. 5 back-to-back trips from the
@@ -34,9 +41,10 @@ type ProbeOpts = {
 	/** How bad is this for a USER mid-turn, which is not the same as how broken the dependency is.
 	 *  "outage" (default) = the product stops working (no model, no DB, moderation fail-closed).
 	 *  "degraded" = a documented fail-open path absorbs it and turns still answer, just worse (RAG
-	 *  embeddings fall back to regex, the router catalog goes unconsulted). Only the wording differs —
-	 *  same threshold, same debounce — but a channel that shouts DOWN when nothing is down gets muted,
-	 *  and a muted channel is worse than no channel. */
+	 *  embeddings fall back to regex, the router catalog goes unconsulted). It fires at the same threshold
+	 *  but says DEGRADED, and re-fires at most every DEGRADED_REALERT_MS instead of REALERT_MS: a channel
+	 *  that shouts DOWN when nothing is down, or repeats a known degradation all day, gets muted, and a
+	 *  muted channel is worse than no channel. */
 	severity?: "outage" | "degraded";
 };
 
@@ -65,13 +73,6 @@ function alertSource(): string {
 	const name = host || "this installation";
 	return tags.length ? `${name} (${tags.join(", ")})` : name;
 }
-
-type AlertVals = {
-	consecutiveFailures: number;
-	firing: boolean;
-	lastFiredAt: Date | null;
-	updatedAt: Date;
-};
 
 /** POST {"text": …} to the alert webhook. No-op (info log) when unset. Never throws. A delivered
  *  alert logs its key and never its text, which can name a person, so a later check can confirm the
@@ -163,9 +164,37 @@ async function pingDependencyHeartbeat(key: string): Promise<void> {
 	}
 }
 
+/** The text of a firing alert. */
+function firingText(opts: ProbeOpts, failures: number): string {
+	const [icon, state] = opts.severity === "degraded" ? ["🟠", "DEGRADED"] : ["🔴", "DOWN"];
+	return `${icon} ${alertSource()} — ${opts.label} ${state} (${failures} consecutive failed health probes). ${opts.runbook}`;
+}
+
+/** One reading of a probe that shares the answers incident (alertIncident.ts). The probes run side by
+ *  side in one warm run, so the read and the write are under a lock: two that fire in the same second
+ *  still post one message. */
+async function recordIncidentProbe(key: string, healthy: boolean, opts: ProbeOpts): Promise<void> {
+	const { post, failures } = await withAdvisoryLock(ANSWERS_INCIDENT, async () => {
+		const stored = await getDb()
+			.select()
+			.from(alertState)
+			.where(inArray(alertState.key, [...ANSWER_PROBES, ANSWERS_INCIDENT]));
+		const rows = new Map<string, AlertVals>(stored.map((r) => [r.key, r]));
+		const decision = decideIncident(rows, key, healthy, new Date());
+		for (const [k, vals] of decision.writes) await upsert(k, vals);
+		return { post: decision.post, failures: decision.writes[0]?.[1].consecutiveFailures ?? 0 };
+	});
+	if (post === "fire") await postSlack(key, firingText(opts, failures));
+	if (post === "recover")
+		await postSlack(
+			key,
+			`🟢 ${alertSource()} — Model answers recovered: no model or turn alert has failed for at least 15 minutes.`
+		);
+}
+
 /** Record one probe outcome for `key` and notify on the healthy↔unhealthy transitions, debounced by the
  *  alert_state row: fires once when consecutiveFailures crosses FIRE_THRESHOLD (re-fires at most every
- *  REALERT_MS while still down), and posts a single recovery line when it comes back. Best-effort — logs
+ *  REALERT_MS while still down, DEGRADED_REALERT_MS for a degraded one), and posts a single recovery line when it comes back. Best-effort — logs
  *  and returns on any error, never throws (callers are warm legs). Pass `healthy=null`-callers should
  *  simply not call this (a skipped probe records nothing). */
 export async function recordProbe(key: string, healthy: boolean, opts: ProbeOpts): Promise<void> {
@@ -176,6 +205,7 @@ export async function recordProbe(key: string, healthy: boolean, opts: ProbeOpts
 	if (healthy) await pingDependencyHeartbeat(key);
 
 	try {
+		if (ANSWER_PROBES.includes(key)) return await recordIncidentProbe(key, healthy, opts);
 		const db = getDb();
 		const [row] = await db.select().from(alertState).where(eq(alertState.key, key));
 		const prevFailures = row?.consecutiveFailures ?? 0;
@@ -199,9 +229,10 @@ export async function recordProbe(key: string, healthy: boolean, opts: ProbeOpts
 
 		// Unhealthy.
 		const failures = prevFailures + 1;
+		const realertMs = opts.severity === "degraded" ? DEGRADED_REALERT_MS : REALERT_MS;
 		const dueToFire =
 			failures >= FIRE_THRESHOLD &&
-			(!wasFiring || !lastFiredAt || now.getTime() - lastFiredAt.getTime() >= REALERT_MS);
+			(!wasFiring || !lastFiredAt || now.getTime() - lastFiredAt.getTime() >= realertMs);
 		await upsert(key, {
 			consecutiveFailures: failures,
 			firing: failures >= FIRE_THRESHOLD ? true : wasFiring,
@@ -209,11 +240,7 @@ export async function recordProbe(key: string, healthy: boolean, opts: ProbeOpts
 			updatedAt: now,
 		});
 		if (dueToFire) {
-			const [icon, state] = opts.severity === "degraded" ? ["🟠", "DEGRADED"] : ["🔴", "DOWN"];
-			await postSlack(
-				key,
-				`${icon} ${alertSource()} — ${opts.label} ${state} (${failures} consecutive failed health probes). ${opts.runbook}`
-			);
+			await postSlack(key, firingText(opts, failures));
 		}
 	} catch (e) {
 		logger.warn(
@@ -301,6 +328,45 @@ export async function clearRateLimitTrip(key: string): Promise<void> {
 		logger.warn(
 			{ key, err: e instanceof Error ? e.message : String(e) },
 			"[alert] clearRateLimitTrip failed (swallowed — alerting is best-effort)"
+		);
+	}
+}
+
+/** One key for every shape, so a host that returns three kinds of login posts once. */
+const MODEL_LOGIN_KEY = "model:login-shape";
+
+/**
+ * A model host sent back something shaped like a login (modelLogins.ts). It posts on the first one, not
+ * after a run of failures: a single key in an answer is already the event. While it goes on it posts at
+ * most every REALERT_MS. There is no recovery line, because nothing here can tell that the cause is gone.
+ * It takes the shapes' names only, so the matched text cannot reach the alert. Best-effort, never throws.
+ */
+export async function recordModelLogin(shapes: readonly string[], host: string): Promise<void> {
+	try {
+		const due = await withAdvisoryLock(MODEL_LOGIN_KEY, async () => {
+			const [row] = await getDb().select().from(alertState).where(eq(alertState.key, MODEL_LOGIN_KEY));
+			const now = new Date();
+			const last = row?.lastFiredAt ?? null;
+			const post = !last || now.getTime() - last.getTime() >= REALERT_MS;
+			await upsert(MODEL_LOGIN_KEY, {
+				consecutiveFailures: post ? 1 : (row?.consecutiveFailures ?? 0) + 1,
+				firing: true,
+				lastFiredAt: post ? now : last,
+				updatedAt: now,
+			});
+			return post;
+		});
+		if (!due) return;
+		await postSlack(
+			MODEL_LOGIN_KEY,
+			`🔴 ${alertSource()} — the model host ${host} sent back text shaped like a login: ${shapes.join(", ")}. ` +
+				`Chat keeps running. Find the turn in the logs by '[model-login]' and its request_id, then ask whoever runs the host whether the login is real. ` +
+				`A model asked to write a sample key can also set this off.`
+		);
+	} catch (e) {
+		logger.warn(
+			{ err: e instanceof Error ? e.message : String(e) },
+			"[alert] recordModelLogin failed (swallowed — alerting is best-effort)"
 		);
 	}
 }

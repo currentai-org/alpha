@@ -5,6 +5,7 @@ import { ownerGrant, type Grant } from "$lib/chat/server/storage/custodialCrypto
 import { custodialKeyBucket, custodialStorageConfigured } from "$lib/chat/server/storage/custodialStorage";
 import { custodialStorageForGuestsEnabled } from "$lib/chat/server/storage/custodialStorageGate";
 import { withAdvisoryLock } from "$lib/chat/server/db/advisoryLock";
+import { databasePublicKeys } from "$lib/chat/server/storage/publicKeyRecords";
 import { allowanceRoom, recordEvent } from "$lib/chat/server/db/eventWindow";
 import {
 	HISTORY_KEY_MAX_BYTES,
@@ -168,7 +169,7 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 		if (!historySealingReady() && !(await readHistoryKey(grant, custodialKeyBucket()))) {
 			error(503, "This deployment does not encrypt chats, so there is no history key to make");
 		}
-		const { created } = await storeHistoryKey(grant, custodialKeyBucket(), withAdvisoryLock, {
+		const { created } = await storeHistoryKey(grant, custodialKeyBucket(), withAdvisoryLock, databasePublicKeys, {
 			wrapped,
 			recipient: body.recipient,
 			replaces: body.replaces as string | undefined,

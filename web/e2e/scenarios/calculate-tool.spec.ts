@@ -115,7 +115,7 @@ test(
 // product, and the answer must state it.
 test(
 	'an 18-digit product pinned to Large 4 comes back exact from the calculator',
-	{ tag: ['@preview-only', '@provider-contract'] },
+	{ tag: ['@preview-only', '@provider-contract', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(140_000);
 

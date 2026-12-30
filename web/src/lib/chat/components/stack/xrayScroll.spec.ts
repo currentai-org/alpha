@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerFooterDelta, panelBodyShrink } from './xrayScroll';
+import { answerFooterDelta, panelBodyShrink, panelFit } from './xrayScroll';
 
 const view = { top: 100, bottom: 400 };
 
@@ -48,12 +48,46 @@ describe('panelBodyShrink', () => {
 		expect(answerFooterDelta(view, { top: 100, bottom: 420 }, 40)).toBe(0);
 	});
 
-	it("leaves the panel alone once the start of an answer too long to fit has scrolled above the thread", () => {
+	it('leaves the panel alone once the start of an answer too long to fit has scrolled above the thread', () => {
 		expect(panelBodyShrink(view, { top: 50, bottom: 420 }, 40, 210, 128)).toBe(0);
 	});
 
-	it("gives back what an answer whose start scrolled just above the thread needs to fit whole", () => {
+	it('gives back what an answer whose start scrolled just above the thread needs to fit whole', () => {
 		// 300px of answer in 260px of room: 40px from the body, then answerFooterDelta brings the start back.
 		expect(panelBodyShrink(view, { top: 80, bottom: 380 }, 40, 210, 128)).toBe(40);
+	});
+});
+
+describe('panelFit', () => {
+	const floors = { clearance: 40, minBody: 128, tightMinBody: 72 };
+
+	it('keeps the fade clearance and the usual floor when the answer fits within them', () => {
+		expect(panelFit(view, { top: 100, bottom: 420 }, 210, floors)).toEqual({
+			shrink: 60,
+			clearance: 40
+		});
+	});
+
+	it('drops the fade clearance and goes below the usual floor when the room above the thread is short', () => {
+		// The incident banner's 44px leave the footer 112px short with the fade, 72px without: past the
+		// usual floor (82px to give), within the tight one (138px).
+		expect(panelFit(view, { top: 100, bottom: 472 }, 210, floors)).toEqual({
+			shrink: 72,
+			clearance: 0
+		});
+	});
+
+	it('never shrinks the body below the tight floor', () => {
+		expect(panelFit(view, { top: 100, bottom: 900 }, 210, floors)).toEqual({
+			shrink: 138,
+			clearance: 0
+		});
+	});
+
+	it('gives nothing back when the start and the footer already fit', () => {
+		expect(panelFit(view, { top: 110, bottom: 300 }, 210, floors)).toEqual({
+			shrink: 0,
+			clearance: 40
+		});
 	});
 });

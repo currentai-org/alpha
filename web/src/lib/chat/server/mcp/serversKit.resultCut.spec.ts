@@ -1,5 +1,7 @@
 // A tool result longer than the cap reaches the model with a line saying it was cut and by how much,
 // inside the fence, so the model does not answer from the head as if it had read the whole result.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/chat/server/logger", () => ({
@@ -31,6 +33,13 @@ describe("fenceResult", () => {
 
 	it("a result under the cap reaches the model unchanged, with no cut line", () => {
 		const text = "exit code 0 (12 ms)\nstdout:\nhello";
+		expect(inside(fenceResult("sandbox", "run_code", text))).toBe(text);
+	});
+
+	it("the largest reply of a sandbox run is under the cap, so it is not cut a second time", () => {
+		const sandbox = readFileSync(resolve(process.cwd(), "../sandbox/api/sandbox_mcp.py"), "utf8");
+		const largest = Number(sandbox.match(/^REPLY_MAX_CHARS = (\d+)$/m)![1]);
+		const text = "x".repeat(largest);
 		expect(inside(fenceResult("sandbox", "run_code", text))).toBe(text);
 	});
 

@@ -195,10 +195,18 @@ Out of the box no classifier screens a turn: the boot log says `SELF-HOST, NO SC
 reaches the model unscreened. You own screening. Two classifiers screen every turn once named:
 
 - **Qwen3Guard and Shieldstral on this machine.** Qwen3Guard-Gen-0.6B answers most rules in one call,
-  and Mistral's Shieldstral-1.0-3B (both Apache-2.0) answers the four it cannot, on CPU: the `safety`
+  and Mistral's Shieldstral-1.0-3B (both Apache-2.0) answers the eight it cannot, on CPU: the `safety`
   and `qwen3guard` profiles, which `setup.sh` turns on together. They need 4 CPUs and 6 GB; under 8 GB
-  `setup.sh` gives Shieldstral two slots (`SHIELDSTRAL_SLOTS=2`), and in CI that box screened each turn
-  in 3 to 20 s. On 2 CPUs checks miss their deadline and turns go on unscreened.
+  `setup.sh` gives Shieldstral two slots (`SHIELDSTRAL_SLOTS=2`). An EPYC 7763 box of that size screens
+  everyday prose in 4 to 18 s for one line and 17 to 19 s for 250 characters. The screen holds a message for
+  at most 25 s. That box needs 33 s for 500 characters, so those are stopped, and 20 to 31 s for the first
+  message after a start, so that one sometimes is. 4 CPUs with no GPU fit short messages only, under about 500 characters even on a fast
+  CPU; to rely on the screen in production, use more CPUs or a GPU, and with a GPU set
+  `SAFETY_SCREEN_MAX_WAIT_S=100` in `.env` so a long paste can finish
+  (`../selfhost/README.md`, "Long messages and long chats"). On 2 CPUs
+  checks miss their deadline and turns go on unscreened.
+  Each such turn writes a `SCREEN TIMED OUT` line to the web log; `SAFETY_SCREEN_ON_TIMEOUT=decline` in
+  `.env` refuses it instead (unset, it is answered).
   Each classifier keeps up to 256 MiB of past prompts, so a long chat is not read again from the start;
   on a bigger box, raise it with `GUARD_PROMPT_CACHE_MIB` in `.env`.
   `../selfhost/README.md`, "A safety screen", says which rules fail closed when it runs out of time. By
@@ -216,7 +224,7 @@ The server deletes expired guest data itself, once a day, with no cron: `../self
 ("Expired guest data") says what goes and how to confirm a run with `docker compose logs web`.
 
 The image is `ghcr.io/currentai-org/alpha`, for linux/amd64 and linux/arm64. `compose.yaml` pins a
-release tag (`0.3.0-preview.47`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
+release tag (`0.3.0-preview.51`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
 release, `main` and `sha-<commit>` when a maintainer runs the workflow by hand on main. There is no
 `latest`. Pre-release tags (`X.Y.Z-preview.N`, `-rc.N`) publish only their own tag, never `X.Y` or `stable`.
 Releases are semver tags (`vX.Y.Z` in git, `X.Y.Z` on the image), never date tags. `main` is the
@@ -437,11 +445,11 @@ attestation. Check both before you run a new tag:
 <!-- x-release-please-start-version -->
 
 ```sh
-cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.47 \
+cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.51 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/image.yml@refs/tags/v0.3.0-preview.47
+  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/image.yml@refs/tags/v0.3.0-preview.51
 
-gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.47 --repo currentai-org/alpha
+gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.51 --repo currentai-org/alpha
 ```
 
 The first command passes only if the signature came from that workflow in this repository, run for a
@@ -449,7 +457,7 @@ version tag or for main. The second checks the provenance: which commit and whic
 the image. Each platform image also carries an SPDX SBOM:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.47 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.51 --format '{{ json .SBOM }}'
 ```
 
 <!-- x-release-please-end -->
@@ -466,9 +474,9 @@ Check a download before you unpack it:
 <!-- x-release-please-start-version -->
 
 ```sh
-gh release download v0.3.0-preview.47 --repo currentai-org/alpha
+gh release download v0.3.0-preview.51 --repo currentai-org/alpha
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/github-release.yml@refs/tags/v0.3.0-preview.47 \
+  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/github-release.yml@refs/tags/v0.3.0-preview.51 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum -c SHA256SUMS
 ```

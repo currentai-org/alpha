@@ -12,7 +12,7 @@ import { startChattingPastWelcome } from './helpers/welcome';
 // call. Its 3115 arrives in two tokens, as "31" then "15".
 test(
 	'a crisis answer naming a recalled helpline number shows findahelpline.com in its place and keeps 112',
-	{ tag: ['@preview-only', '@stub-screen'] },
+	{ tag: ['@preview-only', '@stub-screen', '@needs-screen'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });

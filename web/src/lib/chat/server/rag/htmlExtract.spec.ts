@@ -68,4 +68,9 @@ describe("extractTextFromHtml", () => {
 	it("decodes an entity inside the title", () => {
 		expect(extractTextFromHtml("<title>Q&amp;A &#8211; part 2</title><p>x</p>").title).toBe("Q&A – part 2");
 	});
+
+	it("reads the title and text of a page nested 50,000 tags deep", () => {
+		const deep = (inner: string) => "<div>".repeat(50_000) + inner + "</div>".repeat(50_000);
+		expect(extractTextFromHtml(deep("<title>Deep</title><p>words</p>"))).toEqual({ title: "Deep", text: "Deep words" });
+	});
 });

@@ -9,13 +9,11 @@ import { warmupContext } from './helpers/warmup';
 // Apertus answers Hausa in English under the generic "reply in the user's language" rule.
 // With `low-resource-per-model` on, Clef reads the message, offered
 // Hausa, and the turn names Hausa to the model; the turn records it and XRAY's Step by step says so.
-// The question is the ticket's own probe, word for word: the Clef read for it is a bundled recording
-// (endpoints/openai/cassettes/c996441a…json), so a PR run replays Clef's real answer rather than
-// missing. Change the question and the recording no longer matches; the read then fails, is logged
-// as an error, and the flag-on test goes red here rather than passing on a fallback.
+// The question is the ticket's own probe, word for word. A Clef read that fails is logged as an
+// error, and the flag-on test goes red here rather than passing on a fallback.
 //
-// What this does not show: that Apertus then writes Hausa. PR runs answer from recordings or a mock,
-// so the answer's language is measured by the live A/B on the ticket.
+// What this does not show: that Apertus then writes Hausa. A PR run's answer can come from a mock,
+// so the answer's language is measured by a live A/B.
 const APERTUS = 'swiss-ai/apertus-v1.5-70b';
 const QUESTION = 'Menene babban birnin Japan?';
 const STEP = 'Asked for an answer in Hausa';
@@ -60,12 +58,12 @@ for (const on of [true, false]) {
 			expect(
 				answer?.routerMetadata?.answerLanguage,
 				on
-					? 'the turn did not record Hausa as the language asked for: Clef was not asked, missed its recording, or read something else (search the run logs for "[clef] language read failed")'
+					? 'the turn did not record Hausa as the language asked for: Clef was not asked, its read failed, or it read something else (search the run logs for "[clef] language read failed")'
 					: 'the flag is off and the turn still named a language'
 			).toBe(on ? 'hau' : undefined);
 
-			// Through the composer's X-ray pill, which opens on the latest answer. A PR run answers with
-			// the replay harness's mock, which reports no served model, so the answer's own "How this
+			// Through the composer's X-ray pill, which opens on the latest answer. A PR run's answer can
+			// come from a mock, which reports no served model, so the answer's own "How this
 			// answer was made" link (AnswerFooter, shown only when a model is named) is not there.
 			const pill = page.getByRole('button', { name: /^X-ray — see what happened/ });
 			if ((await pill.getAttribute('aria-expanded', { timeout: 15_000 })) !== 'true') {

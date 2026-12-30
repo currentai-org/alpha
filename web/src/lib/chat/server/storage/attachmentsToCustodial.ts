@@ -7,11 +7,14 @@ import { sha256 } from "$lib/chat/utils/sha256";
 import { uploadFile } from "$lib/chat/server/files/uploadFile";
 import {
 	custodialStorageConfigured,
+	filesTableSeal,
 	hubRateLimitedError,
 	hubRateLimitedUrl,
 	storeChatAttachment,
 	StorageQuotaExceededError,
 	PASTES_DIRNAME,
+	type AttachmentOwnerRef,
+	type TableSeal,
 } from "$lib/chat/server/storage/custodialStorage";
 import type { FaultInjectionName } from "$lib/chat/server/textGeneration/faultInjection";
 import {
@@ -34,7 +37,10 @@ import type { StorageLocation } from "$lib/chat/server/storage/locations/types";
 // bucket never holds a turn up: each write has BUCKET_WRITE_TIMEOUT_MS, and a write that times out or
 // fails (a throttled Hub token, any Hub error, a guest's full quota) puts that file in the
 // conversation's files table instead, which downloadFile.ts reads when the bucket has no copy. A
-// signed-in person's full quota refuses the turn instead.
+// signed-in person's full quota refuses the turn instead. While sealing is on, the table's copy is sealed
+// to the owner's key like the bucket's, and a file that can't be sealed is refused
+// (AttachmentNotSealedError). The key is in the bucket, so a bucket that can't be read, a throttled Hub token
+// included, refuses too, as does one that takes no writes when the owner has no key yet.
 // With the flag off (or no bucket on the deployment), attachments go to the files table.
 
 /** The last path segment of an attachment's name, or undefined when there is no usable one. */
@@ -145,6 +151,30 @@ function fallbackReason(e: unknown): string {
 	return e instanceof Error ? e.name : "unknown";
 }
 
+/** An attachment headed for the files table that could not be sealed, so it was not stored. */
+export class AttachmentNotSealedError extends Error {
+	override name = "AttachmentNotSealedError";
+}
+
+/** The seal for this conversation's files-table copies, or AttachmentNotSealedError. */
+async function tableSeal(conv: Conversation): Promise<TableSeal> {
+	const userId = conv.userId?.toString();
+	const owner: AttachmentOwnerRef | undefined = userId
+		? { userId }
+		: conv.sessionId
+			? { guestSessionId: conv.sessionId }
+			: undefined;
+	try {
+		return await withinDeadline(() => filesTableSeal(owner), BUCKET_WRITE_TIMEOUT_MS);
+	} catch (e) {
+		logger.error(
+			{ conversationId: conv._id.toString(), owner: userId ? "user" : "guest", reason: fallbackReason(e) },
+			"[custodial] attachment refused: its files table copy could not be sealed"
+		);
+		throw new AttachmentNotSealedError("the attachment could not be sealed", { cause: e });
+	}
+}
+
 /** Who the bucket keeps this conversation's attachments for, or undefined when they go to the table. */
 async function bucketOwner(conv: Conversation): Promise<{ userId: string } | { guestSessionId: string } | undefined> {
 	if (!custodialStorageConfigured()) return undefined;
@@ -189,8 +219,8 @@ export async function linkedAttachmentLocation(
  *
  * A write that fails or passes BUCKET_WRITE_TIMEOUT_MS sends that file to the files table, and every
  * file after it goes straight there, so one stalled bucket costs a turn one deadline, not one per file.
- * @throws StorageQuotaExceededError when a signed-in person's My files is full, and what the
- * files table throws.
+ * @throws StorageQuotaExceededError when a signed-in person's My files is full,
+ * AttachmentNotSealedError when a file headed for the table can't be sealed, and what the files table throws.
  */
 export async function storeChatAttachments(
 	conv: Conversation,
@@ -199,12 +229,16 @@ export async function storeChatAttachments(
 ): Promise<MessageFile[]> {
 	if (files.length === 0) return [];
 	const owner = await bucketOwner(conv);
-	if (!owner) return Promise.all(files.map(({ file }) => uploadFile(file, conv)));
+	if (!owner) {
+		const seal = await tableSeal(conv);
+		return Promise.all(files.map(({ file }) => uploadFile(file, conv, seal)));
+	}
 
 	const conversationId = conv._id.toString();
 	const started = Date.now();
 	const refs: MessageFile[] = [];
 	let bucketFailed: string | undefined;
+	let seal: TableSeal | undefined;
 	// A linked location that fails once is skipped for the rest of the turn, like the bucket below.
 	let linked = "userId" in owner ? opts.location : undefined;
 	let toLinked = 0;
@@ -261,7 +295,8 @@ export async function storeChatAttachments(
 				);
 			}
 		}
-		refs.push(await uploadFile(file, conv));
+		seal ??= await tableSeal(conv);
+		refs.push(await uploadFile(file, conv, seal));
 		toTable++;
 	}
 	logger.info(

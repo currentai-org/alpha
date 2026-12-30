@@ -1,7 +1,7 @@
 // The harness extras each model gets, in one table keyed by the model it is asked for.
 // One row per model, in place of a Set per measurement, a regex per workaround and a flag per
 // experiment, so a bug traces to one model's entry. A row lists only what differs from the plain
-// harness, so Mistral Large 3, the default, needs nothing beyond the one rule it was measured to be
+// harness, so Mistral Large 3 needs nothing beyond the one rule it was measured to be
 // hurt by.
 //
 // Lookup is exact: the wire id, lower-cased, with any `:provider` suffix stripped. No prefix, regex or

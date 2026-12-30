@@ -153,6 +153,8 @@ test(
 		// the click lands — sign-in completes, the page navigates, and the click times out on a button
 		// that is gone. Presence off while the page loads leaves that request pending; the button's own
 		// ceremony replaces it, and presence back on is what lets that one, and only that one, answer.
+		// It comes back on once the button's own options request is answered. Any earlier, the
+		// authenticator can answer the autofill in the moment before the button's ceremony replaces it.
 		await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: false });
 
 		// When the button's options request is answered before the autofill's, the autofill's
@@ -180,7 +182,14 @@ test(
 				setTimeout(firstAnswered, 10_000);
 				await firstHeld;
 			}
-			await route.fulfill({ response: await route.fetch() });
+			const response = await route.fetch();
+			if (n > 1) {
+				await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {
+					authenticatorId,
+					enabled: true
+				});
+			}
+			await route.fulfill({ response });
 			if (n === 1) firstAnswered();
 			else releaseFirst();
 		});
@@ -191,6 +200,8 @@ test(
 
 		// Through the rail's "Log in", as a person would: it carries this conversation as `next`. The
 		// click goes in while the autofill's options request is still held, before it is answered.
+		// What is in the composer when they leave is there again when they are back.
+		await composer.fill('and how is it proofed?');
 		await journeyStep(page, 'A1', 4, async () => {
 			await (await accountMenuItem(page, 'Log in', { timeout: 20_000 })).click();
 			const passkeyButton = page.getByRole('button', { name: /^Use a passkey/ });
@@ -209,7 +220,6 @@ test(
 					)
 				)
 			]);
-			await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: true });
 			await passkeyButton.click();
 
 			// automaticPresenceSimulation on a resident, user-verified virtual authenticator answers the
@@ -224,6 +234,10 @@ test(
 				timeout: 15_000
 			});
 		});
+		await expect(
+			composer,
+			'the question being typed was lost by signing in with a passkey'
+		).toHaveValue('and how is it proofed?', { timeout: 15_000 });
 		await page.unrouteAll({ behavior: 'ignoreErrors' });
 		expect(
 			optionsRequests,

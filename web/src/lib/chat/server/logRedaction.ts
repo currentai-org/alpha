@@ -11,8 +11,8 @@
 // into `stack`). Field names like `q` and `reasoning` can carry question text and model output too.
 //
 // Same convention as sandbox/api/logsink.py: content becomes `<redacted:N>`, so a line still
-// says that something was there and how big it was, and `user` becomes `u_` plus a short hash, which
-// keeps "how many lines for this user" answerable without the name.
+// says that something was there and how big it was, and `user` or a `userId` becomes `u_` plus a short
+// hash, which keeps "how many lines for this user" answerable without the name.
 import { createHash } from "node:crypto";
 import pino from "pino";
 
@@ -59,6 +59,10 @@ const IDENTITY_FIELDS: ReadonlySet<string> = new Set(["ip", "email"]);
  *  count named `token` still reads. */
 const SECRET_KEY = /(?:token|secret|password|passwd|api[_-]?key|authorization|cookie)$|^otp$/i;
 
+/** A field that names an account (`userId`, `ownerUserId`, `user_id`). It gets the same `u_` hash as `user`, at any
+ *  depth. The id can be an ObjectId, so it is hashed as its string. */
+const ACCOUNT_KEY = /^(?:userId|user_id|\w+UserId|\w+_user_id)$/;
+
 function redactedMarker(value: unknown): string {
 	if (typeof value === "string" || Array.isArray(value)) return `<redacted:${value.length}>`;
 	try {
@@ -96,6 +100,10 @@ function redactField(k: string, v: unknown, depth: number): unknown {
 	if (IDENTITY_FIELDS.has(k)) return "<redacted>";
 	if (SECRET_KEY.test(k) && typeof v !== "number" && typeof v !== "boolean") return "<redacted>";
 	if (k === "user" && typeof v === "string" && !v.startsWith("u_")) return hashUser(v);
+	if (ACCOUNT_KEY.test(k) && !Array.isArray(v) && !isPlainObject(v)) {
+		const id = String(v);
+		return id.startsWith("u_") ? id : hashUser(id);
+	}
 	if (typeof v === "string") return URL_KEY.test(k) ? stripUrlQuery(v) : v;
 	// A top-level `err` or `error` reaches the serializer below; an Error anywhere else would be
 	// written with its enumerable fields, which for a drizzle error are the bound values.

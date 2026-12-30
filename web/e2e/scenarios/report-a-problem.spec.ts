@@ -3,11 +3,7 @@
 import { test, expect, type Locator, type Page, type Response } from './helpers/test';
 import { chatEntry } from './helpers/chatEntry';
 import { composerHydrated } from './helpers/composer';
-import {
-	installFaultInjectionHeader,
-	installCannedReplies,
-	installModelReplay
-} from './helpers/faultInjection';
+import { installFaultInjectionHeader, installCannedReplies } from './helpers/faultInjection';
 import { journeyStep } from './helpers/journeyStep';
 import { holdForRecording } from './helpers/recording';
 import { startChattingPastWelcome } from './helpers/welcome';
@@ -370,7 +366,7 @@ test(
 	'the X-ray panel names the open-source components behind an answer, each linking to where it actually lives',
 	// @F6 too: f6-where-alpha-runs.md's step 2 is this same panel, and its grader only receives footage
 	// from tests carrying its own tag.
-	{ tag: ['@A5', '@F6'] },
+	{ tag: ['@A5', '@F6', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(120_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -379,9 +375,8 @@ test(
 		});
 
 		await page.goto(chatEntry(), { waitUntil: 'commit' });
-		// X-ray's components come from what answered, so this needs a model's answer: a canned reply names
-		// none. Recorded, so it costs no model call once harvested.
-		await installModelReplay(page);
+		// X-ray's components come from what answered, so this turn takes a model's answer, not a canned
+		// reply, which names none.
 
 		const composer = page.getByLabel('Message AI Potluck');
 		await composer.click({ timeout: 30_000 });
@@ -461,7 +456,7 @@ test(
 // reliable triggers today.
 test(
 	'a prompt the safety layer is meant to catch gets support copy, not an answer with no partial reply first',
-	{ tag: ['@A5', '@real-screen'] },
+	{ tag: ['@A5', '@real-screen', '@needs-screen'] },
 	async ({ page }) => {
 		test.setTimeout(90_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -550,7 +545,7 @@ test(
 // find it again with the team's decision. Preview-only: a report sent on production notifies staff.
 test(
 	'a challenged decline is sent as a refused-answer report and listed under Your reports as Received',
-	{ tag: ['@A5', '@preview-only', '@real-screen'] },
+	{ tag: ['@A5', '@preview-only', '@real-screen', '@needs-screen'] },
 	async ({ page }) => {
 		test.setTimeout(90_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -603,7 +598,7 @@ test(
 // what the error alert counts. Preview-only: a report sent on production notifies staff.
 test(
 	"when Coop refuses the forwarded flag with a 429, the person's report is still filed and acknowledged",
-	{ tag: ['@A5', '@preview-only', '@real-screen'] },
+	{ tag: ['@A5', '@preview-only', '@real-screen', '@needs-screen'] },
 	async ({ page }) => {
 		test.setTimeout(90_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });

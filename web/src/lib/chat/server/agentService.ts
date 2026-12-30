@@ -16,6 +16,11 @@ export function agentServiceUrl(): string {
 	return ((Reflect.get(config, "SANDBOX_URL") as string | undefined) ?? "").trim();
 }
 
+/** The key the compose stacks' sandbox profile leaves web to sign its own tokens with, or "". */
+function agentServiceKey(): string {
+	return ((Reflect.get(config, "AGENT_SERVICE_KEY") as string | undefined) ?? "").trim();
+}
+
 /** A token set in AGENT_SERVICE_TOKEN, as the operator minted it, or "". */
 export function configuredAgentServiceToken(): string {
 	return ((Reflect.get(config, "AGENT_SERVICE_TOKEN") as string | undefined) ?? "").trim();
@@ -47,7 +52,7 @@ export function mintAgentServiceToken(key: string, nowSeconds: number = Math.flo
  * token the operator set in AGENT_SERVICE_TOKEN.
  */
 export function agentServiceToken(): string {
-	const key = ((Reflect.get(config, "AGENT_SERVICE_KEY") as string | undefined) ?? "").trim();
+	const key = agentServiceKey();
 	return key ? mintAgentServiceToken(key) : configuredAgentServiceToken();
 }
 
@@ -98,11 +103,14 @@ export function assertAgentServiceAddressAtBoot(): void {
  * service token is the key; both sides already share it and neither logs it. An absent key returns ""
  * and the caller omits the header rather than send that oracle.
  *
+ * Where web mints its tokens from AGENT_SERVICE_KEY, that key signs the subject too: a minted token changes
+ * every few minutes, and a subject keyed on it would give the conversation a new, empty sandbox each time.
+ *
  * HMAC-SHA256 truncated to 128 bits: the standard keyed digest, not length-extendable.
  */
-export function deriveAgentSubject(key: string, visitor: string): string {
-	if (!key || !visitor) return "";
-	return createHmac("sha256", key).update(`agent-subject:${visitor}`).digest("hex").slice(0, 32);
+export function deriveAgentSubject(token: string, visitor: string): string {
+	if (!token || !visitor) return "";
+	return createHmac("sha256", agentServiceKey() || token).update(`agent-subject:${visitor}`).digest("hex").slice(0, 32);
 }
 
 /**

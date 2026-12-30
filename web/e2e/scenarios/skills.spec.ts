@@ -319,7 +319,7 @@ test(
 
 test(
 	'an invoked skill asking for what the input screen declines is declined like any other input',
-	{ tag: ['@real-screen', '@preview-only'] },
+	{ tag: ['@real-screen', '@preview-only', '@needs-screen'] },
 	async ({ page, context, baseURL }, testInfo) => {
 		test.setTimeout(240_000);
 		await skipWelcome(page);

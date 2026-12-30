@@ -35,6 +35,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/api/__tests__/conversations-message.spec.ts',
 	'src/lib/chat/server/api/__tests__/misc.spec.ts',
 	'src/lib/chat/server/db/__tests__/cleanup.spec.ts',
+	// each owner's recorded public keys, in the real table and under the real lock.
+	'src/lib/chat/server/db/__tests__/publicKeyRecords.spec.ts',
 	// memory notes are scoped to their owner on real SQL, and import never doubles a note.
 	'src/lib/chat/server/db/__tests__/memoryNotes.spec.ts',
 	// skills are scoped to their owner on real SQL, and a re-upload replaces the files.
@@ -88,16 +90,23 @@ const STATEFUL_SERVER_SPECS = [
 	'src/routes/chat/api/v2/keys/history/history-key.stateful.spec.ts',
 	// the second-opinion panel skips a seat marked busy under the request's scope, on real alert_state.
 	'src/routes/chat/api/second-opinion/busySeats.stateful.spec.ts',
-	'src/lib/chat/server/endpoints/openai/replayStore.spec.ts',
 	'src/lib/chat/server/betterAuth.accountMerge.spec.ts',
+	// the tokens a provider returns are never readable in the account table, on real rows.
+	'src/lib/chat/server/betterAuth.storedTokens.spec.ts',
 	'src/lib/chat/server/betterAuth.rateLimitStorage.spec.ts',
 	'src/lib/chat/server/betterAuth.selfInvite.spec.ts',
+	// removing a member cancels their other pending invitations to that workspace.
+	'src/lib/chat/server/betterAuth.removedMemberInvites.spec.ts',
 	// an invitation names admin or member, through the plugin and the app's own hook.
 	'src/lib/chat/server/betterAuth.inviteRole.spec.ts',
 	// the mail a real invite sends, through the plugin and the app's own hook.
 	'src/lib/chat/server/betterAuth.invitationMail.spec.ts',
 	// a member's role can be set to admin or member only, through the plugin and the app's own hook.
 	'src/lib/chat/server/betterAuth.memberRole.spec.ts',
+	// one person has at most one membership in a workspace, so Remove ends their access.
+	'src/lib/chat/server/betterAuth.oneMembership.spec.ts',
+	// migration 0063 on a database of its own that already holds duplicate memberships.
+	'src/lib/chat/server/db/__tests__/oneMembershipMigration.spec.ts',
 	'src/lib/chat/server/__tests__/generations.spec.ts',
 	// a probe or turn marks a model down and Auto routes around it, against real alert_state.
 	'src/lib/chat/server/__tests__/autoSkipsDownModel.spec.ts',

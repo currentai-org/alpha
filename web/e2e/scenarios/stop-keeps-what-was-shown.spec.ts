@@ -18,7 +18,7 @@ import { holdAnswerForStop } from './helpers/faultInjection';
 //
 // An answer arrives in screened chunks of about 150 characters on preview, so 200 characters on
 // screen means the stop lands mid-answer with more still to come. The prompt asks for far more than
-// that. a PR run's replayed answer arrives whole at once, so there the turn is held after
+// that. A PR run's answer can arrive whole at once, so there the turn is held after
 // its first sentence instead (holdAnswerForStop), and any text on screen is mid-answer. A held turn
 // leaves nothing in the frame buffer, so the next-frame read bites on a live answer only.
 const PROMPT =

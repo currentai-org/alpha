@@ -450,7 +450,7 @@ describe("routeEndpoints — failure modes", () => {
 	});
 
 	it("logs a SAFE classified reason on a persistent non-2xx — never the raw body (§7)", async () => {
-		fetchMock.mockResolvedValue(errorReply("SECRET-PROMPT-ECHO: model is currently loading", 503));
+		fetchMock.mockImplementation(async () => errorReply("SECRET-PROMPT-ECHO: model is currently loading", 503));
 		await routeEndpoints("q", catalog);
 		const logged = h.loggerInfo.mock.calls.find(
 			(c) => c[1] === "[rag] SyftHub router decision"
@@ -461,7 +461,7 @@ describe("routeEndpoints — failure modes", () => {
 	});
 
 	it("classifies a response_format rejection so the CSCS hypothesis is confirmable from logs", async () => {
-		fetchMock.mockResolvedValue(errorReply("invalid request: response_format not supported", 400));
+		fetchMock.mockImplementation(async () => errorReply("invalid request: response_format not supported", 400));
 		await routeEndpoints("q", catalog);
 		expect(h.loggerInfo).toHaveBeenCalledWith(
 			expect.objectContaining({ reason: "response-format-rejected" }),

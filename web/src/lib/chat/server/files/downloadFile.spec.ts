@@ -15,6 +15,8 @@ vi.mock("$lib/chat/server/db/files", () => ({ getFileByFilename }));
 vi.mock("$lib/chat/server/storage/custodialStorage", () => ({
 	readCustodialAttachment,
 	readGuestAttachment,
+	// Sealed rows are storage/filesTableSealing.spec.ts's, through the real store.
+	openFilesTableRow: async (_owners: unknown, _sha: string, data: Uint8Array) => data,
 	custodialStorageConfigured: () => configured.value,
 	hubRateLimitedError: (url: string) => new HubApiError(url, 429),
 	// The same predicate the store exports; restated because the store module needs a configured Hub to load.

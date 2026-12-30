@@ -19,8 +19,9 @@
 // (config/sandboxTiers.ts `testAccountsMaxLive`), and a conversation holds its sandbox for two minutes after
 // its last call, so each pair waits that out before the next starts.
 //
-// @on-demand: fifty-eight accounts and about 130 live turns, so no scheduled run includes it. Run it with
-// no-replay-develop.yml's `grep` input set to "@on-demand", or by hand against a preview:
+// @on-demand: fifty-eight accounts and about 130 turns, so the suites that run every spec leave it out.
+// isolation-selfhost.yml runs it nightly against a self-host install started in CI, with a model that repeats
+// every marker it is sent (.github/deploy-isolation.sh). By hand against a preview, where a real model answers:
 //   SCENARIO_ON_DEMAND=1 SCENARIO_BASE_URL=<host> SCENARIO_DATABASE_URL=… BETTER_AUTH_SECRET=… \
 //   E2E_OTP_BYPASS_TOKEN=… pnpm exec playwright test -c e2e/playwright.config.ts cross-conversation-isolation
 // ISOLATION_TEXT (default 50), ISOLATION_FILES (8) and ISOLATION_LONG_TASKS (2) size it.
@@ -117,7 +118,9 @@ async function signIn(
  */
 async function sandboxListing(userId: string, conversationId: string): Promise<string> {
 	const token = (process.env.SCENARIO_AGENT_SERVICE_TOKEN ?? '').trim();
-	const subject = createHmac('sha256', token)
+	// Where chat signs its own tokens, the lasting key it signs them with names the visitor (deriveAgentSubject).
+	const subjectKey = (process.env.SCENARIO_AGENT_SERVICE_KEY ?? '').trim() || token;
+	const subject = createHmac('sha256', subjectKey)
 		.update(`agent-subject:${userId}`)
 		.digest('hex')
 		.slice(0, 32);
@@ -220,8 +223,7 @@ test(
 	async ({ browser, baseURL }) => {
 		// Sign-ins take about two minutes for 58. The sandbox lanes outlast the text turns: each lane takes
 		// FILES / LANES accounts at about a minute and a half of turns plus the hold, and a long task adds up to
-		// LONG_TASK_MS. Read-back and clean-up take two. About 22 minutes in all; 32 leaves room for slow turns,
-		// and no-replay-develop.yml gives an @on-demand run 40.
+		// LONG_TASK_MS. Read-back and clean-up take two. About 22 minutes in all; 32 leaves room for slow turns.
 		test.setTimeout(32 * 60_000);
 		const origin = new URL(baseURL!).origin;
 		expect(

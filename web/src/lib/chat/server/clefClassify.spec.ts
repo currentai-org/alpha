@@ -6,15 +6,11 @@ import {
 	__resetClefReadsForTest,
 	classifyWithClef,
 	clefLanguageOf,
-	clefFetch,
 	takeClefRead,
 } from "./clefClassify";
-import { lookup, record } from "./endpoints/openai/replayStore";
 import { clefRoutingEnabled } from "./clefRoutingGate";
 import { __resetFlagsForTest } from "./flags";
 import { logger } from "./logger";
-
-vi.mock("./endpoints/openai/replayStore", () => ({ lookup: vi.fn(), record: vi.fn(async () => {}) }));
 
 const cfg = { url: "https://router.example/v1/cloudflare", apiKey: "k", model: "clef" };
 // Recorded from the router (see routing/clef.spec.ts).
@@ -86,76 +82,6 @@ describe("clef-routing fails closed", () => {
 
 	it("is off while no flag snapshot exists, so no draft leaves the device", () => {
 		expect(clefRoutingEnabled()).toBe(false);
-	});
-});
-
-// A scenario run's draft reads go through the model replay store, so CI's reads stop spending
-// the Clef quota real visitors share. The key is the whole request, so a changed question set or a
-// different model misses and goes live, the same contract as a model answer.
-describe("clefFetch: Clef reads replay in scenario runs", () => {
-	const ok = { success: true, result: { model: "clef", answers: ANSWERS }, errors: [] };
-
-	beforeEach(() => {
-		vi.mocked(lookup).mockReset();
-		vi.mocked(record).mockClear();
-	});
-
-	it("is the live fetch, untouched, when the request asked for no replay", () => {
-		const live = reply(200, ok) as unknown as typeof fetch;
-		expect(clefFetch(null, live)).toBe(live);
-	});
-
-	it("fails a none-mode miss as a ClefError and makes no live call", async () => {
-		vi.mocked(lookup).mockResolvedValue(null);
-		const live = reply(200, ok);
-		const err = await classifyWithClef("hello there friend", cfg, clefFetch("none", live as typeof fetch)).catch((e) => e);
-		expect(err).toBeInstanceOf(ClefError);
-		expect(live).not.toHaveBeenCalled();
-	});
-
-	it("answers from a stored recording with no live call", async () => {
-		vi.mocked(lookup).mockResolvedValue({
-			scope: "develop",
-			cassette: {
-				requestHash: "h",
-				path: "/v1/cloudflare/clef",
-				host: "router.example",
-				status: 200,
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify(ok),
-				recordedAt: "2026-10-14T00:00:00.000Z",
-			},
-		});
-		const live = reply(200, ok);
-		const v = await classifyWithClef("Com puc renovar el DNI a València?", cfg, clefFetch("new_episodes", live as typeof fetch));
-		expect(v).toMatchObject({ model: "clef", language: { value: "cat" } });
-		expect(live).not.toHaveBeenCalled();
-	});
-
-	it("calls Clef live on a new_episodes miss and records the answer", async () => {
-		vi.mocked(lookup).mockResolvedValue(null);
-		const live = reply(200, ok);
-		const v = await classifyWithClef("hello there friend", cfg, clefFetch("new_episodes", live as typeof fetch));
-		expect(v.model).toBe("clef");
-		expect(live).toHaveBeenCalledTimes(1);
-		await vi.waitFor(() => expect(record).toHaveBeenCalledTimes(1));
-		expect(vi.mocked(record).mock.calls[0][0]).toMatchObject({ path: "/v1/cloudflare/clef", host: "router.example", status: 200 });
-	});
-
-	// A refusal is kept for ten minutes, so reruns stop spending a quota that is already gone,
-	// and it expires on its own so the read goes live again once Clef answers.
-	it("records a refused read with a ten-minute expiry, so reruns replay the 429 instead of retrying it", async () => {
-		vi.mocked(lookup).mockResolvedValue(null);
-		const live = reply(429, { success: false, result: {}, errors: [{ message: "used up your daily free allocation" }] });
-		const before = Date.now();
-		const err = await classifyWithClef("hello there friend", cfg, clefFetch("new_episodes", live as typeof fetch)).catch((e) => e);
-		expect(err).toBeInstanceOf(ClefError);
-		await vi.waitFor(() => expect(record).toHaveBeenCalledTimes(1));
-		const doc = vi.mocked(record).mock.calls[0][0];
-		expect(doc).toMatchObject({ path: "/v1/cloudflare/clef", status: 429 });
-		const ttl = Date.parse(doc.refusedUntil ?? "") - before;
-		expect(ttl).toBeGreaterThanOrEqual(10 * 60 * 1000 - 1000);
-		expect(ttl).toBeLessThanOrEqual(10 * 60 * 1000 + 1000);
 	});
 });
 

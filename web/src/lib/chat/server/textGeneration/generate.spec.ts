@@ -1052,25 +1052,6 @@ describe("generate — the native calculate tool", () => {
 		const updates = await collect(ctx);
 		expect(updates.some((u) => u.type === MessageUpdateType.AttachmentNotice)).toBe(false);
 	});
-
-	it("asks the endpoint to replay model calls only on a model_replay turn, in the mode the fault names", async () => {
-		const seen: Array<Record<string, unknown>> = [];
-		const endpoint = async (params: Record<string, unknown>) => {
-			seen.push(params);
-			return (async function* () {
-				yield { token: specialToken(), generated_text: "hi" } as TokenChunk;
-			})();
-		};
-		const asFixture = endpoint as unknown as ReturnType<typeof endpointYielding>;
-		await collect(testCtx({ endpoint: asFixture }));
-		await collect({ ...testCtx({ endpoint: asFixture }), faultInjection: "canned_reply" as const });
-		await collect({ ...testCtx({ endpoint: asFixture }), faultInjection: "model_replay" as const });
-		await collect({ ...testCtx({ endpoint: asFixture }), faultInjection: "model_replay_none" as const });
-		expect(seen[0]).not.toHaveProperty("replayModelCalls");
-		expect(seen[1]).not.toHaveProperty("replayModelCalls");
-		expect(seen[2].replayModelCalls).toBe("new_episodes");
-		expect(seen[3].replayModelCalls).toBe("none");
-	});
 });
 
 describe("generate fault simulations", () => {

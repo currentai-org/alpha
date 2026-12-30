@@ -18,7 +18,7 @@ export function temporaryFromUrl(url: { searchParams: Pick<URLSearchParams, "get
  * tab; one that never arrives is caught by the daily sweep.
  */
 export function deleteTemporaryChat(id: string): void {
-	void fetch(`${base}/api/v2/conversations/${id}`, { method: "DELETE", keepalive: true }).catch(() => {
+	void fetch(`${base}/api/v2/conversations/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true }).catch(() => {
 		// The daily sweep removes it within two days of its last turn.
 	});
 }

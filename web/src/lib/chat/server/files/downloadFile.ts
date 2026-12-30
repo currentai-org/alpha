@@ -12,9 +12,11 @@ import { logger } from "$lib/chat/server/logger";
 import {
 	custodialStorageConfigured,
 	hubRateLimitedError,
+	openFilesTableRow,
 	readCustodialAttachment,
 	readGuestAttachment,
 	transientHubError,
+	type AttachmentOwnerRef,
 } from "$lib/chat/server/storage/custodialStorage";
 import { attachmentPath } from "$lib/chat/server/storage/attachmentsToCustodial";
 import { CLIPBOARD_MIME } from "$lib/chat/constants/mime";
@@ -149,10 +151,28 @@ export async function downloadFile(
 		error(403, "You don't have access to this file.");
 	}
 
+	const owners: AttachmentOwnerRef[] = [
+		...(owner.ownerId ? [{ userId: owner.ownerId }] : []),
+		...(owner.guestSessionId ? [{ guestSessionId: owner.guestSessionId }] : []),
+	];
+	const open = () => openFilesTableRow(owners, sha256Hex, file.data, owner.keys);
+	let data: Uint8Array;
+	try {
+		// The row is in Postgres and its key is in the bucket, so a throttled key read gets the same one retry.
+		data = await open().catch(async (e) => {
+			if (!transientHubError(e)) throw e;
+			await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
+			return open();
+		});
+	} catch (e) {
+		logger.warn({ convId: convId.toString(), err: errorName(e) }, "[files] files table copy could not be opened");
+		throw new AttachmentReadError("The stored copy could not be opened", { cause: e });
+	}
+
 	return {
 		type: "base64",
 		name: file.filename,
-		value: Buffer.from(file.data).toString("base64"),
+		value: Buffer.from(data).toString("base64"),
 		mime: file.mime ?? "application/octet-stream",
 	};
 }

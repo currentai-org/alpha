@@ -251,7 +251,7 @@ test(
 		).toBe(false);
 
 		// The newest route wins, so from here every send carries the rotation fault instead of the
-		// canned reply; the scenario fixture's model replay still answers the turn.
+		// canned reply, so the model answers the turn.
 		await installFaultInjectionHeader(page, 'history_mac_key_rotated');
 		await page.reload({ waitUntil: 'load' });
 		await composerHydrated(page);

@@ -39,7 +39,7 @@ function passWelcome(page: Page) {
 
 test(
 	'flag on: an unsafe answer ends its own conversation, reload included, and a safe one or another conversation keeps the composer',
-	{ tag: ['@real-screen'] },
+	{ tag: ['@real-screen', '@needs-screen'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(240_000);
 		await setFlagOverrides(context, baseURL!, { 'mila-sp-output-guard': true });

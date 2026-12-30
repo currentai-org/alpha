@@ -227,7 +227,12 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(`Remember the code word ${canary} and say something long`);
 		await sendOpensConversation(page);
-		await expect(turnDone(answers(page).last())).toBeVisible({ timeout: 120_000 });
+		// The key is this spec's own, so the page can't open the stored answer: a turn that ends before the
+		// page has drawn it shows as locked, with no Retry.
+		const last = answers(page).last();
+		await expect(turnDone(last).or(last.getByText('This message is locked')).first()).toBeVisible({
+			timeout: 120_000
+		});
 		const id = conversationIdOf(page);
 		expect(generationId, 'the turn posted no generation id').toBeTruthy();
 		const stopUrl = chatPath(`/conversation/${id}/stop-generating`);
@@ -297,7 +302,7 @@ test(
 
 test(
 	'a second-opinion result is stored sealed',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		expect(
 			DATABASE_URL,

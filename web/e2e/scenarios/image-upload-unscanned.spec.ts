@@ -94,7 +94,7 @@ test(
 // harmless picture with an everyday question must be answered, not declined.
 test(
 	'a photo attached in chat is sent with the question and answered, never left out as unchecked or declined',
-	{ tag: ['@preview-only', '@real-screen', '@A3', '@A6'] },
+	{ tag: ['@preview-only', '@real-screen', '@A3', '@A6', '@needs-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });

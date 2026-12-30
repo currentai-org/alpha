@@ -314,7 +314,7 @@ async function createChat(page: Page, model: string | undefined): Promise<string
 // stops a spec making 99 that way.
 test(
 	'a guest with chats who signs into an account near the cap is refused the next new chat, told the count and how many to delete',
-	{ tag: ['@A1', '@preview-only'] },
+	{ tag: ['@A1', '@preview-only', '@needs-hosted'] },
 	async ({ page }) => {
 		test.setTimeout(180_000);
 		const databaseUrl = process.env.SCENARIO_DATABASE_URL;

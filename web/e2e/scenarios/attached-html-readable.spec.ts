@@ -12,7 +12,7 @@ import { startChattingPastWelcome } from './helpers/welcome';
 // so the answer can only list both if the page arrived raw.
 test(
 	'an attached web page reaches the model as its article: the nav codeword never appears in the answer',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@needs-model'] },
 	async ({ page }) => {
 		// One real turn, waited on for up to 120s, after up to 60s of setup.
 		test.setTimeout(240_000);
@@ -26,8 +26,7 @@ test(
 		const composer = page.getByLabel('Message AI Potluck');
 		await composer.click({ timeout: 30_000 });
 
-		// Fixed, not random: a PR run answers from a recording keyed on the request, so the page must be
-		// the same bytes every run (record it once with the `scenarios:record` label).
+		// Fixed, not random, so the page is the same bytes every run.
 		const tag = 'T7Q4';
 		const navWord = `ZK-NAV-${tag}`;
 		const bodyWord = `ZK-BODY-${tag}`;

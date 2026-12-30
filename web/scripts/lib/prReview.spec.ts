@@ -1,11 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { checkFindings, chunkFiles, chunkPrompt, foldVerdict, renderComment } from "./prReview.mjs";
+import { checkFindings, chunkFiles, chunkPrompt, foldVerdict, renderComment, systemFor } from "./prReview.mjs";
 
 const fd = (file: string, bytes: number) => ({ file, diff: "x".repeat(bytes) });
 const blocking = { severity: "blocking", file: "a.ts", summary: "s", failure_scenario: "f" };
 const advisory = { severity: "advisory", file: "a.ts", summary: "s", failure_scenario: "f" };
 
 describe("PR review gate", () => {
+	const PUBLIC_RULE = "names a\nprivate host";
+
+	it("tells the reviewer a public repository is public, and holds its text to the public rules", () => {
+		expect(systemFor({ visibility: "public" })).toContain("This repository is public and read by strangers.");
+		expect(systemFor({ visibility: "public" })).toContain(PUBLIC_RULE);
+	});
+
+	it.each(["private", "internal"])(
+		"tells the reviewer a %s repository is that, without the public rules",
+		(visibility) => {
+			const system = systemFor({ visibility });
+			expect(system).toContain(`GitHub reports this repository as ${visibility}`);
+			expect(system).not.toContain("is public");
+			expect(system).not.toContain(PUBLIC_RULE);
+		}
+	);
+
+	it("keeps the public rules in a private repository whose caller asks for them", () => {
+		const system = systemFor({ visibility: "private", publicRules: true });
+		expect(system).toContain("GitHub reports this repository as private");
+		expect(system).toContain(PUBLIC_RULE);
+	});
+
+	it.each([undefined, "", "unheard-of"])("keeps the public rules when GitHub's answer is %j", (visibility) => {
+		expect(systemFor({ visibility })).toContain(PUBLIC_RULE);
+	});
+
 	it("puts every file in exactly one chunk or names it as oversized, never dropping one", () => {
 		const input = [fd("a", 60), fd("b", 60), fd("big", 200), fd("c", 60), fd("d", 30)];
 		const { chunks, oversized } = chunkFiles(input, 100);

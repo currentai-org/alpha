@@ -220,7 +220,7 @@ test(
 
 test(
 	'the composer’s “still learning” panel offers each way to help as one tile, and the model tile takes a suggestion without leaving the chat',
-	{ tag: ['@contribute', '@preview-only'] },
+	{ tag: ['@contribute', '@preview-only', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(90_000);
 		// Auto's draft reading, which notices the language, runs only while Auto is choosing.

@@ -26,8 +26,8 @@ test(
 		await installFaultInjectionHeader(page, 'question_save_delayed');
 		await page.goto('/chat', { waitUntil: 'commit' });
 
-		// The same text every run, so a PR replays develop's recording of it: the read below is scoped
-		// to this run's new conversation id, which is what keeps it from matching another run's turn.
+		// The same text every run: the read below is scoped to this run's new conversation id, which is
+		// what keeps it from matching another run's turn.
 		const question = 'CUR-1893 reload check: what is the capital of Switzerland?';
 		const composer = page.getByLabel('Message AI Potluck');
 		await composer.click({ timeout: 30_000 });

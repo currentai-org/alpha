@@ -44,7 +44,7 @@
 					throw e;
 				}
 			);
-			const r = await fetch(`${base}/api/v2/conversations/${conversationId}/continue`, {
+			const r = await fetch(`${base}/api/v2/conversations/${encodeURIComponent(conversationId)}/continue`, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ leafId, ...release })

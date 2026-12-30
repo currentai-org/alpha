@@ -84,3 +84,52 @@ jobs:
           while IFS= read -r h; do echo "::$level title=migration breaks a rollback::$h"; done <<< "$hits"
           echo "Split it into an expand release and a later contract release, or label the pull request migration-contract if it is the contract step (.github/workflows/migrations.yml)."
           [ "$BLOCK" != true ]
+
+  # The committed snapshots in web/drizzle/meta/ must describe schema.ts exactly, or the next
+  # `db:generate` writes a migration nobody asked for. drizzle-kit generate compares schema.ts with the
+  # newest snapshot and writes nothing when they agree, so any change it makes under web/drizzle/ (the
+  # journal, a new snapshot, a new .sql file) means a snapshot and the schema disagree.
+  snapshot-drift:
+    name: migration snapshots match schema.ts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Did this change touch the schema or migrations
+        id: touched
+        run: |
+          if git diff --quiet "$BASE_SHA" HEAD -- web/drizzle web/src/lib/chat/server/db web/src/lib/chat/reportReasons.ts web/drizzle.config.ts web/scripts/drizzle-kit.sh .github/workflows/migrations.yml web/package.json pnpm-lock.yaml; then
+            echo "no schema or migration change"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.touched.outputs.run == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.touched.outputs.run == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - if: steps.touched.outputs.run == 'true'
+        name: Install
+        run: pnpm install --frozen-lockfile
+      - if: steps.touched.outputs.run == 'true'
+        name: drizzle-kit generate writes nothing
+        working-directory: web
+        run: |
+          drift=0
+          pnpm db:drift || drift=1
+          left=$(git status --porcelain -- drizzle/)
+          if [ "$drift" = 1 ] || [ -n "$left" ]; then
+            echo "$left"
+            echo "::error title=migration snapshot drift::drizzle-kit generate wrote files, so a snapshot in web/drizzle/meta/ does not match schema.ts. Run pnpm --dir web db:generate and commit what it writes."
+            exit 1
+          fi
+          echo "the newest snapshot matches schema.ts"

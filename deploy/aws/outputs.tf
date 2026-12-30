@@ -48,3 +48,13 @@ output "database" {
 output "files" {
   value = var.files
 }
+
+output "release_document" {
+  description = "The SSM document a CI release sends: alpha-web-release with an image by digest"
+  value       = aws_ssm_document.release.name
+}
+
+output "release_role_arn" {
+  description = "The role a CI release assumes with GitHub's OIDC token; empty without release_github_subject"
+  value       = one(aws_iam_role.release[*].arn)
+}

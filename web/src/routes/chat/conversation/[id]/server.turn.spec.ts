@@ -363,6 +363,11 @@ vi.mock("$lib/chat/server/storage/historyKey", async (importOriginal) => ({
 		if (r instanceof Error) throw r;
 		return r ?? null;
 	},
+	historyRecipientToSealTo: async (grant: { root: string; id: string }) => {
+		const r = sealing.recipients.get(`${grant.root}:${grant.id}`);
+		if (r instanceof Error) throw r;
+		return r ?? null;
+	},
 }));
 vi.mock("$lib/chat/server/storage/custodialStorage", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("$lib/chat/server/storage/custodialStorage")>();
@@ -2106,10 +2111,10 @@ describe("a sealed preprompt ( stage 4c of )", () => {
 		expect(view.messages[0].content).toBe(PREPROMPT);
 	});
 
-	it("fails the create, writing no row, when the owner's history recipient cannot be read", async () => {
+	it("fails the create in words, writing no row, when the owner's history recipient cannot be read", async () => {
 		sealing.recipients.set(`users:${locals.user!._id.toString()}`, new Error("key store unreachable"));
 
-		await expect(create()).rejects.toThrow(/key store unreachable/);
+		await expect(create()).rejects.toMatchObject({ status: 424, body: { message: expect.stringMatching(/^Your message wasn't sent or saved/) } });
 		expect(await collections.conversations.countDocuments({ userId: locals.user!._id })).toBe(0);
 	});
 

@@ -5,10 +5,7 @@ api/logsink.py made failures RECORDABLE. This makes them NOTICED. Without it, "w
 observability" still means a person decides to go and look, which is the same dependency the sink
 was built to remove.
 
-WHY THIS LIVES HERE AND NOT IN web/. The web app has its own alerter (`scripts/axiom-alert.mjs`).
-This one is separate so the sandbox service's checks ship with that service rather than with the
-web app. The delivery shape below is identical to that script's, so the two can be merged
-without reconciling anything.
+The web app's own alert checks run outside this repository (docs/operations-parity.md, `axiom-alert`).
 
 WHY POLL RATHER THAN USE AXIOM'S NOTIFIERS: the Slack target is a Workflow trigger, which validates the POST body
 against the variables the workflow declares and rejects anything else, so Axiom's native Slack

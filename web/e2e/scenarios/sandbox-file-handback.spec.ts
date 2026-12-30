@@ -64,14 +64,17 @@ test(
 		const steps = page.locator('[data-xray-steps]');
 		await expect(steps.locator('[data-step-by-step]')).toBeVisible({ timeout: 10_000 });
 		const stepText = await steps.innerText();
-		const wrote = /(write_file|write_table) on sandbox: it ran[\s\S]*wrote tides\.csv/.exec(
-			stepText
-		);
+		const wrote =
+			/(write_file|write_table) on sandbox: it ran[\s\S]*wrote tides\.csv \((?:\d+ rows, )?(\d+) bytes/.exec(
+				stepText
+			);
 		expect(
 			wrote,
 			'the step-by-step shows no sandbox call that ran and wrote tides.csv'
 		).not.toBeNull();
-		// write_file saves the text as given. write_table saves a CSV through Python's csv module, which ends
+		// write_file saves the text as given, and a model may leave the last newline out of its call, so the size
+		// the tool reported is what the download has to match, and the text is compared without that newline.
+		// write_table saves a CSV through Python's csv module, which ends
 		// each row with CRLF (RFC 4180; sandbox/api/sandbox_mcp.py table_bytes), so those are its bytes.
 		const written = wrote![1] === 'write_table' ? CSV.replaceAll('\n', '\r\n') : CSV;
 		await page.keyboard.press('Escape');
@@ -83,7 +86,15 @@ test(
 		const [download] = await Promise.all([page.waitForEvent('download'), card.click()]);
 		expect(download.suggestedFilename()).toBe('tides.csv');
 		const path = await download.path();
-		expect(await readFile(path, 'utf8'), 'the download is not what the model wrote').toBe(written);
+		const downloaded = await readFile(path);
+		expect(downloaded.byteLength, 'the download is not the size the tool reported').toBe(
+			Number(wrote![2])
+		);
+		const withoutLastNewline = (text: string) => text.replace(/\r?\n$/, '');
+		expect(
+			withoutLastNewline(downloaded.toString('utf8')),
+			'the download is not what the model wrote'
+		).toBe(withoutLastNewline(written));
 
 		// A reload reads the file from the stored conversation, not from the live turn.
 		await page.reload();

@@ -41,7 +41,7 @@
 			: ''
 	);
 
-	const endpoint = $derived(`${base}/api/v2/conversations/${conversationId}/share`);
+	const endpoint = $derived(`${base}/api/v2/conversations/${encodeURIComponent(conversationId)}/share`);
 	const shareUrl = $derived(share ? `${page.url.origin}${base}/r/${share.id}` : '');
 
 	$effect(() => {

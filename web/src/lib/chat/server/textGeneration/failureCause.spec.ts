@@ -30,7 +30,16 @@ describe("failureCauseOfError", () => {
 
 	it("keeps a 400 OURS: a request the host refused as malformed is one we built (a tool-name 400)", () => {
 		expect(failureCauseOfError(withStatus(400))).toBe("exception");
-		expect(failureCauseOfError(withStatus(401))).toBe("exception");
+		expect(failureCauseOfError(withStatus(422))).toBe("exception");
+	});
+
+	it("names a refused key (401, 403) and a spent budget (402, or budget_exceeded on any status) as their own causes", () => {
+		expect(failureCauseOfError(withStatus(401))).toBe("upstream-key-refused");
+		expect(failureCauseOfError(withStatus(403))).toBe("upstream-key-refused");
+		expect(failureCauseOfError(withStatus(402))).toBe("upstream-budget-spent");
+		expect(failureCauseOfError(Object.assign(withStatus(422), { type: "budget_exceeded" }))).toBe(
+			"upstream-budget-spent"
+		);
 	});
 
 	it("keeps an error with no status ours: a bug in our code is not the host's", () => {

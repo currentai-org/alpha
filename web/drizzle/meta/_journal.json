@@ -435,6 +435,27 @@
       "when": 1797508112679,
       "tag": "0061_contributions_clear_user_id",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797755741332,
+      "tag": "0062_contributions_drop_user_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797897579540,
+      "tag": "0063_member_org_user_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798068417429,
+      "tag": "0064_owner_public_keys",
+      "breakpoints": true
     }
   ]
 }

@@ -795,6 +795,34 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "PLOT-CHAT:",
+				"toolName": "sandbox__run_code",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_code",
+						"arguments": {
+							"code": "import matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\nyears = list(range(11))\nbalance = [1000 * 1.05 ** y for y in years]\nplt.plot(years, balance)\nplt.title(\"1,000 at 5% compounded yearly\")\nplt.xlabel(\"Year\")\nplt.ylabel(\"Balance\")\nplt.savefig(\"compound-interest.png\")\nprint(f\"PLOT-FINAL={balance[-1]:.2f}\")\n"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "PLOT-CHAT:",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "After 10 years at 5% compounded yearly, 1,000 grows to 1,628.89. compound-interest.png shows the balance year by year."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "SPINE-CHAT:",
 				"toolName": "sandbox__run_code",
 				"hasToolResult": false

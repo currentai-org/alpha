@@ -11,11 +11,15 @@ Requires Python 3.11+ and [uv](https://github.com/astral-sh/uv).
 make venv     # creates .venv and installs requirements-dev.txt (runtime + test deps)
 make test     # offline test suite — no network, no model, no Docker
 make lint     # ruff check
+make lock     # recompile the hashed locks after editing a .in list
 make run      # the service on :8731 (bwrap backend)
 ```
 
-`requirements.txt` is the single source of truth for **runtime** deps (the Dockerfile installs from
-it). `requirements-dev.txt` adds the test/lint toolchain and is **not** in the image.
+`requirements.in` lists the **runtime** deps. `make lock` compiles it into `requirements.txt`, which names every
+package with its hashes and is what the Dockerfile and `make venv` install from. The E2B guest image's list,
+`deploy/e2b-template/guest-libraries.in`, works the same way. Edit the `.in` file, never the `.txt`; CI fails when
+they disagree. A package the list doesn't name must be a week old to be locked, so to take a fix sooner, name it in
+the `.in` file and say when to drop it. `requirements-dev.txt` adds the test/lint toolchain and is **not** in the image.
 
 ## Architecture
 

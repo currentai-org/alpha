@@ -20,11 +20,19 @@ variable "bots" {
     data_snapshot = optional(string)
     # One outbound address that outlives the host, for a Slack app whose IP allow-list names it.
     fixed_address = optional(bool, false)
+    # The one server the host may dial over WireGuard, by its public IPv4 address (README.md, A private link to one server).
+    private_link_to = optional(string)
+    # Parameters only the host's root reads, beside the bot's own (modules/bot, var.host_parameters).
+    host_parameters = optional(list(string), [])
   }))
   default = { prd = {} }
   validation {
     condition     = length(var.bots) > 0 && alltrue([for k in keys(var.bots) : contains(["dev", "prd"], k)])
     error_message = "bots names dev and/or prd."
+  }
+  validation {
+    condition     = alltrue([for b in values(var.bots) : b.private_link_to == null ? true : can(regex("^[0-9]+([.][0-9]+){3}$", b.private_link_to)) && can(cidrhost("${b.private_link_to}/32", 0))])
+    error_message = "private_link_to is one IPv4 address, without a mask."
   }
 }
 

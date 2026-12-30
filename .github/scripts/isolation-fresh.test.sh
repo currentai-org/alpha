@@ -8,11 +8,11 @@ trap 'rm -rf "$dir"' EXIT
 bad=0
 now=$(date -d 2026-12-14T12:00:00Z +%s)
 
-# runs <name> <title|conclusion|created> ...
+# runs <name> <title|conclusion|created[|branch]> ...
 runs() {
 	name=$1
 	shift
-	printf '%s\n' "$@" | jq -R 'split("|") | {display_title: .[0], conclusion: .[1], created_at: .[2], html_url: "https://example.test/run"}' |
+	printf '%s\n' "$@" | jq -R 'split("|") | {display_title: .[0], conclusion: .[1], created_at: .[2], head_branch: (.[3] // "main"), html_url: "https://example.test/run"}' |
 		jq -s '{workflow_runs: .}' > "$dir/$name.json"
 }
 expect() { # name want
@@ -23,7 +23,7 @@ expect() { # name want
 	fi
 }
 
-I="Isolation check on develop"
+I="Isolation check on a self-host install"
 N="No-replay scenarios on develop"
 runs fresh-green "$I|success|2026-12-10T06:17:00Z" "$N|failure|2026-12-13T05:41:00Z"
 expect fresh-green true
@@ -35,11 +35,17 @@ runs red-then-green "$I|failure|2026-12-08T06:17:00Z" "$I|success|2026-12-12T06:
 expect red-then-green true
 runs none "$N|success|2026-12-13T05:41:00Z"
 expect none false
-P="Isolation alert proof (prove_red, no scenario ran)"
+P="Isolation alert proof (prove_red)"
 runs proof-after-green "$I|success|2026-12-10T06:17:00Z" "$P|failure|2026-12-13T09:00:00Z"
 expect proof-after-green true
 
 runs cancelled-after-green "$I|success|2026-12-10T06:17:00Z" "$I|cancelled|2026-12-13T09:00:00Z"
 expect cancelled-after-green true
+runs green-on-a-branch "$I|success|2026-12-13T06:17:00Z|some-branch"
+expect green-on-a-branch false
+runs green-on-a-branch-after-red "$I|failure|2026-12-12T06:17:00Z" "$I|success|2026-12-13T06:17:00Z|some-branch"
+expect green-on-a-branch-after-red false
+runs hosted-green "Isolation check on develop|success|2026-12-13T06:17:00Z"
+expect hosted-green false
 
 exit $bad

@@ -68,7 +68,7 @@
 	}
 
 	async function load(id: string): Promise<Task[] | undefined> {
-		const r = await fetch(`${base}/conversation/${id}/background-tasks`).catch(() => undefined);
+		const r = await fetch(`${base}/conversation/${encodeURIComponent(id)}/background-tasks`).catch(() => undefined);
 		if (!r?.ok) return undefined;
 		return ((await r.json()) as { tasks: Task[] }).tasks;
 	}
@@ -131,7 +131,7 @@
 		busy = true;
 		errorText = '';
 		try {
-			const r = await fetch(`${base}/conversation/${conversationId}/background-tasks`, {
+			const r = await fetch(`${base}/conversation/${encodeURIComponent(conversationId)}/background-tasks`, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ taskId, action })

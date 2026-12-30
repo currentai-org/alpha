@@ -18,6 +18,7 @@ import { createAuthClient } from "better-auth/svelte";
 import { emailOTPClient, organizationClient } from "better-auth/client/plugins";
 import { passkeyClient } from "@better-auth/passkey/client";
 import { AUTH_BASE_PATH } from "$lib/chat/paths";
+import { clearSignInDraft } from "$lib/chat/utils/signInDraft";
 
 // The login page starts a silent autofill passkey ceremony on mount, and the "Use a
 // passkey" button starts a second one. Both share one challenge cookie, and a verify consumes the
@@ -60,6 +61,8 @@ export const authClient = createAuthClient({
 	fetchOptions: {
 		onRequest(context) {
 			if (isAuthenticateOptions(context.url)) optionsInFlight++;
+			// Whoever uses this tab next must not find what this person had typed.
+			if (String(context.url).endsWith("/sign-out")) clearSignInDraft();
 		},
 		onResponse(context) {
 			if (isAuthenticateOptions(context.request.url)) optionsAnswered();

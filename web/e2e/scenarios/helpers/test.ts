@@ -15,8 +15,7 @@
 // 27 of 100 pings through to the server; the ping is sent with
 // `keepalive: true`, so it is answered by wrapping `fetch` in an init script instead. global-setup's real warm-up turn (helpers/warmup.ts) is what
 // wakes the preview's model path; the browser ping only re-runs warmAll(), and no spec reads it.
-import { test as base, type Page, type Route, type TestInfo } from '@playwright/test';
-import { mockAnswerShown, replayMissLine } from './replayMiss';
+import { test as base, type Page, type Route } from '@playwright/test';
 import {
 	CHAT_MODELS_ANNOTATION,
 	GATEWAY_STATUS_ANNOTATION,
@@ -48,47 +47,11 @@ import {
 
 export * from '@playwright/test';
 
-/**
- * The replay mode the `modelReplay` fixture gives this test's browser sends, and whether it replays
- * at all. Read by the fixture and by `replayHeaders`, so the two cannot disagree.
- */
-function replayModeFor(testInfo: TestInfo): { mode: string; replay: boolean } {
-	const mode =
-		process.env.E2E_REPLAY_MODE === 'none'
-			? 'none'
-			: process.env.E2E_REPLAY_MODE === 'record-misses'
-				? 'nearest'
-				: process.env.E2E_REPLAY_MODE !== 'record'
-					? 'mock'
-					: testInfo.retry > 0
-						? 'all'
-						: 'new_episodes';
-	const replay =
-		Boolean(process.env.E2E_FAULT_INJECT_TOKEN) &&
-		process.env.E2E_REPLAY_MODE !== 'off' &&
-		!testInfo.tags.includes('@no-replay');
-	return { mode, replay };
-}
-
-/**
- * The replay headers for a model-calling request a spec sends itself with `page.request`, which the
- * fixture's in-page fetch wrapper never sees. Empty when this test does not replay.
- */
-export function replayHeaders(testInfo: TestInfo): Record<string, string> {
-	const { mode, replay } = replayModeFor(testInfo);
-	if (!replay) return {};
-	return {
-		'x-e2e-fault-inject-token': process.env.E2E_FAULT_INJECT_TOKEN!,
-		'x-e2e-replay': mode
-	};
-}
-
 export const test = base.extend<
 	{
 		cacheStaticAssets: boolean;
 		previewTraffic: void;
 		previewScreenStub: void;
-		modelReplay: void;
 		upstreamAdvisory: void;
 		agentServiceFake: void;
 		realAgentStopped: void;
@@ -190,7 +153,7 @@ export const test = base.extend<
 	// an everyday question that must not be declined, and keeps the real screen. The headers go on in
 	// the page's own fetch, ahead of any page.route, so a spec's fault header is added beside them
 	// rather than in place of them. Without the token (production) or in the gallery
-	// (SCENARIO_NO_CANNED_REPLIES) nothing is sent, so the real screen runs there and its verdict replays;
+	// (SCENARIO_NO_CANNED_REPLIES) nothing is sent, so the real screen runs there;
 	// the shared development site ignores a plain `stub` either way; a development build at its own
 	// deployment URL honours it. A test tagged `@stub-screen` films nothing and reads
 	// no verdict, so it asks for the stub even in the gallery, with `stub-tagged`, the one value
@@ -228,83 +191,6 @@ export const test = base.extend<
 			}
 			testInfo.annotations.push({ type: 'screen', description: stub ? 'stub' : 'real' });
 			await use();
-		},
-		{ auto: true }
-	],
-
-	// Every model call a chat send makes is answered from a recording when one matches, and
-	// recorded when none does, so a second run of the same head buys no model calls. Recordings are
-	// keyed on the whole request body, so a change to our prompt, history or harness misses and goes
-	// live; replay hides only upstream drift on identical input. A test tagged `@no-replay` needs that
-	// drift and goes live; `@no-replay` runs in no-replay-develop.yml (after a develop deploy, and nightly). A miss is
-	// answered with a mock (MOCK_ANSWER in modelReplay.ts) and calls no model, on every attempt, so an
-	// upstream outage cannot redden a run; a spec that reads the answer's content needs a recording, made by
-	// a run with E2E_REPLAY_MODE=record (the `scenarios:record` PR label). E2E_REPLAY_MODE=none
-	// fails any miss, which proves a run made zero live calls. The header goes on beside a spec's own
-	// fault header, so replay and a named fault apply to the same send. In a record run a retry sends
-	// `all`: it calls the live model and records over the answer, so one bad draw recorded on the first
-	// attempt does not fail every retry and later run on the branch. `mock` and `none` stay as
-	// they are on a retry. `record-misses` (the journey gallery) records a miss on every
-	// attempt and never re-asks a recorded turn, so a retry there cannot go live and meet an outage. It
-	// sends `nearest`, which also reads the base branch's recording of the same conversation when only the
-	// graded build's own persona prompt differs, so a turn goes live only when nobody has recorded it.
-	modelReplay: [
-		async ({ context }, use, testInfo) => {
-			const token = process.env.E2E_FAULT_INJECT_TOKEN;
-			const { mode, replay } = replayModeFor(testInfo);
-			// The guard's verdicts replay too. A `@real-screen` spec exists to read the live screen,
-			// so on a run that may call live models (SCENARIO_SKIP_LIVE_MODEL unset) it asks for the live
-			// guard, which refreshes a stored verdict off-peak every few days and replays it otherwise
-			// (`guardRefreshDue`); a PR run replays what it said most recently.
-			const guardLive =
-				testInfo.tags.includes('@real-screen') &&
-				process.env.SCENARIO_SKIP_LIVE_MODEL !== '1' &&
-				mode !== 'none';
-			if (replay) {
-				await context.addInitScript(
-					([token, mode, guardLive]: [string, string, boolean]) => {
-						const realFetch = window.fetch.bind(window);
-						window.fetch = (input, init) => {
-							const request = input instanceof Request ? input : null;
-							const url = new URL(request ? request.url : String(input), location.href);
-							const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
-							// Auto's draft read goes to Clef through the same store, and the second-opinion panel
-							// replays as the turn it checks does.
-							if (
-								url.origin !== location.origin ||
-								method !== 'POST' ||
-								!/\/conversation\/[a-f0-9]+$|(?:\/chat)?\/api\/routing\/classify$|(?:\/chat)?\/api\/second-opinion$/.test(
-									url.pathname
-								)
-							)
-								return realFetch(input, init);
-							const headers = new Headers(init?.headers ?? request?.headers);
-							headers.set('x-e2e-fault-inject-token', token);
-							headers.set('x-e2e-replay', mode);
-							if (guardLive) headers.set('x-e2e-guard', 'live');
-							return realFetch(input, { ...init, headers });
-						};
-					},
-					[token!, mode, guardLive] as [string, string, boolean]
-				);
-			}
-			testInfo.annotations.push({ type: 'model-replay', description: replay ? mode : 'live' });
-			await use();
-			// A failed attempt whose page shows a mock answer most likely failed because no
-			// recording matched (a prompt edit changes every key), not because the PR broke the test.
-			// helpers/replayMiss.ts says how the line reaches the verdict.
-			if (
-				replay &&
-				mode === 'mock' &&
-				testInfo.status !== testInfo.expectedStatus &&
-				(await mockAnswerShown(context.pages()))
-			) {
-				testInfo.annotations.push({
-					type: 'replay-miss',
-					description: 'a mock answer is on the page'
-				});
-				console.log(replayMissLine(testInfo));
-			}
 		},
 		{ auto: true }
 	],

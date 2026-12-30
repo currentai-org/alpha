@@ -34,14 +34,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
-    # actions: read lets the isolation gate list no-replay-develop.yml's runs.
+    # actions: read lets the isolation gate list isolation-selfhost.yml's runs.
     permissions:
       actions: read
     steps:
       # A merged release pull request tags only after a green cross-conversation isolation check under 7 days
       # old (.github/scripts/isolation-fresh.sh). Until then the release pull request still updates; the merged
-      # one keeps its "autorelease: pending" label, and the first run after a green check tags it. Dispatch
-      # no-replay-develop.yml with grep "@on-demand" to run the check, then this workflow.
+      # one keeps its "autorelease: pending" label, and the first run after a green check tags it. The check
+      # runs nightly; dispatch isolation-selfhost.yml on main for one sooner, then this workflow.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false

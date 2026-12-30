@@ -2013,6 +2013,9 @@ cb_teardown() {
 			ledger protected "$l" "module.bot.aws_ebs_volume.data" "$vol"
 		fi
 	done
+	doc_block run "$l-step8-delete-parameters" "$l-teardown" step8-delete-parameters "${vv[@]}"
+	if [ "$RC" = 0 ]; then record teardown "$l" PASS "step8: block step8-delete-parameters: $(out_text | grep -m 1 '^deleted [0-9]')"
+	else TEARDOWN_FAILED=1; show_tail; record teardown "$l" FAIL "step8: block step8-delete-parameters exit $RC"; fi
 	tf_init "$l" currentbot "$CURRENTBOT_ROOT" || { TEARDOWN_FAILED=1; record teardown "$l" FAIL "init deploy/aws/currentbot"; return 0; }
 	n=$(tf "$l" currentbot "$CURRENTBOT_ROOT" state list 2>/dev/null | wc -l)
 	if [ "$n" = 0 ]; then

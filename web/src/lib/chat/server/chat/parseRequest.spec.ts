@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { AttachmentNotSealedError } from "$lib/chat/server/storage/attachmentsToCustodial";
 import { StorageQuotaExceededError } from "$lib/chat/server/storage/custodialStorage";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -709,6 +710,17 @@ describe("parseChatRequest", () => {
 			).rejects.toMatchObject({
 				status: 413,
 				body: { message: "Your files are full (250 MB). Delete a file in My files to attach this one." },
+			});
+		});
+
+		it("answers 424 with its own line when the attachment could not be sealed, so the client says it on the composer", async () => {
+			multimodal.enabled = true;
+			storeChatAttachments.mockRejectedValue(new AttachmentNotSealedError("no key"));
+			await expect(
+				parseChatRequest({ request: makeRequest({ inputs: "hi" }, [text()]), conv, locals: makeLocals() })
+			).rejects.toMatchObject({
+				status: 424,
+				body: { message: "Alpha couldn't store your attachment safely, so it was taken off. Attach it again later, or send your message without it." },
 			});
 		});
 

@@ -47,8 +47,8 @@ async function openChat(page: Page, context: BrowserContext, choice: string) {
 
 /**
  * Records when the turn first shows the visitor something: the Working… held-reasoning panel, or the
- * first text of the reply (reasoning that streams under its own `<think>`). A replayed ALIA
- * reply arrives whole in about 14 ms, so the panel is mounted and gone between two polls of a visibility
+ * first text of the reply (reasoning that streams under its own `<think>`). A fast ALIA
+ * reply can arrive whole in about 14 ms, so the panel is mounted and gone between two polls of a visibility
  * check; an observer installed before the send sees it however briefly it stays.
  */
 function recordFirstShown() {
@@ -178,8 +178,7 @@ test(
 		).toBeGreaterThan(0);
 		// No time bound here: the panel opens on ALIA's first held chunk, which comes after the first
 		// message creates its conversation and navigates (~3 s on a preview), then the input gate,
-		// retrieval, the maths planner and the gateway's first byte. Most preview runs replay ALIA, so the
-		// time mostly measures our own pipeline. It is recorded above; on www it is compared with a Large 3
+		// retrieval, the maths planner and the gateway's first byte. It is recorded above; on www it is compared with a Large 3
 		// turn's first text (Done when).
 	}
 );

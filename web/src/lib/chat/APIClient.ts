@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
 import { base } from "$lib/chat/paths";
+import { pathSegment } from "$lib/chat/utils/urlPath";
 import { browser } from "$app/env";
 import superjson from "superjson";
 import ObjectId from "bson-objectid";
@@ -104,9 +105,12 @@ export function useAPIClient({
 		conversations: Object.assign(
 			// client.conversations({ id: "..." }) — returns endpoint for /conversations/:id
 			(params: { id: string }) => ({
-				...endpoint(fetcher, `${baseUrl}/conversations/${params.id}`),
+				...endpoint(fetcher, `${baseUrl}/conversations/${pathSegment(params.id)}`),
 				message: (msgParams: { messageId: string }) =>
-					endpoint(fetcher, `${baseUrl}/conversations/${params.id}/message/${msgParams.messageId}`),
+					endpoint(
+						fetcher,
+						`${baseUrl}/conversations/${pathSegment(params.id)}/message/${pathSegment(msgParams.messageId)}`
+					),
 			}),
 			// client.conversations.get(), .delete()
 			endpoint(fetcher, `${baseUrl}/conversations`)
@@ -122,8 +126,8 @@ export function useAPIClient({
 			// whether Pangolin is actually reachable right now (Settings UI's Pair-button disable).
 			"local-inference-endpoints": Object.assign(
 				(params: { id: string }) => ({
-					...endpoint(fetcher, `${baseUrl}/user/local-inference-endpoints/${params.id}`),
-					status: endpoint(fetcher, `${baseUrl}/user/local-inference-endpoints/${params.id}/status`),
+					...endpoint(fetcher, `${baseUrl}/user/local-inference-endpoints/${pathSegment(params.id)}`),
+					status: endpoint(fetcher, `${baseUrl}/user/local-inference-endpoints/${pathSegment(params.id)}/status`),
 				}),
 				endpoint(fetcher, `${baseUrl}/user/local-inference-endpoints`),
 				{
@@ -151,7 +155,7 @@ export function useAPIClient({
 		// The caller's chat folders: client.folders.get()/.post(body), or
 		// client.folders({ id }).patch(body)/.delete() for one folder.
 		folders: Object.assign(
-			(params: { id: string }) => endpoint(fetcher, `${baseUrl}/folders/${params.id}`),
+			(params: { id: string }) => endpoint(fetcher, `${baseUrl}/folders/${pathSegment(params.id)}`),
 			endpoint(fetcher, `${baseUrl}/folders`)
 		),
 	};

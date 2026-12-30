@@ -95,6 +95,15 @@ function siteOriginFor(vercelEnv: string | undefined): string | null {
 	return host ? `https://${host}` : null;
 }
 
+/** Whether the site's pages (the privacy notice, the terms, trust and safety) open from here. A chat with no
+ *  site host beside it has none, so its links to them are left out. */
+export function hasSitePages(
+	surface: AppSurface = APP_SURFACE,
+	siteHosts: (string | null)[] = [WWW_HOST, SITE_DEVELOP_HOST]
+): boolean {
+	return surface !== 'chat' || siteHosts.some(Boolean);
+}
+
 /**
  * Where a chat route that hands a visitor to a site page sends them. On the site surface that is the
  * bare path. On the chat surface the bare path is the chat route itself (chat sits at the root), so a

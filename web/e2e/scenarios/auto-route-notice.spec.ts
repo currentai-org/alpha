@@ -68,7 +68,7 @@ const notices = (page: Page) =>
 
 test(
 	'with Auto choosing, a new read of the draft plays the pill notice once, and it clears when the animation ends',
-	{ tag: ['@preview-only', '@F3'] },
+	{ tag: ['@preview-only', '@F3', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(90_000);
 		await setFlagOverrides(context, baseURL!, { 'auto-routing': true });
@@ -131,7 +131,7 @@ test(
 
 test(
 	'with Clef reading drafts, the open picker credits it as an open-weight model from Cloudflare, published on Hugging Face',
-	{ tag: ['@preview-only', '@F3'] },
+	{ tag: ['@preview-only', '@F3', '@needs-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(90_000);
 		await setFlagOverrides(context, baseURL!, { 'auto-routing': true, 'clef-routing': true });

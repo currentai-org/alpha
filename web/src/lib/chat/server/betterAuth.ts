@@ -17,7 +17,7 @@
  * import-time has no side effects (serverless-friendly: no eager connect at module load)" contract.
  * Constructing the drizzle adapter calls getDb(), which THROWS synchronously if DATABASE_URL/
  * POSTGRES_URL is unset, so a bare top-level `export const auth = betterAuth({ database:
- * drizzleAdapter(getDb(), ...) })` would crash on import alone in any environment without a DB
+ * authDatabase() })` would crash on import alone in any environment without a DB
  * configured: every cold serverless instance and any DB-less build/test run.
  */
 import { DEPLOYMENT } from "$lib/deployment";
@@ -32,8 +32,7 @@ import { oAuthProxy } from "better-auth/plugins/oauth-proxy";
 import { admin } from "better-auth/plugins/admin";
 import { sveltekitCookies } from "better-auth/svelte-kit";
 import { passkey } from "@better-auth/passkey";
-import { drizzleAdapter } from "@better-auth/drizzle-adapter";
-import { getDb, schema } from "$lib/chat/server/db/client";
+import { authDatabase } from "$lib/chat/server/authDatabase";
 import { config } from "$lib/chat/server/config";
 import { OIDConfig } from "$lib/chat/server/oidcConfig";
 import { AUTH_BASE_PATH, CIMD_PATH, base } from "$lib/chat/paths";
@@ -51,11 +50,18 @@ import { authBaseURL, authOrigins } from "$lib/chat/server/authOrigins";
 import { deploymentInstance, isEventInstance } from "$lib/chat/server/instance";
 import { rememberActiveWorkspace, workspaceToResume } from "$lib/chat/server/resumeWorkspace";
 import { refreshProviderEmail } from "$lib/chat/server/refreshProviderEmail";
+import { accountTokenHooks, encryptOAuthTokens } from "$lib/chat/server/storedSignInTokens";
 import { refuseUnverifiedSignUp } from "$lib/chat/server/unverifiedSignUp";
 import { stampDeletedWorkspace } from "$lib/chat/server/formerWorkspaces";
 import { isReservedTestAddress } from "$lib/chat/server/resend";
 import { emailPasswordSignIn, mailTransport, sendMail } from "$lib/chat/server/mailer";
-import { clearTries, countTry, type TryKind } from "$lib/chat/server/db/passwordTryRate";
+import {
+	clearTries,
+	countTry,
+	rememberSignedInHere,
+	signedInHere,
+	type TryKind,
+} from "$lib/chat/server/db/passwordTryRate";
 import {
 	CODE_SIGN_IN_OFF_CODE,
 	CODE_SIGN_IN_OFF_MESSAGE,
@@ -85,7 +91,7 @@ import {
 	siteInviteAllowed,
 	recordSiteInviteSend,
 } from "$lib/chat/server/db/workspaceInviteRate";
-import { pendingInvitationCount } from "$lib/chat/server/pendingInvitations";
+import { cancelPendingInvitations, pendingInvitationCount } from "$lib/chat/server/pendingInvitations";
 import {
 	targetEmailSendAllowed,
 	recordTargetEmailSend,
@@ -390,10 +396,10 @@ export const ORG_ROLES = {
 // "owner", so an admin could otherwise set anyone to "owner" through /organization/update-member-role.
 export const WORKSPACE_MEMBER_ROLES = ["admin", "member"] as const;
 
-// Runs after the plugin's permission checks and before the member row changes. The role may be a
-// comma-separated list, so every part must be one of WORKSPACE_MEMBER_ROLES. Exported as the same
-// object the organization plugin below receives, so a spec can drive the real endpoint with it.
+// Both run after the plugin's permission checks and before the member row changes. Exported as the same
+// object the organization plugin below receives, so a spec can drive the real endpoints with it.
 export const WORKSPACE_MEMBER_ROLE_HOOKS = {
+	// The role may be a comma-separated list, so every part must be one of WORKSPACE_MEMBER_ROLES.
 	beforeUpdateMemberRole: async ({ newRole }: { newRole: string | string[] }) => {
 		const parts = (Array.isArray(newRole) ? newRole : [newRole])
 			.flatMap((role) => String(role).split(","))
@@ -404,6 +410,17 @@ export const WORKSPACE_MEMBER_ROLE_HOOKS = {
 				message: `A workspace member's role can only be ${WORKSPACE_MEMBER_ROLES.join(" or ")}.`,
 			});
 		}
+	},
+	// Removing someone also cancels their pending invitations to that workspace. This runs before the
+	// member row is deleted; if the cancel fails, the removal fails with it and the admin sees the error.
+	beforeRemoveMember: async ({
+		user,
+		organization,
+	}: {
+		user: { email: string };
+		organization: { id: string };
+	}) => {
+		await cancelPendingInvitations(organization.id, user.email);
 	},
 };
 
@@ -885,7 +902,7 @@ export function codeSignInOff(path: string | undefined): boolean {
 // (with its own literal plugins/database/etc. types) isn't assignable to.
 function buildAuth() {
 	return betterAuth({
-			database: drizzleAdapter(getDb(), { provider: "pg", schema, usePlural: false }),
+			database: authDatabase(),
 			secret: config.BETTER_AUTH_SECRET,
 			// Production answers on www. and chat. per request; everywhere else this is still
 			// the static PUBLIC_ORIGIN. See authOrigins.ts.
@@ -954,6 +971,7 @@ function buildAuth() {
 				},
 			},
 			account: {
+				encryptOAuthTokens,
 				accountLinking: {
 					enabled: true,
 					disableImplicitLinking: true,
@@ -965,6 +983,7 @@ function buildAuth() {
 			// through internalAdapter.updateSession, which runs update.after with the whole row; sign-out
 			// deletes that row, so the choice is kept on the user (resumeWorkspace.ts).
 			databaseHooks: {
+				account: accountTokenHooks,
 				// A self-host with no mailer: the first password account succeeds and password sign-up
 				// closes after it, unless ALPHA_OPEN_SIGNUP=true (selfHostSignUp.ts). Both hooks return at
 				// once on any other route or deployment.
@@ -1066,7 +1085,7 @@ function buildAuth() {
 			// back to codes, but every code route is refused while there is no mailer (codeSignInOff).
 			// Wrong passwords and wrong sign-in codes are counted per account and per account and address, before
 			// the password or code is checked (db/passwordTryRate.ts). The address is the one Better Auth's own
-			// rate limit reads.
+			// rate limit reads. A browser that has signed in to the account before skips the account-wide count.
 			hooks: {
 				before: createAuthMiddleware(async (ctx) => {
 					// 403, not 404: the route exists and answers once a mailer is configured, and the sign-in page
@@ -1076,7 +1095,9 @@ function buildAuth() {
 					}
 					const kind = tryKindFor(ctx.path, ctx.body);
 					if (!kind) return;
-					if (await countTry(kind, ctx.body.email, getIP(ctx.request ?? ctx.headers ?? new Headers(), ctx.context.options))) return;
+					const address = getIP(ctx.request ?? ctx.headers ?? new Headers(), ctx.context.options);
+					const here = await signedInHere(ctx, ctx.body.email);
+					if (await countTry(kind, ctx.body.email, address, Date.now(), here)) return;
 					throw new APIError("TOO_MANY_REQUESTS", {
 						code: kind === "password" ? PASSWORD_TRIES_CODE : CODE_TRIES_CODE,
 						message: kind === "password" ? PASSWORD_TRIES_MESSAGE : CODE_TRIES_MESSAGE,
@@ -1088,7 +1109,9 @@ function buildAuth() {
 					const returned = ctx.context.returned;
 					if (returned === undefined || isAPIError(returned) || returned instanceof Error) return;
 					if (returned instanceof Response && !returned.ok) return;
-					await clearTries(kind, ctx.body.email, getIP(ctx.request ?? ctx.headers ?? new Headers(), ctx.context.options));
+					const address = getIP(ctx.request ?? ctx.headers ?? new Headers(), ctx.context.options);
+					await clearTries(kind, ctx.body.email, address, await signedInHere(ctx, ctx.body.email));
+					await rememberSignedInHere(ctx, ctx.body.email);
 				}),
 			},
 			emailAndPassword: {
@@ -1211,7 +1234,7 @@ function buildAuth() {
 					// audit table (admin_audit is the SITE admin console's own, a different actor namespace —
 					// see its schema.ts header comment — not reused here for that reason).
 					organizationHooks: {
-						// Only admin and member can be set on a member; see WORKSPACE_MEMBER_ROLE_HOOKS.
+						// Which roles a member can be given, and what a removal cancels.
 						...WORKSPACE_MEMBER_ROLE_HOOKS,
 						// Only a join method with a flow behind it can be stored, so no workspace
 						// reads as joinable a way nobody can use.

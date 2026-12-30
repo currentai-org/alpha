@@ -48,7 +48,7 @@
 		// resync this same hold prevented would otherwise have destroyed this component first.
 		reportActionHoldCount.update((n) => n + 1);
 		try {
-			const res = await fetch(`${base}/conversation/${page.params.id}/report`, {
+			const res = await fetch(`${base}/conversation/${encodeURIComponent(page.params.id ?? "")}/report`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ messageId, reason }),

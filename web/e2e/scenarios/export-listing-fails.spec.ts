@@ -17,7 +17,7 @@ import { openArchive } from './helpers/exportArchive';
 
 test(
 	'an export whose stored-file listing fails still downloads, and its README says no files are in it',
-	{ tag: ['@preview-only', '@A3'] },
+	{ tag: ['@preview-only', '@A3', '@needs-hosted'] },
 	async ({ page, context, baseURL }) => {
 		await setFlagOverrides(context, baseURL!, {
 			'custodial-storage-view': true

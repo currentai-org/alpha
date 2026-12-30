@@ -7,6 +7,7 @@ need bwrap and skip without it; CI installs it (ci.yml's sandbox tests job).
 import contextlib
 import io
 import json
+import re
 import resource
 import shutil
 import time
@@ -633,6 +634,41 @@ def test_a_run_stopped_for_its_output_tells_the_model_the_output_was_cut(monkeyp
     is_error, text = call(client, "run_command", {"command": "yes"})
     assert not is_error and text.startswith("Stopped before it finished: it printed more than the sandbox's output limit")
     assert "send the output to a file" in text and "more characters cut" in text and len(text) < 7_000
+
+
+def ran(stdout, stderr=""):
+    return lambda self, h, argv, timeout, *, stdin=None: sandbox_mcp.sandbox_backend.ExecResult(stdout, stderr, 0, 12)
+
+
+def test_a_long_runs_reply_holds_the_first_and_last_line_of_each_stream_and_the_true_number_left_out(monkeypatch, client):
+    stdout = "".join(f"row {i}: ok\n" for i in range(20_000)) + "ERROR: checksum abcd1234 does not match\n"
+    stderr = "".join(f"row {i}: slow disk\n" for i in range(20_000)) + "gave up\n"
+    monkeypatch.setattr(sandbox_mcp.sandbox_backend.BwrapBackend, "exec", ran(stdout, stderr))
+    is_error, text = call(client, "run_code", {"code": "print()"})
+    assert not is_error
+    out, err = text.split("stdout:\n")[1].split("\nstderr:\n")
+    for stream, shown, last in ((stdout, out, "ERROR: checksum abcd1234 does not match"), (stderr, err, "gave up")):
+        start, missing, end = re.split(r"\n… \[(\d+) more characters cut here; the end of the output follows\]\n", shown)
+        assert stream.startswith(start) and start.startswith("row 0:")
+        assert end.rstrip("\n").splitlines()[-1] == last and stream.rstrip("\n").endswith(end.rstrip("\n"))
+        assert len(start) + int(missing) + len(end) == len(stream)
+    assert "ERROR: checksum abcd1234 does not match" in text[:sandbox_mcp.REPLY_MAX_CHARS]
+
+
+@pytest.mark.parametrize("letter", ["x", "é", "🙂"])
+def test_the_largest_run_reply_is_within_what_chat_keeps(letter):
+    # Chat counts as JavaScript does: UTF-16 units, so an emoji is two. serversKit.resultCut.spec.ts holds the other half.
+    for keep_end in (True, False):
+        for stderr in ("", letter * 50_000):
+            reply = sandbox_mcp._run_reply("exit code 1 (120000 ms)", letter * 50_000, stderr,
+                                           ["new files: " + ", ".join([letter * 200] * 20), letter * 5_000], keep_end=keep_end)
+            assert len(reply.encode("utf-16-le")) // 2 <= sandbox_mcp.REPLY_MAX_CHARS
+            assert "�" not in reply
+
+
+def test_a_short_run_is_answered_whole():
+    assert sandbox_mcp._run_reply("exit code 0 (12 ms)", "hello\n", "", ["new files: a.txt (5 bytes)"]) == (
+        "exit code 0 (12 ms)\nstdout:\nhello\n\nnew files: a.txt (5 bytes)")
 
 
 def test_a_workbook_that_unpacks_past_the_limit_is_refused_before_it_is_opened():

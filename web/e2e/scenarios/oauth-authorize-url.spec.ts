@@ -182,7 +182,7 @@ async function recordSignInPageTiming(page: Page) {
 for (const provider of PROVIDERS) {
 	test(
 		`the ${provider.name} button sends the browser to ${provider.name} with our client, a registered callback, the configured scopes, a state and a PKCE challenge`,
-		{ tag: '@A1' },
+		{ tag: ['@A1', '@needs-hosted'] },
 		async ({ page, baseURL }) => {
 			// The row's span takes in the provider click: authorizeUrlFor answers that navigation with a
 			// 204, so the screen at the end is still the chooser with every way in side by side.

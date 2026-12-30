@@ -6,7 +6,7 @@
 import type { FailureCause } from "$lib/chat/utils/failureLayer";
 import { NoFirstChunkError } from "../endpoints/failover";
 import { MessageTooLongError } from "../endpoints/openai/fitHistory";
-import { isRateLimited, statusOf } from "../endpoints/retryPolicy";
+import { gatewayRefusal, isRateLimited, statusOf } from "../endpoints/retryPolicy";
 import { isUpstreamDropped } from "./upstreamDropped";
 
 /** Connection failures before any response: the OpenAI SDK's connection errors and undici/Node codes. */
@@ -32,11 +32,13 @@ function isUnreachable(err: unknown): boolean {
 export function failureCauseOfError(err: unknown): FailureCause {
 	if (err instanceof MessageTooLongError) return "message-too-long";
 	if (err instanceof NoFirstChunkError) return "upstream-no-first-chunk";
+	const refusal = gatewayRefusal(err);
+	if (refusal) return refusal === "budget" ? "upstream-budget-spent" : "upstream-key-refused";
 	if (isRateLimited(err)) return "upstream-rate-limited";
 	if (isUpstreamDropped(err)) return "upstream-dropped";
 	if (isUnreachable(err)) return "upstream-unreachable";
 	const status = statusOf(err);
 	if (status !== undefined && status >= 500) return "upstream-http-5xx";
-	// A 4xx other than 429 is a request we built or a key we hold; no status at all is a throw of ours.
+	// Any other 4xx is a request we built; no status at all is a throw of ours.
 	return "exception";
 }

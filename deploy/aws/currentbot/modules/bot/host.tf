@@ -42,7 +42,8 @@ resource "aws_iam_role_policy" "ssm_agent" {
   })
 }
 
-# The bot's own parameters (each secret and config), by exact ARN, and its own images, nothing else. The container cannot use these
+# The bot's own parameters (each secret and config) and any in var.host_parameters, by exact ARN, and its own images,
+# nothing else. The container cannot use these
 # credentials: the metadata hop limit is 1, so nothing on Docker's bridge reaches the metadata service.
 resource "aws_iam_role_policy" "host" {
   name = "${local.name}-host"
@@ -53,7 +54,7 @@ resource "aws_iam_role_policy" "host" {
       {
         Effect   = "Allow"
         Action   = ["ssm:GetParameter"]
-        Resource = [for k in concat(local.secrets, ["config"]) : "${local.parameter_arn}/${k}"]
+        Resource = [for k in local.readable : "${local.parameter_arn}/${k}"]
       },
       {
         Effect    = "Allow"

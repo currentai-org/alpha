@@ -22,36 +22,6 @@ import {
 	type JudgeOutcome,
 	type ShieldAnswer,
 } from "$lib/chat/server/guardScreenTypes";
-import { getRequestContext } from "$lib/chat/server/requestContext";
-import { guardRefreshDue } from "./guardRefresh";
-
-/**
- * A scenario run's guard calls, input and output screen alike, replay from the model replay
- * store, so CI stops queueing on the guard GPU www shares. The key is the whole request (guard model,
- * instruct, rule query, text), so a changed rule or model is a miss, never a stale verdict. Mock mode
- * goes live and records instead, because a mock answer parses as UNKNOWN and would fail the child tier
- * closed. A none-mode miss answers 599, which the judge reads as UNKNOWN.
- *
- * A `@real-screen` spec on a run that calls live models asks for the live guard
- * (`guardLive`): a stored verdict is refreshed live when `guardRefreshDue` says so, and replays
- * otherwise, so the live screen drifting on identical input is caught within a few days
- * without every develop run sending ~300 screens to the GPU www shares. PR runs replay what it said last.
- * Outside a scenario request, and always in production (neither is set without the fault-inject
- * token), this is plain `fetch`.
- */
-async function guardReplayFetch(url: string | URL | Request, init?: RequestInit): Promise<Response> {
-	const context = getRequestContext();
-	// Never a loose key: the guard's calls for one text differ by category in the system prompt alone,
-	// so a loose match would replay another category's verdict. `nearest` keys exactly here.
-	const mode =
-		context?.guardLive || context?.replayMode === "mock" || context?.replayMode === "nearest"
-			? "new_episodes"
-			: context?.replayMode;
-	if (!mode) return globalThis.fetch(url, init);
-	const { replayOrRecord } = await import("$lib/chat/server/endpoints/openai/modelReplay");
-	const refreshDue = context?.guardLive ? guardRefreshDue : undefined;
-	return replayOrRecord(url, init, (i) => globalThis.fetch(url, i), { guard: true }, mode, { refreshDue });
-}
 
 // ── env / config (call-time, so tests can stub) ────────────────────────────────────────────────────
 // GUARD_SHADOW_URL names the Shieldstral endpoint: an OpenAI chat/completions base.
@@ -93,7 +63,7 @@ export type ShieldstralOverrides = {
 export function makeShieldstralJudge(overrides: ShieldstralOverrides = {}): JudgeFn {
 	return async (target, query, threshold, ctx): Promise<JudgeOutcome> => {
 		if (ctx.opSignal.aborted) return { answer: { kind: "unknown" }, httpOk: false };
-		const doFetch = overrides.fetchImpl ?? guardReplayFetch;
+		const doFetch = overrides.fetchImpl ?? globalThis.fetch;
 		const endpoint = overrides.endpoint ?? shieldstralEndpoint();
 		if (!endpoint) return { answer: { kind: "unknown" }, httpOk: false };
 		const token = overrides.token ?? shieldstralToken();

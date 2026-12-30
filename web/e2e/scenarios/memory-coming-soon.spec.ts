@@ -13,9 +13,9 @@ test(
 	'memory is marked Coming soon in Personalization, and none of its controls can be used',
 	{ tag: '@A3' },
 	async ({ page, context, baseURL }) => {
-		// Past-chat search is the one memory control that works, behind its own flag. With the
-		// flag off, the whole section stays Coming soon.
-		await setFlagOverrides(context, baseURL!, { 'past-chat-search': false });
+		// Past-chat search and saved notes work, each behind its own flag, and a self-hosted install
+		// has notes on. With both off, the whole section stays Coming soon.
+		await setFlagOverrides(context, baseURL!, { 'past-chat-search': false, 'memory-notes': false });
 		await page.addLocatorHandler(
 			page.getByRole('dialog', { name: /Welcome to Alpha/ }),
 			async (d) => {

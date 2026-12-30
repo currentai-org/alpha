@@ -129,7 +129,7 @@ for (const { modelId, name, needs } of [
 ]) {
 	test(
 		`asked who runs it on ${name}, the answer carries no routing line and X-ray names where it ran, as the badge does`,
-		{ tag: ['@preview-only', ...needs] },
+		{ tag: ['@preview-only', '@needs-model', ...needs] },
 		async ({ page }) => {
 			// One real turn, waited on for up to 90s, after up to 60s of setup (the budget check).
 			test.setTimeout(180_000);

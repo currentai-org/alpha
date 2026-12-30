@@ -18,5 +18,5 @@ verdict=$(.github/scripts/isolation-fresh.sh)
 if [ "$verdict" = ok=true ]; then
 	exit 0
 fi
-echo "::error title=release waits for isolation::merge this bump after a green isolation check under 7 days old: dispatch no-replay-develop.yml with grep @on-demand, then re-run this check"
+echo "::error title=release waits for isolation::merge this bump after a green isolation check under 7 days old: dispatch isolation-selfhost.yml on main, then re-run this check"
 exit 1

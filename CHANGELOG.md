@@ -19,6 +19,132 @@ succeeds Alpha has a demo of its own, and no later than 2027-01-31.
 Anyone running an earlier 0.3.0 preview should upgrade: the later previews and 0.3.0 carry fixes to sign-in
 attempt limits and to sandbox container isolation.
 
+### Repositories that call the Code review workflow
+
+The review now signs in with the run's own identity, so its job asks for `id-token: write`. Add that line to your
+caller's `permissions` in the pull request that moves its pin past 0.3.0-preview.51, whether or not you use a
+stored key: GitHub refuses to start the review without it.
+
+### Package installs
+
+pnpm now refuses a package version published less than a week ago when it writes the lockfile, unless
+`minimumReleaseAgeExclude` in `pnpm-workspace.yaml` names it. The code sandbox's two images install their Python
+packages, indirect ones included, from locks with hashes. If you build the sandbox image with your own package
+list, edit `sandbox/requirements.in` and run `make lock` in `sandbox/`; `requirements.txt` is now generated.
+
+### The safety screen on a self-host
+
+On a self-host, the safety screen now holds a message for at most 25 seconds, where it could take 45 or more. A
+message it can't finish in that time is handled as before: refused if a child-safety check is missing or the
+message is long, otherwise answered with a `SCREEN TIMED OUT` line in the web log, or refused with
+`SAFETY_SCREEN_ON_TIMEOUT=decline`. If your classifier runs on a GPU, set `SAFETY_SCREEN_MAX_WAIT_S=100` so
+long pastes still finish; `selfhost/compose.gpu.yaml` does it for you.
+
+The background check that the classifier still works now asks it two questions about each test message, one at a
+time. It used to run two whole screens every few minutes, on the same CPUs, and a message sent meanwhile waited
+longer.
+
+### Public keys kept in the database
+
+One database migration (0064) adds a table with a copy of each person's public encryption keys. Before Alpha seals a
+file or an encrypted chat, it compares the key in the file store with that copy, and refuses the write if they
+differ. Files and chats already stored open as before. A person who already has a key is recorded at their next upload
+or message. Someone whose encrypted chat is refused reads that the message wasn't sent or saved, and gets their text
+back. `selfhost/README.md` says what the check covers and what to do after restoring an older database backup.
+
+### Workspace memberships
+
+One database migration (0063) allows one membership per person per workspace. Where someone already has
+several rows in one workspace, it keeps one: an owner row first, then an admin row, then the oldest. The
+others are deleted, and `.down.sql` does not restore them. Before it, removing a person from a workspace
+could leave them with access.
+
+### Sign-in tokens
+
+Alpha encrypts the access and refresh tokens a sign-in provider returns, with `BETTER_AUTH_SECRET`, and no longer
+stores the ID token. An existing account changes over at its next sign-in. There is no migration.
+
+### Sealed files
+
+Alpha now checks a person's public key against their stored key before it seals a file to it, and refuses the
+write on a mismatch. Files already stored open as before, and there is no migration. With a KMS master, each
+server makes one extra KMS call the first time it writes a file for a person who already has a key. An install
+with an age master still needs a file store only Alpha can write to; [`selfhost/README.md`](selfhost/README.md)
+says why.
+
+When the file store does not take a chat attachment, Alpha keeps it in Postgres. That copy is now sealed to the
+person's key too, and opens the same way. The key is in the file store, so the copy can't be sealed while the
+store is down or Hugging Face is throttling the token, nor with no master key. The composer then says the
+attachment was not stored, and the message can be sent without it.
+Copies already in Postgres still open as they are. With `CUSTODIAL_SEAL_WRITES` off, nothing changes.
+
+## [0.3.0-preview.51](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.50...v0.3.0-preview.51) (2026-12-23)
+
+One database migration (0064) adds an empty table for each person's public encryption keys. An operator has nothing to do for it: a person is recorded at their next upload or message, and files and chats already stored open as before. "Public keys kept in the database" above says what the check covers.
+
+### Features
+
+* **auth:** the tokens a sign-in provider returns are stored encrypted ([#911](https://github.com/currentai-org/alpha/pull/911))
+
+### Bug Fixes
+
+* **chat:** route parameters are encoded in the URLs the chat builds ([#910](https://github.com/currentai-org/alpha/pull/910))
+* **sandbox:** a long run's reply keeps the end of its output ([#921](https://github.com/currentai-org/alpha/pull/921))
+* **storage:** a write seals only to the owner's own key ([#916](https://github.com/currentai-org/alpha/pull/916))
+* **storage:** a chat attachment kept in Postgres is sealed to its owner's key, or refused ([#918](https://github.com/currentai-org/alpha/pull/918))
+* **storage:** files and encrypted chats are sealed only to the public key recorded for their owner ([#922](https://github.com/currentai-org/alpha/pull/922))
+
+### Chores
+
+* pnpm waits a week before it takes a new npm version, and the sandbox's Python packages install from locks with hashes ([#919](https://github.com/currentai-org/alpha/pull/919))
+
+## [0.3.0-preview.50](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.49...v0.3.0-preview.50) (2026-12-22)
+
+One database migration (0063) allows one membership per person per workspace; "Workspace memberships" above says which row it keeps. Its `.down.sql` drops the index and does not restore the deleted rows.
+
+### Features
+
+* **currentbot:** one command turns task routing on for an environment ([#892](https://github.com/currentai-org/alpha/pull/892))
+* **selfhost:** the web log says when the safety screen times out, and `SAFETY_SCREEN_ON_TIMEOUT=decline` refuses those turns; unset, they are answered as before ([#899](https://github.com/currentai-org/alpha/pull/899))
+
+### Bug Fixes
+
+* **auth:** strangers' wrong tries no longer pause sign-in for a browser the owner has used ([#887](https://github.com/currentai-org/alpha/pull/887))
+* **chat:** what a guest typed is still in the composer after they sign in, or open sign-in and close it ([#908](https://github.com/currentai-org/alpha/pull/908))
+* **currentbot:** enable-routing refuses before it writes and waits for health ([#893](https://github.com/currentai-org/alpha/pull/893))
+* **currentbot:** the host can read the task-routing and Axiom log-read settings ([#891](https://github.com/currentai-org/alpha/pull/891), [#894](https://github.com/currentai-org/alpha/pull/894))
+* **currentbot:** the restore, first apply, status and teardown steps read cleanly ([#896](https://github.com/currentai-org/alpha/pull/896))
+* **deps:** domutils, hono and postcss-selector-parser move to their patched releases ([#904](https://github.com/currentai-org/alpha/pull/904))
+* **safety:** S1 blocks child grooming and self-harm from 0.5 ([#898](https://github.com/currentai-org/alpha/pull/898))
+* **sandbox:** the code sandbox's guest takes current Pillow, pypdf and opencv; an E2B host gets them when its template is rebuilt ([#906](https://github.com/currentai-org/alpha/pull/906))
+* **workspaces:** one person has one membership in a workspace ([#902](https://github.com/currentai-org/alpha/pull/902))
+* **workspaces:** removing a member cancels their pending invitations ([#903](https://github.com/currentai-org/alpha/pull/903))
+
+## [0.3.0-preview.49](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.48...v0.3.0-preview.49) (2026-12-20)
+
+One database migration (0062) drops `contributions.user_id`, which nothing has written since 0.3.0-preview.47. Its `.down.sql` re-adds the column as nullable text without values.
+
+### Features
+
+* **deploy:** a production release tag releases the hosted worker on the image it published ([#885](https://github.com/currentai-org/alpha/pull/885))
+
+### Bug Fixes
+
+* **chat:** an unreadable Mistral model list no longer posts an alert ([#886](https://github.com/currentai-org/alpha/pull/886))
+* **chat:** the answer's footer stays above X-ray while the incident banner shows ([#879](https://github.com/currentai-org/alpha/pull/879))
+* **currentbot:** the alert pass's deployment sources, channels and post switch reach the bot ([#875](https://github.com/currentai-org/alpha/pull/875), [#876](https://github.com/currentai-org/alpha/pull/876))
+* **db:** drop `contributions.user_id` ([#880](https://github.com/currentai-org/alpha/pull/880))
+* **db-compare:** run.sh passes Alpha's first-account setup code ([#878](https://github.com/currentai-org/alpha/pull/878))
+* **deploy:** the money-cap LiteLLM pin moves to v1.114.2, which carries the access-control backports ([#877](https://github.com/currentai-org/alpha/pull/877))
+
+## [0.3.0-preview.48](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.47...v0.3.0-preview.48) (2026-12-18)
+
+### Bug Fixes
+
+* **alerting:** a degraded dependency re-alerts at most every 6 hours ([#873](https://github.com/currentai-org/alpha/pull/873))
+* **currentbot:** CURRENTBOT_OFFERS reaches the bot through its config parameter ([#872](https://github.com/currentai-org/alpha/pull/872))
+* **selfhost:** the default safety screen asks Shieldstral every self-harm rule ([#717](https://github.com/currentai-org/alpha/pull/717))
+
 ## [0.3.0-preview.47](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.46...v0.3.0-preview.47) (2026-12-17)
 
 One database migration (0061) clears the session and account ids that "Get involved" form rows already hold. The column stays, so the previous release can still write to it.

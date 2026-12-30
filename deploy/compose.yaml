@@ -161,8 +161,8 @@ services:
     restart: unless-stopped
 
   # Only with the `safety` profile: Qwen's Qwen3Guard-Gen-0.6B classifier (Apache-2.0) on CPU, the service
-  # ../selfhost/compose.yaml runs under the same name. It screens a turn against 13 rules in one call, and
-  # Shieldstral below answers the four it cannot (SAFETY_SCREEN=qwen3guard, the self-host default), which
+  # ../selfhost/compose.yaml runs under the same name. It screens a turn against 9 rules in one call, and
+  # Shieldstral below answers the eight it cannot (SAFETY_SCREEN=qwen3guard, the self-host default), which
   # fits a 4-CPU box where Shieldstral's per-rule calls miss their deadline. It screens nothing until .env
   # also sets QWEN3GUARD_URL=http://qwen3guard:8080. Its own profile, `qwen3guard`, which setup.sh turns on
   # with `safety` and update.sh adds to an older safety stack once it starts healthy. The GGUF is
@@ -336,7 +336,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [data]
-    image: ${DATASETTE_IMAGE:-ghcr.io/currentai-org/alpha-datasette:0.3.0-preview.47} # x-release-please-version
+    image: ${DATASETTE_IMAGE:-ghcr.io/currentai-org/alpha-datasette:0.3.0-preview.51} # x-release-please-version
     volumes:
       - ${DATASETTE_DIR:-./data}:/data:ro
     healthcheck:
@@ -381,7 +381,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [sandbox]
-    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d}
+    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.5.17@sha256:4fc25559f3047093f6c323550d398e64a108217df7923a79f95a341186478e41}
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     read_only: true
     cap_drop: [ALL]
@@ -518,7 +518,7 @@ services:
   # app's user.
   master-key:
     logging: *logging
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.47} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.51} # x-release-please-version
     # web's `always` already pulls this same image; `missing` also lets a locally built ALPHA_IMAGE run here.
     pull_policy: missing
     user: "0:0"
@@ -536,7 +536,7 @@ services:
   # variable to fix; a provider it cannot reach passes. The checker is model-key-check.mjs beside this file.
   model-key-check:
     logging: *logging
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.47} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.51} # x-release-please-version
     pull_policy: missing
     command: ["/app/web/model-key-check.mjs"]
     configs:
@@ -613,8 +613,8 @@ services:
     logging: *logging
     labels: *heal
     profiles: [money-cap-litellm]
-    # BerriAI/litellm v1.112.3 (2026-12-07), pinned by digest.
-    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:083269b7619034e75be8fbbd04aa05abadcdd509cc48b786338bd81bf5754ab4}
+    # BerriAI/litellm v1.114.2 (2026-12-19), pinned by digest.
+    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3}
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     configs:
       - source: litellm_config
@@ -652,7 +652,7 @@ services:
   money-cap-litellm-init:
     logging: *logging
     profiles: [money-cap-litellm]
-    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:083269b7619034e75be8fbbd04aa05abadcdd509cc48b786338bd81bf5754ab4}
+    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3}
     entrypoint: ["python", "/app/litellm-init.py"]
     configs:
       - source: litellm_init
@@ -669,7 +669,7 @@ services:
   web:
     logging: *logging
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.47} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.51} # x-release-please-version
     # Every `up` checks the registry, so a local image that once took this tag (an older `--build`)
     # is replaced by the signed one rather than run under its name. A start needs the registry.
     pull_policy: always
@@ -806,6 +806,8 @@ services:
       # Qwen3Guard, paired with Shieldstral when both are set (SAFETY_SCREEN unset reads the pairing then).
       QWEN3GUARD_URL: ${QWEN3GUARD_URL:-}
       SAFETY_SCREEN: ${SAFETY_SCREEN:-}
+      SAFETY_SCREEN_ON_TIMEOUT: ${SAFETY_SCREEN_ON_TIMEOUT:-}
+      SAFETY_SCREEN_MAX_WAIT_S: ${SAFETY_SCREEN_MAX_WAIT_S:-}
       SHIELDSTRAL_SLOTS: ${SHIELDSTRAL_SLOTS:-}
       ZENTROPI_S1_ENDPOINT_URL: ${ZENTROPI_S1_ENDPOINT_URL:-}
       HF_TOKEN: ${HF_TOKEN:-}
@@ -850,7 +852,7 @@ services:
   worker:
     logging: *logging
     labels: *heal
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.47} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.51} # x-release-please-version
     pull_policy: always
     command: ["build/cli/worker.mjs"]
     # After web is healthy, so web's start has applied the database migrations first.
@@ -880,7 +882,7 @@ services:
   # group owns it on this host.
   heal-proxy:
     logging: *logging
-    image: docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d
+    image: docker.io/codeswhat/sockguard:3.5.17@sha256:4fc25559f3047093f6c323550d398e64a108217df7923a79f95a341186478e41
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     user: "0:0"
     read_only: true

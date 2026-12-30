@@ -36,7 +36,7 @@ async function answeredChat(page: Page) {
 
 test(
 	'an edit over the length cap keeps its edit box open with the text and says the message is too long',
-	{ tag: ['@C2', '@preview-only'] },
+	{ tag: ['@C2', '@preview-only', '@needs-hosted'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		const composer = await answeredChat(page);

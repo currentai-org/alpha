@@ -36,10 +36,6 @@ import {
 	accountRolloutProbeEnabled,
 } from "$lib/chat/server/accountRolloutProbe";
 import { EVAL_LAYERS_COOKIE, parseEvalLayers } from "$lib/chat/server/evalLayers";
-import { installReplayBypassGuard } from "$lib/chat/server/replayBypass";
-
-// Every raw model call in a scenario request that skips the replay store logs `[replay] bypass`.
-installReplayBypassGuard();
 
 type HandleInput = Parameters<Handle>[0];
 
@@ -99,15 +95,6 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			// server would answer 429.
 			if (routePath === `${CHAT_ROUTE_ROOT}/healthcheck`) {
 				return resolve(event);
-			}
-
-			// A scenario request's replay mode reaches every route, not only the ones that read it
-			// themselves: a model-calling route added later replays from its first run, instead of going live
-			// on every run until someone notices. Null, and nothing set, without the fault-inject token.
-			// Loaded only for a request that names the token, so the hook's boot graph stays as it was.
-			if (event.request.headers.has("x-e2e-fault-inject-token")) {
-				const { adoptReplayMode } = await import("$lib/chat/server/textGeneration/faultInjection");
-				await adoptReplayMode(event.request);
 			}
 
 			// Gate requests on the model registry — a no-op once built. When the load-time build failed
@@ -238,9 +225,15 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			// path-traversal scanners) before any auth logic. SvelteKit only turns these into a 400 inside
 			// resolve(); a redirect thrown by the login branch below would reach them first. Upstream
 			// chat-ui does the same.
+			let decodedPathname: string;
 			try {
-				decodeURIComponent(event.url.pathname);
+				decodedPathname = decodeURIComponent(event.url.pathname);
 			} catch {
+				return errorResponse(400, "Malformed URI");
+			}
+			// The URL parser reads a backslash as a path separator, so a path holding one is refused, as
+			// upstream chat-ui does.
+			if (decodedPathname.includes("\\")) {
 				return errorResponse(400, "Malformed URI");
 			}
 

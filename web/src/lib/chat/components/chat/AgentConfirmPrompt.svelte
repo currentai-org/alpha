@@ -119,7 +119,7 @@
 		sending = choice;
 		sendError = null;
 		try {
-			const res = await fetch(`${base}/conversation/${conversationId}/elicitation`, {
+			const res = await fetch(`${base}/conversation/${encodeURIComponent(conversationId)}/elicitation`, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({

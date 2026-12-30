@@ -11,8 +11,8 @@ output "data_volume_id" {
 }
 
 output "parameters" {
-  description = "The parameters the host reads, which release.sh writes: the secrets and the config. Names only."
-  value       = [for k in concat(local.secrets, ["config"]) : "${local.prefix}/${k}"]
+  description = "The parameters the host may read: the secrets and the config, which release.sh writes, then host_parameters, which it does not. Names only."
+  value       = [for k in local.readable : "${local.prefix}/${k}"]
 }
 
 output "images_bucket" {
@@ -34,6 +34,12 @@ output "alarm_arns" {
   value = [for a in [aws_cloudwatch_metric_alarm.system_check, aws_cloudwatch_metric_alarm.instance_check,
     aws_cloudwatch_metric_alarm.ebs_check, aws_cloudwatch_metric_alarm.snapshot_failed,
   aws_cloudwatch_metric_alarm.heartbeat, aws_cloudwatch_metric_alarm.withheld] : a.arn]
+}
+
+output "outbound" {
+  description = "Everywhere the host's security group lets it reach, as protocol, port and range."
+  value = [for r in concat([aws_vpc_security_group_egress_rule.https], aws_vpc_security_group_egress_rule.private_link[*]) :
+  "${r.ip_protocol} ${r.from_port} ${r.cidr_ipv4}"]
 }
 
 output "fixed_address" {

@@ -19,6 +19,7 @@ vi.mock("$lib/chat/server/storage/custodialStorage", async (orig) => {
 		hubRateLimitedError: actual.hubRateLimitedError,
 		hubRateLimitedUrl: actual.hubRateLimitedUrl,
 		storeChatAttachment,
+		filesTableSeal: async () => async (content: Uint8Array) => content,
 		custodialStorageConfigured: () => configured.value,
 	};
 });

@@ -550,6 +550,26 @@ jobs:
           NEON_BRANCH_ID: ${{ vars.NEON_BRANCH_ID }}
         run: .github/scripts/neon-snapshot.sh prune
 
+  # The sandbox service's production stack takes the same release, after the web app. This starts agent-service-deploy.yml
+  # on the tag, where that workflow's own environment and roles apply; GITHUB_TOKEN may start a workflow_dispatch run.
+  # The result is that run's, and release-drift.yml says when the service has not caught up. A copy of this repository
+  # has no such stack, so it starts nothing.
+  sandbox-service:
+    name: Start the sandbox service's deploy of this release
+    needs: production
+    if: github.repository == 'currentai-org/alpha' && needs.production.outputs.watch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # to start agent-service-deploy.yml
+    steps:
+      - name: Start agent-service-deploy.yml on the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh workflow run agent-service-deploy.yml --ref "$TAG" -f target=production
+
   recheck-production:
     name: Recheck production after a provider failure
     needs: production
