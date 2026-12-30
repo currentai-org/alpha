@@ -65,6 +65,11 @@ jobs:
         run: |
           tofu -chdir=deploy/aws/currentbot/dev-release init -backend=false -input=false
           tofu -chdir=deploy/aws/currentbot/dev-release test
+      - name: who may use Currentbot's production release role, and what its document does on the host
+        run: |
+          tofu -chdir=deploy/aws/currentbot/prd-release init -backend=false -input=false
+          tofu -chdir=deploy/aws/currentbot/prd-release test
+          bash deploy/aws/currentbot/prd-release/switch.test.sh
       # The host's run and reboot-check scripts as OpenTofu renders them, against stub tools.
       - name: Currentbot's host scripts
         run: bash deploy/aws/currentbot/test-host-scripts.sh

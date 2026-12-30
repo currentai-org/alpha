@@ -46,12 +46,13 @@ status)
 	echo "newest check: none yet" ;;
 env-names) for k in CURRENTBOT_ROUTE_APP_ID TAFEREEL_KEY; do echo "set   $k"; done
 	echo "${REPOS_STATE:-set  } CURRENTBOT_ROUTE_REPOS" ;;
-run-script) ;;
+run-script) echo "INSTALL=${INSTALL-unset}" >> "$WORK/run-script" ;;
 esac
 S
 cat > "$work/standup/step8-currentbot.sh" <<'S'
 #!/bin/bash
 echo "step8" >> "$WORK/calls"
+echo "APPLY=${APPLY-unset} $*" >> "$WORK/step8"
 S
 chmod +x "$work/bin/"* "$work/currentbot/"*.sh "$work/standup/step8-currentbot.sh"
 fail=0
@@ -61,7 +62,7 @@ STARTING="state running since 2026-01-01T00:00:00Z, health starting"
 ARGS=(-var-file=adopted.tfvars)
 # run [VAR=value ...]: enable-routing.sh with stdin from /dev/null (no terminal), as an agent's shell runs it.
 run() {
-	rm -f "$work/writes" "$work/calls" "$work/sleeps" "$work/secrets"
+	rm -f "$work/writes" "$work/calls" "$work/sleeps" "$work/secrets" "$work/step8" "$work/run-script"
 	rc=0
 	out=$(env PATH="$work/bin:$PATH" WORK="$work" AWS_PROFILE=p STATE_BUCKET=b DOPPLER_PROJECT=currentbot \
 		DOPPLER_CONFIG=dev ROUTE_REPOS=o/r STATES="$HEALTHY" "$@" \
@@ -105,6 +106,19 @@ check "never healthy: waits the whole budget and no longer" "$waited" 300
 run CHECK=1 STATES="$STARTING"
 check "CHECK=1: one status check, no waiting" "$statuses:$waited:$rc" "1:0:0"
 check "CHECK=1: nothing written" "$writes" 0
+
+run CHECK=1 APPLY=1 INSTALL=1
+check "CHECK=1 with APPLY and INSTALL left set: neither reaches the steps" \
+	"$rc:$writes:$(cut -d' ' -f1 "$work/step8"):$(cat "$work/run-script")" "0:0:APPLY=unset:INSTALL=unset"
+
+for a in -target=module.bot --target=module.bot -destroy --destroy -destroy=true --destroy=true -replace=x --replace=x; do
+	ARGS=(-var-file=adopted.tfvars "$a")
+	run APPLY=1
+	check "$a: refused before any step" "$rc:$writes:$([ -f "$work/calls" ] && echo ran || echo none)" "2:0:none"
+done
+ARGS=()
+run APPLY=1
+check "no adopted.tfvars: refused before any step" "$rc:$writes:$([ -f "$work/calls" ] && echo ran || echo none)" "2:0:none"
 
 ARGS=(off)
 run
