@@ -161,9 +161,9 @@ check "a store holding CURRENTBOT_BRIEF_SWEEP_REPO writes it to the config" "$rc
 # Who gets the weekday brief, the table of who works on what, and the team map.
 secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_BRIEF_RECIPIENT CURRENTBOT_LANES_DB CURRENTBOT_TEAM_MAP"
 check "a store holding the brief's recipient, the lanes table and the team map writes all three to the config" "$rc $(grep -cxE 'CURRENTBOT_(BRIEF_RECIPIENT|LANES_DB|TEAM_MAP)=v' "$work/config")" "0 3"
-# Who may ask the bot from another app, and the sign-in server that vouches for them.
-secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_DOOR_ISSUER CURRENTBOT_DOOR_PEOPLE CURRENTBOT_DOOR_KEYS_URL"
-check "a store holding the settings for asking from another app writes all three to the config" "$rc $(grep -cxE 'CURRENTBOT_DOOR_(ISSUER|PEOPLE|KEYS_URL)=v' "$work/config")" "0 3"
+# Who may ask the bot from another app, the sign-in server that vouches for them, and whether they may hand over a fix there.
+secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_DOOR_ISSUER CURRENTBOT_DOOR_PEOPLE CURRENTBOT_DOOR_KEYS_URL CURRENTBOT_DOOR_HAND_OVER"
+check "a store holding the settings for asking from another app writes all four to the config" "$rc $(grep -cxE 'CURRENTBOT_DOOR_(ISSUER|PEOPLE|KEYS_URL|HAND_OVER)=v' "$work/config")" "0 4"
 # Who each person is on GitHub: without it, the bot answers nobody about a private repository.
 secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_GITHUB_LOGINS"
 check "a store holding people's GitHub logins writes them to the config" "$rc $(grep -cx 'CURRENTBOT_GITHUB_LOGINS=v' "$work/config")" "0 1"
