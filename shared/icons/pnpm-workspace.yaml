@@ -19,10 +19,10 @@ overrides:
   http-cache-semantics: ^4.3.0
   ip-address: ^10.7.4
   # GHSA-3g3m-2fjr-6pw4 (glob) and GHSA-g3hv-75wg-m249 (minimatch): fantasticon's build-time file
-  # matching only; `pnpm build` still runs on glob 14. GHSA-qxr8-q827-836c: first patched 14.0.6.
-  glob: ^14.0.6
-  minimatch@^9: ^11.0.1
-  minimatch@^10: ^11.0.1
+  # matching only; `pnpm build` still runs on glob 15. GHSA-ph72-6qx5-m2gq: first patched 15.0.5.
+  glob: ^15.0.10
+  minimatch@^9: ^11.0.22
+  minimatch@^10: ^11.0.22
   # node-gyp only served ttf2woff2's native build, which is off (allowBuilds above). Dropping it also
   # drops its tar 7 (21 advisories, and no node-gyp release takes tar 8, whose API breaks node-gyp's
   # header download) and cacache.
