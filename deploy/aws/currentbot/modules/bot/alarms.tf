@@ -131,8 +131,9 @@ resource "aws_cloudwatch_metric_alarm" "withheld" {
 }
 
 # The weekday brief was due and did not go out. The bot logs each failure at ERROR under a fixed prefix (currentbot's
-# brief.py, NOT_SENT) and tries again until 16:00 Pacific, so one alarm covers a morning's failures. Without it the
-# person sees no message and takes it for a day with nothing to say.
+# brief.py, NOT_SENT) and tries again until 16:00 Pacific, except after a restart cut the sending off, so one alarm
+# covers a morning's failures. Without it the person sees no message and takes it for a day with nothing to say. No
+# ok_actions: the alarm ends when the tries do, sent or not.
 resource "aws_cloudwatch_log_metric_filter" "brief_not_sent" {
   name           = "${local.name}-brief-not-sent"
   log_group_name = aws_cloudwatch_log_group.bot.name
@@ -157,7 +158,6 @@ resource "aws_cloudwatch_metric_alarm" "brief_not_sent" {
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.alarm_actions
-  ok_actions          = local.alarm_actions
 }
 
 # A backstop, not the control: the container's console carries warnings and errors only, and the bot's own lines name

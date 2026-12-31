@@ -239,7 +239,7 @@ Every alarm goes to one SNS topic per account, `currentbot-alerts` (`alerting.tf
 | `<name>-snapshot-failed` | the daily DLM snapshot of the data volume fails | nothing |
 | `<name>-heartbeat` | no healthy report from the bot for 5 minutes, including no report at all | nothing: the heal timer already restarts an unhealthy container |
 | `<name>-withheld` | the guard cut a reply that copied another ticket's text | nothing |
-| `<name>-brief-not-sent` | the weekday brief was due and could not be sent | nothing: the bot tries again until 16:00 Pacific |
+| `<name>-brief-not-sent` | the weekday brief was due and could not be sent | nothing: after a failure the bot tries again until 16:00 Pacific, except when a restart cut the sending off. OK means half an hour without a new failure, not that the brief went out |
 | GuardDuty rule | a finding of severity 4 or more in the account | nothing |
 
 The heartbeat is the host's `currentbot-<env>-beat` timer: once a minute it sends `Currentbot/Healthy` (1 only for a
