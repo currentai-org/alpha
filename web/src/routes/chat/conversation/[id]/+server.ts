@@ -998,9 +998,8 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		)
 	);
 
-	// ── Coop as the REVIEW plane: hit-only /report  ──────────────────────
-	// Under guard-primary, Coop is a review platform, not a second detector — it receives ONLY turns
-	// that fired a detection rule (block or log), never a clean turn. ONE hook on the settled gate
+	// Pass all hits to the reporter. It omits support rules from child-tier reports.
+	// Without a child-tier hit the reporter sends nothing. ONE hook on the settled gate
 	// bundle covers every path identically (allowed, declined, aborted, language fallback) —
 	// declineTurn/recordAllowed do NOT report, because an aborted or fallback turn skips them. The WHOLE chain (gate -> report) is handed to
 	// runInBackground at CREATION, so waitUntil holds the function open from before the gate settles: a

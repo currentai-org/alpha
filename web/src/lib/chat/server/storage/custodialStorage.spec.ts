@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { stubCoopReports } from "../__tests__/coopReportStub";
 
 /** Real PDFs: the upload path opens a PDF and scans its pictures, so a stub byte string named
  *  .pdf is refused as unreadable. Synthetic files from fixtures/embedded-images. */
@@ -49,8 +50,8 @@ vi.mock("$lib/chat/server/alerting", () => ({
 	recordCsamMatch,
 }));
 const { reportCsamMatchToCoop, reportHitToCoop } = vi.hoisted(() => ({
-	reportCsamMatchToCoop: vi.fn((_input: unknown) => Promise.resolve()),
-	reportHitToCoop: vi.fn((_input: unknown) => Promise.resolve()),
+	reportCsamMatchToCoop: vi.fn<typeof import("../moderation").reportCsamMatchToCoop>(),
+	reportHitToCoop: vi.fn<typeof import("../moderation").reportHitToCoop>(),
 }));
 vi.mock("$lib/chat/server/moderation", () => ({ reportCsamMatchToCoop, reportHitToCoop }));
 
@@ -494,9 +495,12 @@ describe("uploadCustodialFile — CSAM scan ( fail closed per )", () => {
 	});
 
 	it("match: files a Coop report against the quarantined copy, as chat's upload guard does", async () => {
+		const reports = await stubCoopReports();
+		const actual = await vi.importActual<typeof import("../moderation")>("../moderation");
+		reportCsamMatchToCoop.mockImplementation(actual.reportCsamMatchToCoop);
 		scanCsamHash.mockResolvedValue({
 			status: "match",
-			bankName: "JUPITER_TEST_BANK",
+			bankName: "test-bank",
 			bankContentId: 20,
 			distance: "0",
 		});
@@ -505,12 +509,15 @@ describe("uploadCustodialFile — CSAM scan ( fail closed per )", () => {
 			CsamMatchError
 		);
 		const quarantined = uploadFile.mock.calls[0][0].file.path as string;
-		expect(reportCsamMatchToCoop).toHaveBeenCalledWith({
-			reportedItemId: quarantined,
-			bankName: "JUPITER_TEST_BANK",
-			bankContentId: 20,
-			distance: "0",
-		});
+		expect(await reports()).toMatchObject([
+			{
+				reportedForReason: { reason: "csam-hash-match:test-bank" },
+				reportedItem: {
+					id: quarantined,
+					data: { detection: { source: "hma-pdq", bankName: "test-bank", bankContentId: 20, distance: "0" } },
+				},
+			},
+		]);
 	});
 
 	it("explicit: refuses the upload, writes nothing (no quarantine copy), and records or reports no CSAM match", async () => {
@@ -1309,6 +1316,9 @@ describe("storeChatAttachment — a chat attachment's only copy", () => {
 
 describe("the child-safety screen on stored pictures", () => {
 	it("refuses a My files image the screen blocks, and stores nothing at the caller's path", async () => {
+		const reports = await stubCoopReports();
+		const actual = await vi.importActual<typeof import("../moderation")>("../moderation");
+		reportHitToCoop.mockImplementation(actual.reportHitToCoop);
 		const { ImageScreenBlockedError } = await import("./uploadImageGuard");
 		const hits = [{ key: "chat-block-child-sexual-content", action: "block" as const, tier: "child" as const }];
 		screenStoredImages.mockRejectedValue(new ImageScreenBlockedError("chat-block-child-sexual-content", hits));
@@ -1321,9 +1331,15 @@ describe("the child-safety screen on stored pictures", () => {
 		const paths = uploadFile.mock.calls.map((c) => c[0].file.path as string);
 		expect(paths).toHaveLength(1);
 		expect(paths[0]).toMatch(new RegExp(`^users/${ME}/quarantine/\\d+-cat\\.png$`));
-		expect(reportHitToCoop).toHaveBeenCalledWith(
-			expect.objectContaining({ surface: "storage-upload", messageId: paths[0], hits, subjectId: ME })
-		);
+		expect(await reports()).toMatchObject([
+			{
+				reportedForReason: { reason: "shieldstral:chat-block-child-sexual-content" },
+				reportedItem: {
+					id: paths[0],
+					data: { detection: { surface: "storage-upload", scope: "stored-file", hits, subjectId: ME } },
+				},
+			},
+		]);
 	});
 
 	it("sends the photo's own bytes to the screen after the hash check passes", async () => {

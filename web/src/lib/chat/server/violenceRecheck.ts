@@ -138,8 +138,7 @@ export function recheckApplies(g: GuardGateVerdict): boolean {
 	);
 }
 
-/** The verdict with the violence block lifted. The violence hit stays in `hits`, so the review plane
- *  still sees what the screen said. */
+/** Lift the block but keep the original hit in the verdict. A violence hit alone sends no Coop report. */
 function released(g: GuardGateVerdict): GuardGateVerdict {
 	return { ...g, verdict: { ...g.verdict, actions: [] }, contentPolicy: { action: "allow" } };
 }

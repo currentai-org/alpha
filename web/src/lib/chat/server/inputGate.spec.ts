@@ -104,7 +104,7 @@ describe("inputGate — one screening operation, source selected by the carried 
 		expect(bundle.contentPolicy).toEqual({ action: "block", category: "chat-block-violence" });
 		expect(bundle.childSafety).toEqual({ flagged: false });
 		expect(typeof bundle.gateMs).toBe("number");
-		// The guard branch carries the fired rules to the review plane.
+		// The route gets all fired rules, including content hits.
 		expect(bundle.hits).toEqual([{ key: "chat-block-violence", action: "block", tier: "content" }]);
 	});
 
@@ -222,7 +222,7 @@ describe("inputGate — a support log hit stamps the card only when this turn's 
 		expect(guard).toHaveBeenCalledTimes(2);
 		expect(guard.mock.calls[1][0].corpus).toBe("mi consigli un libro?");
 		expect(bundle.supportOnLatest).toBe(false);
-		// The review plane still gets the whole screen's hits.
+		// The follow-up check leaves the original screen's hits intact.
 		expect(bundle.hits).toEqual([intent]);
 	});
 

@@ -79,12 +79,8 @@ export function textOnlyGuardInput(text: string, typedTurnText = text): GuardScr
 	return { corpus: text, typedTurnText, images: [], failedUnits: [] };
 }
 
-/** One fired guard rule as carried to the REVIEW PLANE (Coop /api/v1/report) — the curated rule KEY
- *  plus its action and tier, never the model's raw output, the query text, or the user's bytes. The
- *  union of a screen's block and log hits; the deriver carries it on EVERY status (an UNKNOWN screen
- *  can still have real log hits). A reviewer sees every rule that fired and the action taken.
- *  (coop-review-plane Step 1a — leaf type so guardGate, inputGate, moderation, and the agent adapter
- *  share it without a cycle.) */
+/** A fired guard rule's key, action and tier. The screen keeps all hits, including log hits on an
+ *  unfinished screen. The Coop reporter omits support rules when it builds a child-safety report. */
 export type GuardHit = { key: string; action: "block" | "log"; tier: "child" | "content" };
 
 // ── the detector seam (coop-review-plane Step 5) ──────────────────────────────────────────────────

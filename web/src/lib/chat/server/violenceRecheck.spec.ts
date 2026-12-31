@@ -36,7 +36,7 @@ const quiet = { info: vi.fn() };
 const answering = (v: boolean | null): RecheckCall => vi.fn(async () => v);
 
 describe("recheckViolenceBlock", () => {
-	it("releases a violence-only block when the model answers literal_violence false, and keeps the hit for review", async () => {
+	it("releases a violence-only block when the model answers literal_violence false and keeps the hit in the verdict", async () => {
 		const g = blocked();
 		const out = await recheckViolenceBlock(g, screen("I could murder a coffee"), { call: answering(false), logger: quiet });
 		expect(out.contentPolicy).toEqual({ action: "allow" });

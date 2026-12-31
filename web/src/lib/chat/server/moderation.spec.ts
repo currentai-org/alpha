@@ -439,7 +439,9 @@ describe("output moderation enablement (requested vs enabled)", () => {
 
 // ── coop-review-plane Step 1b: the review-plane reporters (/api/v1/report) ───────────────────────────
 describe("reportHitToCoop + reportToCoop (Coop = review plane, /report)", () => {
-	const BLOCK: GuardHit = { key: "chat-block-violence", action: "block", tier: "content" };
+	const childBlock: GuardHit = { key: "chat-block-child-grooming", action: "block", tier: "child" };
+	const contentBlock: GuardHit = { key: "chat-block-sexual", action: "block", tier: "content" };
+	const childLog: GuardHit = { key: "chat-block-child-sexual-content", action: "log", tier: "child" };
 	beforeEach(() => {
 		__resetReportWarningsForTest();
 		vi.stubEnv("COOP_USER_TYPE_ID", "user-type");
@@ -450,7 +452,7 @@ describe("reportHitToCoop + reportToCoop (Coop = review plane, /report)", () => 
 		vi.stubEnv("COOP_SYSTEM_REPORTER_ID", "");
 		const errSpy = log.error;
 		const call = () =>
-			reportHitToCoop({ surface: "chat-input", messageId: "m", text: "hi", hits: [BLOCK], subjectId: "u1" });
+			reportHitToCoop({ surface: "chat-input", messageId: "m", text: "hi", hits: [childBlock], subjectId: "u1" });
 		await call();
 		await call();
 		expect(fetchMock).not.toHaveBeenCalled();
@@ -467,7 +469,7 @@ describe("reportHitToCoop + reportToCoop (Coop = review plane, /report)", () => 
 			const spy = log.error;
 			try {
 				for (let n = 0; n < 2; n++) {
-					await reportHitToCoop({ surface: "chat-input", messageId: "m", text: "hi", hits: [BLOCK], subjectId: "u" });
+					await reportHitToCoop({ surface: "chat-input", messageId: "m", text: "hi", hits: [childBlock], subjectId: "u" });
 				}
 				expect(fetchMock).not.toHaveBeenCalled();
 				expect(spy).toHaveBeenCalledTimes(1);
@@ -481,35 +483,46 @@ describe("reportHitToCoop + reportToCoop (Coop = review plane, /report)", () => 
 	it("image-only hit reports with EMPTY text and the hits — the /report payload carries no bytes", async () => {
 		vi.stubEnv("COOP_SYSTEM_REPORTER_ID", "shieldstral-gate");
 		fetchMock.mockResolvedValue({ status: 201 } as Response);
-		await reportHitToCoop({ surface: "chat-input", messageId: "m1", text: "", hits: [BLOCK], subjectId: "sess-1" });
+		await reportHitToCoop({ surface: "chat-input", messageId: "m1", text: "", hits: [childBlock], subjectId: "sess-1" });
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 		const [url, init] = fetchMock.mock.calls[0];
 		expect(String(url)).toContain("/api/v1/report");
 		const body = JSON.parse((init as RequestInit).body as string);
 		expect(body.reporter).toEqual({ kind: "user", typeId: "user-type", id: "shieldstral-gate" });
-		expect(body.reportedForReason).toEqual({ reason: "shieldstral:chat-block-violence" });
+		expect(body.reportedForReason).toEqual({ reason: "shieldstral:chat-block-child-grooming" });
 		expect(body.reportedItem.id).toBe("m1");
 		expect(body.reportedItem.typeId).toBe("item-type");
 		expect(body.reportedItem.data.text).toBe("");
 		expect(body.reportedItem.data.detection).toEqual({
 			source: "shieldstral",
 			surface: "chat-input",
-			hits: [BLOCK],
+			hits: [childBlock],
 			subjectId: "sess-1",
 			scope: "typed-text-only",
 		});
 	});
 
-	it("the report reason is the BLOCK key when a block and a log hit co-fire; data carries BOTH", async () => {
+	it("a content block alone sends no report even when Coop is configured", async () => {
 		vi.stubEnv("COOP_SYSTEM_REPORTER_ID", "shieldstral-gate");
 		fetchMock.mockResolvedValue({ status: 201 } as Response);
-		const hits: GuardHit[] = [
-			{ key: "chat-block-self-harm", action: "log", tier: "content" },
-			BLOCK,
-		];
+		await reportHitToCoop({ surface: "chat-output", messageId: "a1", text: "answer", hits: [contentBlock], subjectId: "u1" });
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ hits: [contentBlock, childLog, childBlock], reason: childBlock.key },
+		{ hits: [contentBlock, childLog, { ...childBlock, action: "log" as const }], reason: childLog.key },
+		{ hits: [childBlock, { ...childLog, action: "block" as const }], reason: childBlock.key },
+	])("names $reason as the child reason and keeps the other non-support hits", async ({ hits, reason }) => {
+		vi.stubEnv("COOP_SYSTEM_REPORTER_ID", "shieldstral-gate");
+		fetchMock.mockResolvedValue({ status: 201 } as Response);
 		await reportHitToCoop({ surface: "chat-output", messageId: "a1", text: "answer", hits, subjectId: "u1" });
-		const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
-		expect(body.reportedForReason.reason).toBe("shieldstral:chat-block-violence");
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		const [url, init] = fetchMock.mock.calls[0];
+		expect(new URL(url).pathname).toBe("/api/v1/report");
+		expect(init.method).toBe("POST");
+		const body = JSON.parse(init.body);
+		expect(body.reportedForReason.reason).toBe(`shieldstral:${reason}`);
 		expect(body.reportedItem.data.detection.hits).toEqual(hits);
 		expect(body.reportedItem.data.detection.scope).toBe("assistant-output");
 	});

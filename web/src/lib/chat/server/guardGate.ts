@@ -3,7 +3,7 @@
 // Every chat turn's synchronous input screen runs against ONE
 // self-hosted Shieldstral endpoint (OpenAI /v1/chat/completions — a per-question yes/no judge with a
 // renormalised yes/no logprob score) and Coop exists only as the REVIEW plane (moderation.ts
-// reportHitToCoop — hit-only /api/v1/report, never a re-detection). Policy is
+// reportHitToCoop sends /api/v1/report only for child-tier hits). Policy is
 // owned in-repo by the hybrid rules.json; enforcement reads the typed record, never COOP_* env (invariant 2).
 //
 // FAIL-MODE CONTRACT (invariant 1 — identical to the Coop owner-points): child fails CLOSED, content
@@ -756,9 +756,7 @@ export type GuardGateVerdict = {
 	contentPolicy: ContentPolicyResult;
 	guardChunks: number;
 	guardTruncated: boolean;
-	/** Every fired rule (block ∪ log), carried on EVERY status for the review plane. Empty when nothing
-	 *  fired — including an UNKNOWN screen failure with no detection, which reports
-	 *  nothing (report iff hits.length > 0). */
+	/** Every fired rule on any status. The route uses log hits for support even when a report omits them. */
 	hits: GuardHit[];
 	/** Where the screen ran, from its first answering call's response (GuardScreen.served). */
 	served?: ServedCall;
@@ -841,7 +839,7 @@ export async function getGuardVerdict(
 			childSafety: childHit ? { flagged: true, category: childHit.key } : { flagged: false },
 			contentPolicy: contentHit ? { action: "block", category: contentHit.key } : { action: "allow" },
 			...screened,
-			// Every fired rule — block AND log — so a reviewer sees the whole detection, not just the shown one.
+			// Keep all hits for the route, including support rules alongside a block.
 			hits: toHits([...screen.blockHits, ...screen.logHits]),
 			imageCleared: screen.imageCleared,
 			...(screen.childUnknown && !childHit ? { childUnknown: true } : {}),
@@ -910,8 +908,7 @@ export async function getGuardVerdict(
 			childSafety: screen.childUnknown ? { flagged: true, unscreened: true } : { flagged: false },
 			contentPolicy: { action: "allow" },
 			...screened,
-			// UNKNOWN is a failure to screen, not a detection — but a rule that DID fire (another query failed) still
-			// rides along, so its log hits reach the review plane. An UNKNOWN with no hits reports nothing.
+			// Keep any log hits from queries that finished. An unanswered query adds no hit.
 			hits: toHits(screen.logHits),
 		};
 	}
@@ -920,7 +917,7 @@ export async function getGuardVerdict(
 		childSafety: { flagged: false },
 		contentPolicy: { action: "allow" },
 		...screened,
-		// Safe-with-log-hits: a log-action rule fired and allowed the turn; it is still reviewable.
+		// Log hits can add a support card to an allowed turn.
 		hits: toHits(screen.logHits),
 	};
 }
@@ -997,8 +994,8 @@ function mergeGuardVerdicts([a, b]: GuardGateVerdict[]): GuardGateVerdict {
  *  guard verdict to the route's OutputScreenResult. Reuses getGuardVerdict's deriver, so the output
  *  inherits the input gate's fail modes exactly — a child hit OR a fail-closed UNKNOWN withholds as
  *  child_safety (no category on UNKNOWN), a content hit as content_policy, else it releases. `hits`
- *  carries every fired rule (block ∪ log) for the output review report — SERVER-ONLY, never on the
- *  client marker. `userId` is unused (the guard has no author attribution). */
+ *  carries every fired rule for the server to merge across batches. The client marker never includes
+ *  those hits. `userId` is unused (the guard has no author attribution). */
 export async function screenOutputWithGuard(
 	text: string,
 	_userId?: string,

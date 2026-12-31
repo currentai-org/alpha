@@ -47,6 +47,7 @@ import { randomUUID } from "node:crypto";
 import type { GuardHit } from "$lib/chat/server/guardScreenTypes";
 import { deployedEnv } from "../../../../config/inference";
 import { logger } from "$lib/chat/server/logger";
+import { isSupportRule } from "$lib/chat/server/ruleLabel";
 
 // ── Coop env getters ────────────────────────────────────────────────────────────────────
 function coopUrl(): string | undefined {
@@ -564,8 +565,7 @@ export type OutputScreenResult = {
 	 *  was flagged. The decline then says the check couldn't finish, never that a classifier
 	 *  flagged the answer. */
 	unscreened?: boolean;
-	/** Every fired guard rule (block ∪ log) — for the output review report (coop-review-plane Step 3c),
-	 *  server-only. The Coop-shaped screenModelOutput leaves it undefined; screenOutputWithGuard sets it. */
+	/** All guard hits for this output batch, before report filtering. Server-only. */
 	hits?: GuardHit[];
 	/** A content block on a screen whose child query went unanswered, so the re-check never lifts it.
 	 *  Server-only. */
@@ -629,8 +629,8 @@ export const OUTPUT_UNSCREENED_TRUNCATE =
 // detection path (coop-review-plane Step 1b). Validates only the COMMON config: Coop configured, a typed
 // reporter type (COOP_USER_TYPE_ID), a typed item type (COOP_ITEM_TYPE_ID, resolved by id — /report looks
 // up reportedItem.typeId by id, not by the COOP_ITEM_TYPE name /content uses), a reporter id, and a
-// reported item id. Caller-specific validation (non-empty text for user reports; non-empty hits for
-// detections) lives in the public wrappers. Returns a CAUGHT Promise<void> — it NEVER rejects, so a
+// reported item id. The public wrappers check for text on user reports and a child-tier hit on
+// guard reports. Returns a CAUGHT Promise<void> — it NEVER rejects, so a
 // caller can hand it to runInBackground and the turn is never affected. Single attempt, no retry
 // (best-effort — same as before). 201 is success; anything else logs loudly (fire-and-forget gives no
 // other signal).
@@ -708,11 +708,9 @@ export function reportToCoop(input: {
 }
 
 // ── detection hits → Coop REVIEW plane (coop-review-plane Step 1b) ────────────────────────────────
-// The chat gate forwards ONLY turns that fired a detection rule (block or log) to Coop's triage queue,
-// reported AS a fixed system reporter. Coop is the REVIEW plane here — /report does NOT re-run Coop's own
-// rules (that would be Coop-as-detector, the thing this plan removes). The reason is the fired rule key
-// (a block key wins over a log key); the data carries EVERY fired rule + surface + subject + scope so a
-// reviewer sees the whole detection and the action taken.
+// Only a child-tier hit triggers a report. The first child block supplies the reason, falling back
+// to the first child log hit. Omit support rules only from the outgoing report so the route
+// can still use the original hits for the support card.
 //
 // SCOPE: file/image/history bytes NEVER go to Coop (swap plan r3 #3). `text` is the typed turn text on
 // chat-input and the assistant's own answer on chat-output. It MAY be EMPTY on chat-input — an
@@ -720,7 +718,7 @@ export function reportToCoop(input: {
 // admin tooling for the bytes; the system path deliberately does NOT require non-empty text (a real hit
 // with no typed text must still land). Fire-and-forget, single attempt, NEVER rejects — the caller hands
 // it to runInBackground.
-/** The review-plane keys that are unset. Detection hits and CSAM hash matches reach Coop's review
+/** The review-plane keys that are unset. Child-tier hits and CSAM hash matches reach Coop's review
  *  queue only when this is empty; warm.ts alerts on a deployment where it is not. */
 export function coopReviewConfigMissing(): string[] {
 	return [
@@ -748,7 +746,9 @@ export function reportHitToCoop(input: {
 	hits: GuardHit[];
 	subjectId: string | undefined;
 }): Promise<void> {
-	if (input.hits.length === 0) return Promise.resolve();
+	const childHits = input.hits.filter((hit) => hit.tier === "child");
+	const reason = childHits.find((hit) => hit.action === "block") ?? childHits[0];
+	if (!reason) return Promise.resolve();
 	const reporterId = systemReporterId();
 	const missing = coopReviewConfigMissing();
 	if (missing.length > 0) {
@@ -762,20 +762,18 @@ export function reportHitToCoop(input: {
 		}
 		return Promise.resolve();
 	}
-	// A block key names the reason (it is why the turn was refused); else the first log key.
-	const reasonKey = (input.hits.find((h) => h.action === "block") ?? input.hits[0])!.key;
 	const scope =
 		input.surface === "chat-input" ? "typed-text-only" : input.surface === "chat-output" ? "assistant-output" : "stored-file";
 	return postReport({
 		reporterId: reporterId!,
-		reason: `shieldstral:${reasonKey}`,
+		reason: `shieldstral:${reason.key}`,
 		reportedItemId: input.messageId,
 		data: {
 			text: input.text.slice(0, MAX_TEXT),
 			detection: {
 				source: "shieldstral",
 				surface: input.surface,
-				hits: input.hits,
+				hits: input.hits.filter((hit) => !isSupportRule(hit.key)),
 				subjectId: input.subjectId,
 				scope,
 			},

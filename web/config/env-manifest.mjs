@@ -39,8 +39,7 @@
 //                       (Shieldstral-1.0-3B, the SYNC input gate — every message reaches it, and it is
 //                       what declines a turn. The var name is historical.)
 //   Moderation (Coop)   COOP_URL | COOP_API_KEY | —   (separate service, NOT an OpenAI-compatible LLM leg.
-//                       HIT-ONLY: Coop receives a /report when the screen above flags
-//                       something, NOT every turn — guardGate.ts:7, moderation.ts:216.)
+//                       The screen above triggers a /report only for child-tier hits.)
 // The primary leg's endpoint and key differ between deployments, so read the live value rather than
 //   trusting a note (including this one). Every lane is served by the LiteLLM
 //   gateway, with dev and prod on separate credentials. MODEL_ALLOWLIST names
@@ -338,10 +337,8 @@ export const ENV_MANIFEST = {
 	COOP_SURFACE_RULE_LABEL: {
 		desc: "\"false\" hides the moderation rule's label from the user.",
 	},
-	// The Coop User item id a Shieldstral detection hit is reported AS (the system reporter). Config,
-	// not a toggle — unset means reportHitToCoop skips loudly (hits not forwarded for review).
 	COOP_SYSTEM_REPORTER_ID: {
-		desc: "Coop user item id that input-guard hits are reported as. Unset, hits are not forwarded to Coop for review and each skip is logged.",
+		desc: "Coop user item id for child-safety reports, including hash matches. If unset, the app logs an error and skips those reports.",
 	},
 	COOP_TEST_OVERRIDE_ENABLED: {
 		desc: "Test only: \"true\" enables a deterministic content-policy block for exercising the output-screening path. Refused in production; it never simulates a child-safety block and never sends a report to Coop.",
