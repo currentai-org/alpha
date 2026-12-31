@@ -239,6 +239,7 @@ Every alarm goes to one SNS topic per account, `currentbot-alerts` (`alerting.tf
 | `<name>-snapshot-failed` | the daily DLM snapshot of the data volume fails | nothing |
 | `<name>-heartbeat` | no healthy report from the bot for 5 minutes, including no report at all | nothing: the heal timer already restarts an unhealthy container |
 | `<name>-withheld` | the guard cut a reply that copied another ticket's text | nothing |
+| `<name>-brief-not-sent` | the weekday brief was due and could not be sent | nothing: after a failure the bot tries again until 16:00 Pacific, except when a restart cut the sending off. OK means half an hour without a new failure, not that the brief went out |
 | GuardDuty rule | a finding of severity 4 or more in the account | nothing |
 
 The heartbeat is the host's `currentbot-<env>-beat` timer: once a minute it sends `Currentbot/Healthy` (1 only for a
@@ -260,7 +261,7 @@ that role in the account, as AWS does for every service-linked role.
 
 Each environment in `slack_alert_envs` (`prd` by default) also posts its alarm changes to a Slack channel, through a
 Slack Workflow Builder webhook trigger whose one variable is `text`. An EventBridge rule per environment matches its
-six alarms, and its target, an API destination, posts `{"text": "Currentbot prd: <alarm> is <state>: <reason>"}`.
+seven alarms, and its target, an API destination, posts `{"text": "Currentbot prd: <alarm> is <state>: <reason>"}`.
 No Slack app and no admin approval are needed: anyone who can build a workflow in the channel can make the trigger.
 
 The destination holds the webhook's URL, so `slack-destination.sh` makes it outside OpenTofu and only its ARN reaches
