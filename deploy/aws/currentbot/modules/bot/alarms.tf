@@ -130,6 +130,36 @@ resource "aws_cloudwatch_metric_alarm" "withheld" {
   ok_actions          = local.alarm_actions
 }
 
+# The weekday brief was due and did not go out. The bot logs each failure at ERROR under a fixed prefix (currentbot's
+# brief.py, NOT_SENT) and tries again until 16:00 Pacific, so one alarm covers a morning's failures. Without it the
+# person sees no message and takes it for a day with nothing to say.
+resource "aws_cloudwatch_log_metric_filter" "brief_not_sent" {
+  name           = "${local.name}-brief-not-sent"
+  log_group_name = aws_cloudwatch_log_group.bot.name
+  pattern        = "\"currentbot_slack: weekday brief not sent:\""
+  metric_transformation {
+    name          = "${local.name}-brief-not-sent"
+    namespace     = local.heartbeat_ns
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "brief_not_sent" {
+  alarm_name          = "${local.name}-brief-not-sent"
+  alarm_description   = "${local.bot} could not send the weekday brief; its log names the kind of error."
+  namespace           = local.heartbeat_ns
+  metric_name         = aws_cloudwatch_log_metric_filter.brief_not_sent.metric_transformation[0].name
+  statistic           = "Sum"
+  period              = 1800
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+
 # A backstop, not the control: the container's console carries warnings and errors only, and the bot's own lines name
 # an exception's class, not its text. Upstream Hermes logs up to 500 characters of a failed turn's error detail
 # (gateway/run.py) and a few exception strings, which could in principle quote an address. CloudWatch masks any email
