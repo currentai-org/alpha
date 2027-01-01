@@ -377,6 +377,8 @@ type ExtraConfigKeys =
 	| "WARM_THROTTLE_MS"
 	// Auto's hosted draft classifier, Clef (clefRoutingGate.ts): router base, key, and model name. Config
 	// only; the clef-routing flag is the switch.
+	| "PUBLICAI_ORIGIN_SECRET"
+	| "PUBLICAI_ORIGIN_HOSTS"
 	| "CLEF_BASE_URL"
 	| "CLEF_API_KEY"
 	| "CLEF_MODEL"

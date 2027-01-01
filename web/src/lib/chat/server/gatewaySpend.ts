@@ -8,6 +8,7 @@
 // at all. Any failure (no gateway, a gateway that is not Otari, a timeout) leaves a member without a spend
 // line rather than failing the usage panel.
 
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import { config } from "$lib/chat/server/config";
 import { logger } from "$lib/chat/server/logger.js";
 
@@ -38,7 +39,7 @@ export async function gatewaySpendByUser(
 		OPENAI_BASE_URL: config.OPENAI_BASE_URL,
 		OPENAI_API_KEY: config.OPENAI_API_KEY,
 	},
-	fetchImpl: typeof fetch = fetch
+	fetchImpl: typeof fetch = gatewayFetch
 ): Promise<Map<string, MemberSpend>> {
 	const out = new Map<string, MemberSpend>();
 	const base = env.OPENAI_BASE_URL?.trim().replace(/\/+$/, "");

@@ -4,6 +4,7 @@
 // The router's `/mistral/v1/models` passthrough serves the same list to chat's own router key, so it is
 // read first and La Plateforme's key is only a fallback: a retired key makes La Plateforme answer 401,
 // which would credit every answer as `*-latest`.
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import { config } from "$lib/chat/server/config";
 import { logger } from "$lib/chat/server/logger";
 import { mistralChatLane, mistralPlateforme, onRouterLane } from "$lib/chat/server/mistralKey";
@@ -80,7 +81,7 @@ async function refresh(): Promise<boolean> {
 	const errors: string[] = [];
 	for (const { source, url, apiKey } of sources) {
 		try {
-			const res = await fetch(url, {
+			const res = await gatewayFetch(url, {
 				headers: { authorization: `Bearer ${apiKey}` },
 				signal: AbortSignal.timeout(TIMEOUT_MS),
 			});

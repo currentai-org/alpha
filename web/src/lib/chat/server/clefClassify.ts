@@ -1,3 +1,4 @@
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import { CLEF_LANGUAGES, OTHER_LANGUAGE, clefQuestions, parseClefAnswers, type ClefVerdict } from "$lib/chat/routing/clef";
 import { languageName } from "$lib/chat/routing/languages";
 import { logger } from "$lib/chat/server/logger";
@@ -74,7 +75,7 @@ async function clefResultFor(
 export async function classifyWithClef(
 	text: string,
 	cfg: ClefConfig,
-	fetchImpl: typeof fetch = fetch
+	fetchImpl: typeof fetch = gatewayFetch
 ): Promise<ClefVerdict> {
 	const started = Date.now();
 	const result = await clefResultFor(text, clefQuestions(), cfg, CLEF_TIMEOUT_MS, fetchImpl);
@@ -127,7 +128,7 @@ export async function clefLanguageOf(
 	text: string,
 	extra: readonly string[],
 	cfg: ClefConfig | undefined,
-	fetchImpl: typeof fetch = fetch,
+	fetchImpl: typeof fetch = gatewayFetch,
 	floor = 0.6
 ): Promise<string | null | undefined> {
 	const noRead = (reason: string) => {

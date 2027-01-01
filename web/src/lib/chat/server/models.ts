@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import { building } from "$app/env";
 import { APP_SURFACE } from "$lib/surface";
 import { config } from "$lib/chat/server/config";
@@ -460,7 +461,7 @@ const fetchModelCatalog = async (baseURL: string, authToken: string): Promise<Ca
 		try {
 			// Use the auth token from the start if available — some APIs rate-limit unauthenticated
 			// requests more aggressively.
-			const response = await fetch(`${baseURL}/models`, {
+			const response = await gatewayFetch(`${baseURL}/models`, {
 				headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
 				signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS),
 			});

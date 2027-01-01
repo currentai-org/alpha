@@ -9,6 +9,7 @@
 // sends) gives each deployment's id and base URL, so the id alone is enough. This module only reads
 // the gateway and never writes to it.
 
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import { logger } from "$lib/chat/server/logger";
 
 /**
@@ -86,7 +87,7 @@ export async function backendForDeployment(
 			cache.set(key, entry);
 		}
 		const target = entry;
-		target.pending ??= readDeployments(key, opts.authorization, opts.fetchImpl ?? fetch)
+		target.pending ??= readDeployments(key, opts.authorization, opts.fetchImpl ?? gatewayFetch)
 			.then((bases) => {
 				target.bases = bases;
 				target.ok = true;

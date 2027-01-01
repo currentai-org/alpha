@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import { error } from "@sveltejs/kit";
 import { json } from "$lib/chat/server/api/utils/json";
 import { dev } from "$app/env";
@@ -13,7 +14,7 @@ export async function GET() {
 	if (!dev) throw error(404, "Not found");
 	const base = (config.OPENAI_BASE_URL || DEFAULT_OPENAI_BASE).replace(/\/$/, "");
 	try {
-		const res = await fetch(`${base}/models`);
+		const res = await gatewayFetch(`${base}/models`);
 		const text = await res.text();
 		let length: number | null = null;
 		try {
