@@ -75,6 +75,30 @@ store is down or Hugging Face is throttling the token, nor with no master key. T
 attachment was not stored, and the message can be sent without it.
 Copies already in Postgres still open as they are. With `CUSTODIAL_SEAL_WRITES` off, nothing changes.
 
+## [0.3.0-preview.52](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.51...v0.3.0-preview.52) (2027-01-01)
+
+There is no database migration, and no setting has to change. On a self-host the safety screen now holds a message for at most 25 seconds; "The safety screen on a self-host" above says what to set for a GPU. Automatic reports to Coop now cover child-safety hits only, so a review queue that also took other rules' hits gets fewer.
+
+### Features
+
+* **chat:** an optional extra header for a self-hosted model gateway ([#996](https://github.com/currentai-org/alpha/pull/996))
+* **selfhost:** the safety screen holds a message for at most 25 seconds ([#927](https://github.com/currentai-org/alpha/pull/927))
+
+### Bug Fixes
+
+* **chat:** a new chat says 30 days left, and an install with no website shows no links to its legal pages ([#978](https://github.com/currentai-org/alpha/pull/978))
+* **moderation:** automatic Coop reports are sent for child-safety hits only ([#987](https://github.com/currentai-org/alpha/pull/987))
+* **sandbox:** a self-host conversation keeps its sandbox when web's token is replaced ([#970](https://github.com/currentai-org/alpha/pull/970))
+* **logs:** log lines hold no raw account id ([#973](https://github.com/currentai-org/alpha/pull/973))
+* **security:** log lines mask text shaped like a login, and an alert says when a model host returns some ([#967](https://github.com/currentai-org/alpha/pull/967))
+* **analytics:** usage data holds no page titles, and no query strings but the utm, source and ref parameters ([#997](https://github.com/currentai-org/alpha/pull/997))
+* **alerts:** one model host fault posts one alert ([#959](https://github.com/currentai-org/alpha/pull/959))
+
+### Chores
+
+* ws, glob and minimatch ([#994](https://github.com/currentai-org/alpha/pull/994)), tar ([#988](https://github.com/currentai-org/alpha/pull/988)), the E2B SDK ([#993](https://github.com/currentai-org/alpha/pull/993)), the Docker socket proxy ([#985](https://github.com/currentai-org/alpha/pull/985)) and the Python base image ([#984](https://github.com/currentai-org/alpha/pull/984)) move to releases with their security fixes
+* a release tag deploys the sandbox service too ([#960](https://github.com/currentai-org/alpha/pull/960)), and the isolation check a release waits for runs on a self-host install ([#971](https://github.com/currentai-org/alpha/pull/971))
+
 ## [0.3.0-preview.51](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.50...v0.3.0-preview.51) (2026-12-23)
 
 One database migration (0064) adds an empty table for each person's public encryption keys. An operator has nothing to do for it: a person is recorded at their next upload or message, and files and chats already stored open as before. "Public keys kept in the database" above says what the check covers.
