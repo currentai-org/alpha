@@ -7,6 +7,7 @@
 // strict-lane logic, and is the one caller that does not come through here. eslint.config.js refuses a
 // direct `.chat.completions` call or a hand-built `/chat/completions` URL anywhere else.
 
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import type OpenAI from "openai";
 import type { APIPromise } from "openai";
 import { acceptedEffort, rolesNeedFlattening, type Effort } from "./modelProfiles";
@@ -81,7 +82,7 @@ export function postChatCompletion(
 	quirks: Omit<ChatQuirks, "baseURL">,
 	init: { headers: Record<string, string>; signal?: AbortSignal }
 ): Promise<Response> {
-	return watchForLogins((url, options) => fetch(url, options))(`${baseURL}/chat/completions`, {
+	return watchForLogins(gatewayFetch)(`${baseURL}/chat/completions`, {
 		method: "POST",
 		headers: init.headers,
 		body: JSON.stringify(buildChatRequest(body, { ...quirks, baseURL })),

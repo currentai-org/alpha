@@ -3,6 +3,7 @@
 // which model serves a turn. It reads the registry rather than the env vars so that whatever lane
 // logic models.ts applies (the backup host, side calls on the Mistral lane) is described as it is.
 
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import {
 	buildInferenceConfig,
 	describeRoles,
@@ -115,7 +116,7 @@ export type FetchIds = (baseURL: string, apiKey: string | undefined) => Promise<
 
 /** GET {baseURL}/models, ids only. 10 s, one attempt: this is a check, not the catalog load. */
 const fetchModelIds: FetchIds = async (baseURL, apiKey) => {
-	const res = await fetch(`${norm(baseURL)}/models`, {
+	const res = await gatewayFetch(`${norm(baseURL)}/models`, {
 		headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
 		signal: AbortSignal.timeout(10_000),
 	});

@@ -6,6 +6,7 @@
 // code has to live in a plain module. Module-level memos (last reported prompt hash, last safety
 // signature) live here too, so both routes share one per-instance memo.
 
+import { gatewayFetch } from '$lib/chat/server/upstreamFetch';
 import { createHash } from 'node:crypto';
 import { env } from '$env/dynamic/private';
 // Static, not dynamic: PUBLIC_COMMIT_SHA is set by sveltekit.config.js's own top-level code
@@ -257,7 +258,7 @@ export async function forwardUpstream(
 	c: ReturnType<typeof cfg>,
 	payload: ChatRequest
 ): Promise<Response> {
-	return fetch(`${c.upstreamBaseUrl}/chat/completions`, {
+	return gatewayFetch(`${c.upstreamBaseUrl}/chat/completions`, {
 		method: 'POST',
 		headers: {
 			'content-type': 'application/json',

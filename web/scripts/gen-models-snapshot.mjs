@@ -11,6 +11,8 @@
 // build. FAIL-SOFT: a fetch failure keeps whatever snapshot already exists (or writes the empty-default
 // when none exists) and NEVER fails the build — boot just falls back to the live path.
 
+import { Agent, fetch as undiciFetch } from "undici";
+import { gatewaySecretFor, gatewaySecretInterceptor } from "../config/gatewaySecret.mjs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -48,8 +50,14 @@ function loadDotEnv(path) {
 	}
 }
 
+// The app's own rule (gatewayFetch in src/lib/chat/server/upstreamFetch.ts): the gateway's extra header, for its hosts only.
+const secretEnv = () => process.env;
+const gatewayAgent = new Agent().compose(gatewaySecretInterceptor(secretEnv));
+const fetchFromLane = (url, init) =>
+	gatewaySecretFor(url, secretEnv()) ? undiciFetch(url, { ...init, dispatcher: gatewayAgent }) : fetch(url, init);
+
 async function fetchCatalog(baseURL, token) {
-	const res = await fetch(`${baseURL}/models`, {
+	const res = await fetchFromLane(`${baseURL}/models`, {
 		headers: token ? { Authorization: `Bearer ${token}` } : undefined,
 		signal: AbortSignal.timeout(TIMEOUT_MS),
 	});

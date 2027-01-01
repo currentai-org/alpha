@@ -7,6 +7,7 @@
 //                               answer 503 naming the variable rather than guessing a host.
 //   FOLKWAYS_CATALOG_API_KEY    (falls back to OPENAI_API_KEY, then HF_TOKEN) — gateway auth.
 
+import { gatewayFetch } from '$lib/chat/server/upstreamFetch';
 import { env } from '$env/dynamic/private';
 import { adapterGate } from './flag';
 import { json } from './json';
@@ -28,7 +29,7 @@ export async function proxyUpstreamGet(request: Request, path: string): Promise<
 	const authorization = incoming || (key ? `Bearer ${key}` : '');
 
 	try {
-		const upstream = await fetch(`${base}${path}`, {
+		const upstream = await gatewayFetch(`${base}${path}`, {
 			headers: authorization ? { authorization } : {},
 			signal: AbortSignal.timeout(8000)
 		});

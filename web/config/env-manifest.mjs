@@ -482,6 +482,13 @@ export const ENV_MANIFEST = {
 		secret: true,
 		desc: "Key for MISTRAL_CHAT_BASE_URL.",
 	},
+	PUBLICAI_ORIGIN_SECRET: {
+		secret: true,
+		desc: "An optional extra header for a self-hosted model gateway: the value sent as X-PublicAI-Origin-Secret on requests to the hosts in PUBLICAI_ORIGIN_HOSTS, and to no other host. Dictation, read-aloud and the safety classifiers don't send it.",
+	},
+	PUBLICAI_ORIGIN_HOSTS: {
+		desc: "Comma-separated https hosts that PUBLICAI_ORIGIN_SECRET may be sent to. Unset, the secret is not sent.",
+	},
 	MISTRAL_CHAT_CI_API_KEY: {
 		secret: true,
 		desc: "A second key for MISTRAL_CHAT_BASE_URL. Set, preview builds of feature branches call the router with it instead of MISTRAL_CHAT_API_KEY, so the router's usage shows CI's share; same Mistral account and limit.",

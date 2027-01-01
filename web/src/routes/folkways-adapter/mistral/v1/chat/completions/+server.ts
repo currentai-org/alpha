@@ -17,6 +17,7 @@
 //   Caller auth: the bearer must be MISTRAL_CHAT_API_KEY, the router lane's key
 //   (../../../../flag.ts mistralCallerAuthorized).
 
+import { gatewayFetch } from '$lib/chat/server/upstreamFetch';
 import { env } from '$env/dynamic/private';
 import { adapterGate, mistralCallerAuthorized } from '../../../../flag';
 import { ADAPTER_ID, ADAPTER_VERSION, handleObserve } from '../../../../observe';
@@ -35,7 +36,7 @@ export const POST = async ({ request }: { request: Request }) => {
 	return handleObserve(request, {
 		detail: { lane: 'mistral' },
 		forward: (_body, raw) =>
-			fetch(`${upstreamBaseUrl()}/chat/completions`, {
+			gatewayFetch(`${upstreamBaseUrl()}/chat/completions`, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json', authorization },
 				body: raw
