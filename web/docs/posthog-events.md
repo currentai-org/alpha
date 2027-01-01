@@ -53,6 +53,8 @@ attributed to `aipotluck-server` (`src/lib/chat/server/errorTracking.ts`).
   `from_chat`, any other referrer gives `link`, and no referrer gives `direct`.
 
 posthog-js adds `$current_url`, `$pathname`, `$referrer` and `$utm_*` to every event.
+Page titles are not sent, and a URL is sent without its ids and its query string, except the `utm_*`, `source` and
+`ref` parameters (`src/lib/scrubUrls.ts`).
 
 ## Chat events
 

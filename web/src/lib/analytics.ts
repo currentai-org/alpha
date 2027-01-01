@@ -2,6 +2,7 @@ import posthog from 'posthog-js';
 import { browser } from '$app/env';
 import { isChatRoute } from '$lib/surface';
 import { DEPLOYMENT } from '$lib/deployment';
+import { scrubUrls } from '$lib/scrubUrls';
 
 // Chat's own host, which serves chat at its root (src/lib/deployment.ts). A link to it is a click to chat.
 const CHAT_HOST = DEPLOYMENT.chatHost;
@@ -81,7 +82,9 @@ export function initAnalytics(
 		// No browser code reads a flag: every flag is evaluated on the server, locally. Without
 		// this, each page load makes a billed /flags request whose answer nobody reads.
 		advanced_disable_feature_flags: true,
-		before_send: (event) => (!event || isBrowserNoise(event) ? null : scrubRouteIds(event))
+		// A chat page's title is the chat's name, and posthog-js puts the title on every $pageview.
+		property_denylist: ['title'],
+		before_send: (event) => (!event || isBrowserNoise(event) ? null : scrubUrls(event))
 	});
 	initialized = true;
 }
@@ -167,50 +170,6 @@ export function isBrowserNoise(event: {
 	return list.every(
 		(entry) => typeof entry?.value === 'string' && BROWSER_NOISE.test(entry.value as string)
 	);
-}
-
-// PostHog keeps events for years and can't be told to shorten that, while "Forget
-// everything" deletes the conversation itself. So no event may carry a conversation id: every
-// URL-shaped property ($current_url, $pathname, $referrer, $prev_pageview_*, $initial_* in
-// $set_once) has the id segment of the routes below replaced with ":id". The pattern matches
-// our own route shapes only, never free text. The walk descends into nested objects and arrays,
-// because `$web_vitals_*_event` carries its own `$current_url` and `navigationURL` one level down.
-// On the chat surface the same routes live at the root (`/conversation/<id>`), and a site
-// event's `$referrer` can name one from alpha. So the shape matches either form on BOTH surfaces: the
-// `/chat`-prefixed one anywhere, as before, and the root one only where a URL's path begins — the
-// whole string (a `$pathname`) or straight after `//host` — never mid-path or in free text.
-const ROUTE_ID =
-	/((?:\/chat|^|\/\/[^/?#\s]+)\/(?:conversation|admin\/reports|workspace\/accept)\/)[^/?#\s]+/g;
-
-function scrubValue(value: unknown): unknown {
-	if (typeof value === 'string') return value.replace(ROUTE_ID, '$1:id');
-	if (Array.isArray(value)) return value.map(scrubValue);
-	if (value && Object.getPrototypeOf(value) === Object.prototype) {
-		return scrubBag(value as Record<string, unknown>);
-	}
-	return value;
-}
-
-function scrubBag<T extends Record<string, unknown> | undefined>(bag: T): T {
-	if (!bag) return bag;
-	return Object.fromEntries(
-		Object.entries(bag).map(([key, value]) => [key, scrubValue(value)])
-	) as T;
-}
-
-export function scrubRouteIds<
-	E extends {
-		properties?: Record<string, unknown>;
-		$set?: Record<string, unknown>;
-		$set_once?: Record<string, unknown>;
-	}
->(event: E): E {
-	return {
-		...event,
-		properties: scrubBag(event.properties),
-		$set: scrubBag(event.$set),
-		$set_once: scrubBag(event.$set_once)
-	};
 }
 
 // Dogfood/dev-traffic marker — a super-property (posthog.register persists it in this browser's
