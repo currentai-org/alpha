@@ -7,8 +7,12 @@ vi.mock("$lib/chat/server/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn
 
 const captureException = vi.fn();
 const capture = vi.fn();
+const construct = vi.fn();
 vi.mock("posthog-node", () => ({
 	PostHog: class {
+		constructor(...args: unknown[]) {
+			construct(...args);
+		}
 		captureException = captureException;
 		capture = capture;
 		async shutdown() {}
@@ -30,6 +34,7 @@ const fresh = async () => {
 beforeEach(() => {
 	captureException.mockClear();
 	capture.mockClear();
+	construct.mockClear();
 	for (const k of Object.keys(configMock)) delete configMock[k];
 });
 
@@ -126,5 +131,17 @@ describe("server-side events, for work no browser reports", () => {
 		});
 		const again = await fresh();
 		await expect(again.captureServerEvent("long_task_finished", { task_id: "t1" })).resolves.toBeUndefined();
+	});
+});
+
+describe("the URL on a server exception", () => {
+	it("is sent without the conversation id and the query string", async () => {
+		configMock.PUBLIC_POSTHOG_KEY = "phc_test";
+		const { captureServerException } = await fresh();
+		await captureServerException(new Error("boom"), { url: "https://alpha.example.org/conversation/0123456789abcdef?q=Marker" });
+		const { before_send } = construct.mock.calls[0]![1];
+		const properties = captureException.mock.calls[0]![2];
+		expect(before_send({ event: "$exception", properties }).properties.$current_url).toBe("https://alpha.example.org/conversation/:id");
+		expect(before_send(null)).toBeNull();
 	});
 });

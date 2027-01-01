@@ -21,6 +21,7 @@
 import { config } from "$lib/chat/server/config";
 import { logger } from "$lib/chat/server/logger";
 import { serverPosthogHost } from "$lib/chat/server/posthogHost";
+import { scrubUrls } from "$lib/scrubUrls";
 
 /** Only the surface used here — posthog-node's own types are not worth importing for three methods. */
 type MinimalPostHog = {
@@ -60,6 +61,8 @@ async function getClient(): Promise<MinimalPostHog | undefined> {
 			// instance freezes. Flush per event — the volume is exceptions, not analytics.
 			flushAt: 1,
 			flushInterval: 0,
+			// The request's URL goes out as the browser's do: no conversation id and no query string.
+			before_send: (event: Parameters<typeof scrubUrls>[0] | null) => event && scrubUrls(event),
 		}) as unknown as MinimalPostHog;
 		return client;
 	} catch (e) {

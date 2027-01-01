@@ -94,3 +94,31 @@ describe('legacyDistinctId — a returning visitor keeps their id across a proje
 		}
 	});
 });
+
+describe('a page view made on a chat page', () => {
+	it('carries neither the page title nor a query string, and keeps where the visit came from', async () => {
+		const { initAnalytics } = await import('./analytics');
+		initAnalytics('phc_x', undefined);
+		const config = init.mock.calls[0]![1];
+		const page = 'https://alpha.example.org/conversation/0123456789abcdef';
+		const properties: Record<string, unknown> = {
+			title: 'Marker chat name',
+			$current_url: `${page}?prompt=Marker%20text&utm_source=poster&ref=event#end`,
+			$referrer: 'https://search.example.org/?q=Marker',
+			$session_entry_url: `${page}?q=Marker&source=qr_code`,
+			$session_entry_referrer: 'https://search.example.org/find?text=Marker',
+			utm_source: 'poster'
+		};
+		// posthog-js deletes the listed properties from every event before it calls before_send.
+		for (const name of config.property_denylist) delete properties[name];
+		const sent = config.before_send({ event: '$pageview', properties });
+		expect(JSON.stringify(sent)).not.toContain('Marker');
+		expect(sent.properties).toEqual({
+			$current_url: 'https://alpha.example.org/conversation/:id?utm_source=poster&ref=event#end',
+			$referrer: 'https://search.example.org/',
+			$session_entry_url: 'https://alpha.example.org/conversation/:id?source=qr_code',
+			$session_entry_referrer: 'https://search.example.org/find',
+			utm_source: 'poster'
+		});
+	});
+});

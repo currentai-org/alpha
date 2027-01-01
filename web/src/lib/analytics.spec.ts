@@ -1,11 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import {
-	hrefToClickEvent,
-	detectSource,
-	internalTrafficProps,
-	isBrowserNoise,
-	scrubRouteIds
-} from './analytics';
+import { hrefToClickEvent, detectSource, internalTrafficProps, isBrowserNoise } from './analytics';
+import { scrubUrls } from './scrubUrls';
 
 // Only the pure decision logic is worth unit coverage — the rest of analytics.ts is thin
 // delegation to posthog-js. The substring matching in hrefToClickEvent is the real risk
@@ -88,9 +83,9 @@ describe('internalTrafficProps (?ph_test → internal / tester markers )', () =>
 	});
 });
 
-describe('scrubRouteIds ( PostHog events carry no conversation id)', () => {
+describe('scrubUrls ( PostHog events carry no conversation id)', () => {
 	it('replaces the id in every URL-shaped property with :id, so an event links to no conversation', () => {
-		const out = scrubRouteIds({
+		const out = scrubUrls({
 			event: '$pageleave',
 			properties: {
 				$current_url: 'https://www.example.test/chat/conversation/0123456789abcdef01234567?x=1',
@@ -102,7 +97,7 @@ describe('scrubRouteIds ( PostHog events carry no conversation id)', () => {
 			$set_once: { $initial_current_url: 'https://www.example.test/chat/conversation/abc' }
 		});
 		expect(out.properties).toEqual({
-			$current_url: 'https://www.example.test/chat/conversation/:id?x=1',
+			$current_url: 'https://www.example.test/chat/conversation/:id',
 			$pathname: '/chat/conversation/:id',
 			$prev_pageview_pathname: '/chat/admin/reports/:id',
 			$referrer: 'https://www.example.test/chat/workspace/accept/:id#top',
@@ -116,12 +111,12 @@ describe('scrubRouteIds ( PostHog events carry no conversation id)', () => {
 
 	it('replaces the id inside nested objects and arrays, where $web_vitals keeps its own URLs', () => {
 		const url = 'https://develop.example.test/chat/conversation/0123456789abcdef01234567?x=1';
-		const out = scrubRouteIds({
+		const out = scrubUrls({
 			properties: {
 				$web_vitals_FCP_event: { $current_url: url, navigationURL: url, delta: 316, entries: [url] }
 			}
 		});
-		const scrubbed = 'https://develop.example.test/chat/conversation/:id?x=1';
+		const scrubbed = 'https://develop.example.test/chat/conversation/:id';
 		expect(out.properties).toEqual({
 			$web_vitals_FCP_event: {
 				$current_url: scrubbed,
@@ -139,14 +134,14 @@ describe('scrubRouteIds ( PostHog events carry no conversation id)', () => {
 			other: 'see /conversation/x',
 			deeper: 'https://example.com/docs/conversation/x'
 		};
-		expect(scrubRouteIds({ properties: props }).properties).toEqual(props);
+		expect(scrubUrls({ properties: props }).properties).toEqual(props);
 	});
 
 	// On the chat surface the same routes live at the root, and a site event's $referrer can
 	// name one from alpha, so the root form is scrubbed on both surfaces. A privacy guard: no
 	// conversation id may reach PostHog whichever surface served the page.
 	it("replaces the id in the chat surface's root-form URLs too (/conversation/<id> with no /chat)", () => {
-		const out = scrubRouteIds({
+		const out = scrubUrls({
 			properties: {
 				$current_url: 'https://alpha.example.test/conversation/0123456789abcdef01234567?x=1',
 				$pathname: '/conversation/0123456789abcdef01234567',
@@ -156,7 +151,7 @@ describe('scrubRouteIds ( PostHog events carry no conversation id)', () => {
 			}
 		});
 		expect(out.properties).toEqual({
-			$current_url: 'https://alpha.example.test/conversation/:id?x=1',
+			$current_url: 'https://alpha.example.test/conversation/:id',
 			$pathname: '/conversation/:id',
 			$prev_pageview_pathname: '/admin/reports/:id',
 			$referrer: 'https://alpha-develop.example.test/workspace/accept/:id#top',
