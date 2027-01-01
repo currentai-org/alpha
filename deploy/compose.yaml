@@ -38,7 +38,7 @@ services:
     labels: *heal
     # Docker Hub's library image. POSTGRES_IMAGE pulls the same image from another registry
     # (mirror.gcr.io, say) where Docker Hub limits anonymous pulls from a shared address.
-    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}
     # BUNDLED_DB=0 beside a DATABASE_URL naming your own Postgres, and this container never starts.
     deploy:
       replicas: ${BUNDLED_DB:-1}
@@ -62,7 +62,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [local]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:70418097fb0c345b461a32359a2ac0273e7bf455180037ee4ebc0952dbe220c2}
     command:
       - --host
       - 0.0.0.0
@@ -127,7 +127,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [rerank]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:70418097fb0c345b461a32359a2ac0273e7bf455180037ee4ebc0952dbe220c2}
     command:
       - --host
       - 0.0.0.0
@@ -171,7 +171,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [qwen3guard]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:70418097fb0c345b461a32359a2ac0273e7bf455180037ee4ebc0952dbe220c2}
     command:
       - --host
       - 0.0.0.0
@@ -217,7 +217,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [safety]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:70418097fb0c345b461a32359a2ac0273e7bf455180037ee4ebc0952dbe220c2}
     command:
       - --host
       - 0.0.0.0
@@ -264,7 +264,7 @@ services:
     labels: *heal
     profiles: [speech]
     # remsky/kokoro-fastapi-cpu v0.10.0, the multi-arch index, pinned by digest.
-    image: ${SPEECH_IMAGE:-ghcr.io/remsky/kokoro-fastapi-cpu@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44}
+    image: ${SPEECH_IMAGE:-ghcr.io/remsky/kokoro-fastapi-cpu@sha256:1a439534670f1a86004981f1618a5fe6b407e53d16eb7b684bb6826c1ccc1a89}
     volumes: [speech:/app/api/src/models]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8880/v1/models"]
@@ -506,7 +506,7 @@ services:
   files:
     logging: *logging
     profiles: [retired]
-    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
     pull_policy: never
     entrypoint: ["true"]
 
@@ -555,7 +555,7 @@ services:
     labels: *heal
     profiles: [money-cap]
     # mzdotai/otari release 0.73.0 (2026-12-11), pinned by tag and digest.
-    image: ${OTARI_IMAGE:-docker.io/mzdotai/otari:0.73.0@sha256:ac60ee12998ffa6ae9990248ba3047a70bee71c284fd64acbe4893998c35793e}
+    image: ${OTARI_IMAGE:-docker.io/mzdotai/otari:0.84.0@sha256:a2eaf1597c31b586d75110ae906e329a34fcb3296362af62389c5805101caded}
     # Otari 0.73 refuses an API key under 50 characters without saying which setting holds it, so a short
     # MONEY_CAP_ALPHA_KEY is refused here first, by name, with how to make one.
     command:
@@ -592,7 +592,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [money-cap]
-    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}
     environment:
       POSTGRES_USER: otari
       POSTGRES_PASSWORD: ${MONEY_CAP_DB_PASSWORD:-otari}
@@ -614,7 +614,7 @@ services:
     labels: *heal
     profiles: [money-cap-litellm]
     # BerriAI/litellm v1.114.2 (2026-12-19), pinned by digest.
-    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3}
+    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:3da50b8ad7c69c7188b1da1bde3c42f0b60d87abdf4d931a374e916dfc041c31}
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     configs:
       - source: litellm_config
@@ -636,7 +636,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [money-cap-litellm]
-    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325}
     environment:
       POSTGRES_USER: litellm
       POSTGRES_PASSWORD: ${MONEY_CAP_DB_PASSWORD:-litellm}
@@ -652,7 +652,7 @@ services:
   money-cap-litellm-init:
     logging: *logging
     profiles: [money-cap-litellm]
-    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3}
+    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:3da50b8ad7c69c7188b1da1bde3c42f0b60d87abdf4d931a374e916dfc041c31}
     entrypoint: ["python", "/app/litellm-init.py"]
     configs:
       - source: litellm_init
