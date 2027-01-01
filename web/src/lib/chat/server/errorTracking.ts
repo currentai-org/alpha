@@ -62,7 +62,7 @@ async function getClient(): Promise<MinimalPostHog | undefined> {
 			flushAt: 1,
 			flushInterval: 0,
 			// The request's URL goes out as the browser's do: no conversation id and no query string.
-			before_send: (event: Parameters<typeof scrubUrls>[0] | null) => event && scrubUrls(event),
+			before_send: (event) => event && scrubUrls(event),
 		}) as unknown as MinimalPostHog;
 		return client;
 	} catch (e) {
