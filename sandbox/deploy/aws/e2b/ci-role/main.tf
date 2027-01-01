@@ -93,6 +93,12 @@ variable "create_github_oidc_provider" {
   default     = true
 }
 
+variable "enable_agent_deploy_roles" {
+  description = "When true (default), creates the EC2 sandbox-service deploy roles in agent-deploy.tf. Set false in accounts that run the sandbox service on Kubernetes instead of EC2."
+  type        = bool
+  default     = true
+}
+
 variable "alpha" {
   description = "The repository whose deploy workflow may assume the roles, trusted by GitHub environment rather than branch (trust.tf)."
   type = object({
